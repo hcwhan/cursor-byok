@@ -371,20 +371,21 @@ fn compile_mcp_descriptor(server: &pb::McpDescriptor) -> Option<String> {
 }
 
 fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
-    tool.input_schema_json
+    let mut schema = match tool
+        .input_schema_json
         .as_deref()
         .filter(|value| !value.trim().is_empty())
-        .map(|value| {
-            serde_json::from_str::<Value>(value)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|_| value.to_string())
-        })
-        .or_else(|| {
-            tool.input_schema
-                .as_ref()
-                .map(prost_value)
-                .map(|value| value.to_string())
-        })
+    {
+        Some(raw) => match serde_json::from_str::<Value>(raw) {
+            Ok(schema) => schema,
+            Err(_) => return Some(raw.to_owned()),
+        },
+        None => prost_value(tool.input_schema.as_ref()?),
+    };
+    // Protobuf Values carry every number as a float; normalizing makes both
+    // encodings render the same directory text.
+    normalize_schema_integer_constraints(&mut schema);
+    Some(schema.to_string())
 }
 
 pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String), McpRoute> {
@@ -687,6 +688,25 @@ mod schema_tests {
     use super::*;
     use prost_types::value::Kind;
     use serde_json::json;
+
+    /// Cursor sends an MCP tool's schema either as JSON text or as a protobuf
+    /// Value, whose numbers are all floats. The directory must read the same
+    /// either way, or a switch of encoding re-appends an unchanged directory.
+    #[test]
+    fn mcp_directory_keeps_the_same_schema_when_the_wire_encoding_changes() {
+        let schema = json!({"anyOf": [{"type": "object", "properties": {
+            "rootPath": {"type": "string", "minLength": 1}
+        }}]});
+        let descriptor = |input_schema, input_schema_json| pb::McpToolDescriptor {
+            input_schema,
+            input_schema_json,
+            ..Default::default()
+        };
+        let json = mcp_input_schema(&descriptor(None, Some(schema.to_string())));
+        let proto = mcp_input_schema(&descriptor(Some(protobuf_value(&schema)), None));
+        assert_eq!(json.as_deref(), Some(schema.to_string().as_str()));
+        assert_eq!(proto, json);
+    }
 
     fn protobuf_value(value: &Value) -> prost_types::Value {
         let kind = match value {
