@@ -210,13 +210,23 @@ pub(crate) async fn prepare(
         }
         None => proposed_base_checkpoint_id,
     };
+    // A Run without a wire checkpoint (a subagent) still has a stored history;
+    // the context must be diffed against it, or every turn re-appends what the
+    // model has already seen.
+    let stored_context_history;
+    let context_history = if base_messages.is_none()
+        && !compacting
+        && !background_completion
+        && (input_id.is_some() || event_id.is_some())
+    {
+        stored_context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
+        stored_context_history.as_slice()
+    } else {
+        base_messages.as_deref().unwrap_or_default()
+    };
     let mut projected_user_context = if input_id.is_some() && !compacting && !background_completion
     {
-        break_messages::compile_request_context(
-            "identity",
-            &request_context,
-            base_messages.as_deref().unwrap_or_default(),
-        )?
+        break_messages::compile_request_context("identity", &request_context, context_history)?
     } else {
         None
     };
@@ -259,7 +269,7 @@ pub(crate) async fn prepare(
                 None => break_messages::compile_request_context(
                     event_id,
                     &request_context,
-                    base_messages.as_deref().unwrap_or_default(),
+                    context_history,
                 )?,
             }
         }
