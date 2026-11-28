@@ -11,7 +11,7 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
-        tools::runtime::{ExecContext, SubagentModel},
+        tools::runtime::{ExecContext, SubagentChoice, SubagentModel},
     },
     model::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
@@ -54,6 +54,7 @@ pub(crate) struct PrepareDependencies<'a> {
     pub blob_sync: &'a BlobSynchronizer,
     pub context_sync: &'a RequestContextSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
+    pub plugins: Option<&'a crate::plugin::PluginRegistry>,
 }
 
 pub(crate) fn is_local_config_model_id(id: &str) -> bool {
@@ -72,6 +73,7 @@ pub(crate) async fn prepare(
         blob_sync,
         context_sync,
         local_rules_dir,
+        plugins,
     } = dependencies;
     let mut model = model::requested_model(request)?;
     if let Some(configured_model) = store.configured_model(&model.model_id).await? {
@@ -351,6 +353,7 @@ pub(crate) async fn prepare(
         subagents_disabled,
         !semantic_search_enabled,
         &subagent_model_overrides,
+        &subagent_choices(store, plugins).await?,
     );
     Ok((
         PreparedRun {
@@ -607,6 +610,41 @@ pub(super) fn mode_from_proto(mode: i32) -> Result<Mode> {
     }
 }
 
+/// Every configured model a Task `model` argument can resolve to: manual and
+/// magpie models from the store plus plugin models. The upstream model never
+/// sees the BYOK ids the subagent Run needs, so it names these by display name
+/// or model id and `prepare_call` resolves back to `id`.
+async fn subagent_choices(
+    store: &Store,
+    plugins: Option<&crate::plugin::PluginRegistry>,
+) -> Result<Vec<SubagentChoice>> {
+    let mut choices = store
+        .configured_models()
+        .await?
+        .into_iter()
+        .map(|model| SubagentChoice {
+            id: model.model_hash,
+            model_id: model.model_id,
+            display_name: model.display_name,
+        })
+        .collect::<Vec<_>>();
+    if let Some(plugins) = plugins {
+        choices.extend(
+            plugins
+                .configured_models()
+                .await
+                .into_iter()
+                .map(|model| SubagentChoice {
+                    id: model.id,
+                    model_id: model.model_id,
+                    display_name: model.display_name,
+                }),
+        );
+    }
+    Ok(choices)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn exec_context(
     request: &pb::AgentRunRequest,
     request_context: &pb::RequestContext,
@@ -618,6 +656,7 @@ fn exec_context(
         crate::model::SubagentKind,
         crate::model::SubagentModelOverride,
     )],
+    subagent_choices: &[SubagentChoice],
 ) -> ExecContext {
     let subagent_model = overrides.first().map(|(_, value)| match value {
         crate::model::SubagentModelOverride::Explicit(model) => {
@@ -637,6 +676,7 @@ fn exec_context(
         subagent_model,
         allow_subagents: request.subagent_type_name.is_none() && !subagents_disabled,
         subagents_disabled,
+        subagent_choices: subagent_choices.to_vec(),
         semantic_search_disabled,
         terminals_folder: env.terminals_folder,
         os_version: env.os_version,
