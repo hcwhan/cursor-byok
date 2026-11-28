@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::{
     cursor::{
-        protocol::proto::agent::v1 as pb, services::context_sync::RequestContextSynchronizer,
+        protocol::proto::agent::v1 as pb,
+        services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
         tools::runtime::McpRoute,
     },
     model::{normalize_tool_name, ToolDefinition},
@@ -17,8 +18,17 @@ use crate::{
     Error, Result,
 };
 
+/// Reads the Run's request context the way Cursor sent it.
+///
+/// With only references, Cursor stages the rules, skills, subagents and MCP
+/// parts in its client Blob store under the digest of its own encoding, and
+/// the parts are read there by Blob ID (once: the store keeps them under that
+/// ID). Asking Cursor to rebuild the whole context instead is a second round
+/// trip that Cursor sometimes leaves unanswered, so a turn waited with no
+/// reply. Only a background completion carries no context and is rebuilt.
 pub async fn hydrate(
     request: &pb::AgentRunRequest,
+    blobs: &BlobSynchronizer,
     context_sync: &RequestContextSynchronizer,
 ) -> Result<pb::RequestContext> {
     let mut context = request_context(request).cloned().unwrap_or_default();
@@ -34,24 +44,9 @@ pub async fn hydrate(
         }
         return Ok(context);
     };
-
-    if let Some(current) = context_sync
-        .refresh_if_missing(
-            parts,
-            request.conversation_id.as_deref().unwrap_or_default(),
-        )
-        .await?
-    {
-        context.rules = current.rules;
-        context.non_file_rules = current.non_file_rules;
-        context.cloud_rule = current.cloud_rule;
-        context.agent_skills = current.agent_skills;
-        context.skill_options = current.skill_options;
-        context.custom_subagents = current.custom_subagents;
-        context.tools = current.tools;
-        context.mcp_instructions = current.mcp_instructions;
-        context.mcp_file_system_options = current.mcp_file_system_options;
-        context.mcp_meta_tool_options = current.mcp_meta_tool_options;
+    // Dual mode sends the whole context inline beside the references and
+    // stages nothing; reference-only mode inlines just the dynamic context.
+    if parts.dynamic_context.is_none() && request_context(request).is_some() {
         return Ok(context);
     }
 
@@ -59,7 +54,7 @@ pub async fn hydrate(
         "rules",
         &parts.rules_blob_id,
         parts.rules_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -71,7 +66,7 @@ pub async fn hydrate(
         "skills",
         &parts.skills_blob_id,
         parts.skills_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -82,7 +77,7 @@ pub async fn hydrate(
         "subagents",
         &parts.subagents_blob_id,
         parts.subagents_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -92,7 +87,7 @@ pub async fn hydrate(
         "MCP",
         &parts.mcps_blob_id,
         parts.mcps_byte_length,
-        context_sync,
+        blobs,
     )
     .await?
     {
@@ -118,7 +113,7 @@ async fn decode_part<T: Message + Default>(
     name: &str,
     raw_id: &[u8],
     expected_length: u32,
-    context_sync: &RequestContextSynchronizer,
+    blobs: &BlobSynchronizer,
 ) -> Result<Option<T>> {
     if raw_id.is_empty() {
         if expected_length != 0 {
@@ -129,7 +124,7 @@ async fn decode_part<T: Message + Default>(
         return Ok(None);
     }
     let id = BlobId::from_bytes(raw_id)?;
-    let data = context_sync.get(&id).await?.ok_or_else(|| {
+    let data = blobs.get(&id).await?.ok_or_else(|| {
         Error::Protocol(format!(
             "{name} context Blob is missing: {}",
             id.to_base64()
