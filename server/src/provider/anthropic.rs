@@ -628,7 +628,10 @@ fn context_input_tokens(usage: &Usage) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ModelRequest, ModelSpec, PromptSpec, ToolCallContent, ToolResultContent};
+    use crate::model::{
+        project_messages, MessageContent, ModelRequest, ModelSpec, PromptSpec, ToolCallContent,
+        ToolResultContent,
+    };
     use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
     use tokio_util::sync::CancellationToken;
 
@@ -1003,6 +1006,163 @@ mod tests {
         assert!(!failure.retryable);
         assert_eq!(failure.usage.unwrap().output_tokens, Some(4));
         server.abort();
+    }
+
+    /// An assistant turn with several thinking segments carries one signature
+    /// per segment, and Anthropic requires every signed block back in its
+    /// original order. When Cursor hands the checkpoint back with one signed
+    /// reasoning part per segment, hydration must keep all of them instead of
+    /// failing with "multiple reasoning signatures", and the next request must
+    /// replay both blocks before the tool use.
+    #[tokio::test]
+    async fn multiple_reasoning_signatures_round_trip_through_the_checkpoint_in_order() {
+        use crate::model::ProviderReplayState;
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        let envelope = |signature: &str| {
+            format!(
+                "cursor-byok:v1:{}",
+                STANDARD.encode(
+                    serde_json::to_vec(&ProviderReplayState {
+                        provider_kind: "anthropic".into(),
+                        value: json!({"blocks":[{
+                            "type":"thinking",
+                            "thinking":format!("thinking-{signature}"),
+                            "signature":signature,
+                        }]}),
+                    })
+                    .unwrap()
+                )
+            )
+        };
+        let checkpoint = json!({
+            "role": "assistant",
+            "id": "1",
+            "content": [
+                {"type":"reasoning", "text":"first ", "signature":envelope("sig-one")},
+                {"type":"reasoning", "text":"second", "signature":envelope("sig-two")},
+                {"type":"tool-call", "toolCallId":"call-1", "toolName":"Read", "args":{"path":"/a"}},
+            ],
+        });
+        let assistant = crate::cursor::checkpoint::messages::decode(
+            serde_json::to_vec(&checkpoint).unwrap().as_slice(),
+            "cursor-root:assistant".into(),
+        )
+        .expect("several signed reasoning parts in one assistant message must decode");
+        let MessageContent::Assistant {
+            replay_state: Some(merged),
+            ..
+        } = &assistant.content
+        else {
+            panic!(
+                "expected an assistant replay state, got {:?}",
+                assistant.content
+            );
+        };
+        let signatures = merged.value["blocks"]
+            .as_array()
+            .expect("the merged replay state must keep the ordered blocks")
+            .iter()
+            .map(|block| block["signature"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(signatures, ["sig-one", "sig-two"]);
+
+        let result = crate::model::CanonicalMessage {
+            message_id: "cursor-root:result".into(),
+            role: Role::Tool,
+            origin: crate::model::Origin::Tool,
+            content: crate::model::MessageContent::ToolResult(ToolResultContent {
+                call_id: "call-1".into(),
+                name: "Read".into(),
+                content: "ok".into(),
+                is_error: false,
+                image: None,
+                provider_parts: Vec::new(),
+            }),
+            runtime_event_id: None,
+        };
+
+        // Hydrated checkpoints are committed again on the next turn, so the
+        // round must re-encode and decode without losing either signature.
+        let wires = crate::cursor::checkpoint::messages::stable_messages(
+            "",
+            &[assistant, result.clone()],
+            "claude",
+        )
+        .unwrap();
+        let assistant =
+            crate::cursor::checkpoint::messages::decode(&wires[0], "cursor-root:assistant".into())
+                .unwrap();
+        let MessageContent::Assistant {
+            replay_state: Some(roundtripped),
+            ..
+        } = &assistant.content
+        else {
+            panic!("expected an assistant replay state");
+        };
+        assert_eq!(
+            roundtripped.value["blocks"].as_array().unwrap().len(),
+            2,
+            "the re-encoded checkpoint must keep both signatures"
+        );
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let app = Router::new().route(
+            "/v1/messages",
+            post(move |Json(body): Json<Value>| {
+                let tx = tx.clone();
+                async move {
+                    tx.send(body).await.unwrap();
+                    let events = [
+                        json!({"type":"message_start","message":{"usage":{"input_tokens":3}}}),
+                        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+                        json!({"type":"content_block_stop","index":0}),
+                        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}),
+                        json!({"type":"message_stop"}),
+                    ];
+                    ([("content-type", "text/event-stream")], sse(&events))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut invocation = fixture_invocation();
+        invocation
+            .request
+            .history
+            .extend(project_messages(&[assistant, result]).unwrap());
+        let mut stream = fixture_provider(url).stream(invocation, CancellationToken::new());
+        let _ = stream.next().await;
+        let body = rx.recv().await.unwrap();
+        server.abort();
+
+        let assistant_message = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "assistant")
+            .expect("the assistant turn must reach the upstream request");
+        let blocks = assistant_message["content"].as_array().unwrap();
+        let kinds = blocks
+            .iter()
+            .map(|block| {
+                format!(
+                    "{}:{}",
+                    block["type"].as_str().unwrap_or_default(),
+                    block
+                        .get("signature")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            ["thinking:sig-one", "thinking:sig-two", "tool_use:"],
+            "every signed thinking block must replay in its original order"
+        );
     }
 
     #[test]

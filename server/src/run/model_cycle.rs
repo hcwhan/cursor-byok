@@ -49,7 +49,7 @@ pub async fn consume_model_cycle(
     let mut thinking_started = None::<Instant>;
     let mut tools = BTreeMap::<usize, OpenTool>::new();
     let mut call_ids = std::collections::HashSet::new();
-    let mut replay_state = None;
+    let mut replay_state: Option<ProviderReplayState> = None;
     let mut usage = None;
     let mut finish = None;
 
@@ -246,11 +246,14 @@ pub async fn consume_model_cycle(
                 None => Err("provider ended an unknown tool index"),
             },
             ModelEvent::ProviderReplayState(state) => {
-                if replay_state.replace(state).is_some() {
-                    Err("provider emitted duplicate ProviderReplayState")
-                } else {
-                    Ok(())
-                }
+                // Reasoning can stream as several segments of the same turn,
+                // one replay state per segment. Merge them in order instead of
+                // failing the run.
+                replay_state = Some(match replay_state.take() {
+                    None => state,
+                    Some(current) => current.merged_with(state),
+                });
+                Ok(())
             }
             ModelEvent::Usage(value) => {
                 if usage.replace(value).is_some() {
@@ -467,7 +470,7 @@ fn terminal_failure(
 mod tests {
     use super::*;
     use crate::{
-        model::Usage,
+        model::{ProviderReplayState, Usage},
         provider::{FinishReason, ModelEvent},
     };
     use tokio_stream::wrappers::ReceiverStream;
@@ -498,6 +501,42 @@ mod tests {
             event_rx.recv().await,
             Some(RunEvent::ToolCallStart { name, .. }) if name == "multi_tool_use_parallel"
         ));
+    }
+
+    /// Providers and plugins that stream reasoning as several items emit one
+    /// replay state per item. They describe consecutive segments of the same
+    /// turn, so the cycle must merge them in order instead of failing the run.
+    #[tokio::test]
+    async fn consecutive_replay_states_merge_in_order_instead_of_failing() {
+        let replay = |id: &str| {
+            Ok(ModelEvent::ProviderReplayState(ProviderReplayState {
+                provider_kind: "openai_responses".into(),
+                value: serde_json::json!({"items":[{"type":"reasoning","id":id}]}),
+            }))
+        };
+        let events = vec![
+            Ok(ModelEvent::Start {
+                model_call_id: "call".into(),
+            }),
+            replay("rs-first"),
+            replay("rs-second"),
+            Ok(ModelEvent::Done(FinishReason::Stop)),
+        ];
+        let stream = Box::pin(tokio_stream::iter(events));
+        let (event_tx, _event_rx) = tokio::sync::mpsc::channel(8);
+
+        let result = consume_model_cycle(stream, &event_tx, &CancellationToken::new())
+            .await
+            .expect("consecutive reasoning replay states must merge");
+
+        let state = result.replay_state.expect("a merged replay state");
+        let ids = state.value["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["rs-first", "rs-second"]);
     }
 
     #[tokio::test]
