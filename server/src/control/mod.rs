@@ -138,7 +138,9 @@ pub fn api_router(service: ControlService) -> Router {
         )
         .route("/__byok-api__/api/providers/magpie",get(magpie::status).post(magpie::connect).delete(magpie::disconnect))
         .route("/__byok-api__/api/providers/magpie/selection",put(magpie::select))
+        .route("/__byok-api__/api/providers/magpie/customize",put(magpie::customize))
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
+        .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
         .route("/__byok-api__/api/models/discover", post(models::discover))
         .route(
             "/__byok-api__/api/models/import-v0049",
@@ -233,6 +235,10 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/settings/desktop",
             get(settings::get_desktop).put(settings::update_desktop),
+        )
+        .route(
+            "/__byok-api__/api/settings/desktop/language",
+            axum::routing::put(settings::update_desktop_language),
         )
         .route(
             "/__byok-api__/api/settings/commit",

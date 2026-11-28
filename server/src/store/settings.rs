@@ -16,6 +16,7 @@ const RELAY_SETTINGS_KEY: &str = "remote_relay";
 const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
 const REMOTE_DEVICES_KEY: &str = "remote_devices";
+const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -71,6 +72,11 @@ pub(crate) struct RemoteDevice {
     pub name: String,
     pub paired_at_ms: i64,
     pub token_hash: [u8; 32],
+    /// The install id the phone reports at pairing, by which a re-pairing
+    /// finds this entry instead of adding the same phone again; absent in
+    /// what was kept before there was one.
+    #[serde(default)]
+    pub device_id: Option<String>,
 }
 
 impl RelaySettings {
@@ -111,12 +117,16 @@ pub struct TabSettings {
     pub address: String,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct DesktopSettings {
     #[serde(default)]
     pub silent_start: bool,
     #[serde(default = "default_true")]
     pub show_dock_icon: bool,
+    /// The interface language the desktop app last reported, e.g. zh-CN;
+    /// empty until the app reports one.
+    #[serde(default)]
+    pub language: String,
 }
 
 impl Default for DesktopSettings {
@@ -124,6 +134,7 @@ impl Default for DesktopSettings {
         Self {
             silent_start: false,
             show_dock_icon: true,
+            language: String::new(),
         }
     }
 }
@@ -339,6 +350,24 @@ impl Store {
         Ok(())
     }
 
+    /// SemanticSearch is on unless the user turned it off; a missing row is the default.
+    pub async fn semantic_search_enabled(&self) -> Result<bool> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(SEMANTIC_SEARCH_ENABLED_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        value
+            .map(|value| serde_json::from_str(&value).map_err(Into::into))
+            .unwrap_or(Ok(true))
+    }
+
+    pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(SEMANTIC_SEARCH_ENABLED_KEY, &enabled)
+            .await
+    }
+
     pub(crate) async fn cursor_takeover_enabled(&self) -> Result<bool> {
         let value = sqlx::query_scalar::<_, String>(
             "SELECT value_json FROM service_settings WHERE setting_key = ?",
@@ -526,6 +555,15 @@ impl Store {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Records the language the desktop interface is in, merging it into the
+    /// saved desktop settings so a partial write cannot drop the others.
+    pub async fn set_desktop_language(&self, language: &str) -> Result<DesktopSettings> {
+        let mut settings = self.desktop_settings().await?;
+        settings.language = language.into();
+        self.set_desktop_settings(settings.clone()).await?;
+        Ok(settings)
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {
