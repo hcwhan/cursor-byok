@@ -134,7 +134,7 @@ pub(crate) async fn prepare(
         let encoded = serde_json::to_vec(&summary)?;
         trace.artifact("history_projection", "byok_server", &encoded, summary);
     }
-    let mut request_context = context::hydrate(request, context_sync).await?;
+    let mut request_context = context::hydrate(request, blob_sync, context_sync).await?;
     crate::cursor::tools::devtools::inject(&mut request_context);
     if let Some(rules_dir) = local_rules_dir {
         context::merge_local_rules(&mut request_context, rules_dir);
