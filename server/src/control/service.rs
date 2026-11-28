@@ -491,7 +491,11 @@ impl ControlService {
             configured.configure(&mut model);
             model.max_output_tokens = Some(configured.max_output_tokens().unwrap_or(65_536));
         }
-        let call_id = format!("model-test-{}", uuid::Uuid::new_v4());
+        let call_id = format!(
+            "{}{}",
+            crate::store::MODEL_TEST_CALL_PREFIX,
+            uuid::Uuid::new_v4()
+        );
         let invocation = ModelInvocation {
             call_id: call_id.clone(),
             run_id: call_id.clone(),

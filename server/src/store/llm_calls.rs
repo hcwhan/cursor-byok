@@ -8,6 +8,11 @@ use crate::{
 
 use super::{now_ms, Store};
 
+/// Call id prefix of a model connectivity test. A test is not conversation
+/// traffic: its one uncached prompt would skew the overview's cache hit rate
+/// and token totals, so the overview leaves these calls out.
+pub(crate) const MODEL_TEST_CALL_PREFIX: &str = "model-test-";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ContextUsageAnchor {
     pub(crate) context_input_tokens: u64,
