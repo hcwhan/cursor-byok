@@ -43,6 +43,8 @@ cursor-byok/
 │   └── src-tauri/
 │       ├── Cargo.toml
 │       └── tauri.conf.json
+├── apps/workspace-symbols/
+│   └── package.json         # must equal the desktop version (scripts/check-version.mjs)
 ├── scripts/cursor-proto/proto/
 │   ├── agent_v1.proto
 │   └── aiserver_v1.proto
