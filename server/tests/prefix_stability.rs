@@ -192,7 +192,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "14bc3fb74e21d71dba71dc787c5b68cfcfe78cba6278014951cd4190a515a736",
+        "b929f71a753ce7d4e60a50386aa45682584eae42b55a00302cbac7b4e677ded4",
     );
     assert_mode(
         &assets,
@@ -213,7 +213,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "FetchMcpResource",
             "CallMcpTool",
         ],
-        "d7babcde3f5b2964fe4b4cdd71b1f503fcb145432e4bc4a5d807164453642619",
+        "f54b33a86dfb7b0eec9f4be12efcb79da8aa2c5f22997b8922575e89e1907ade",
     );
     assert_mode(
         &assets,
@@ -236,7 +236,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "14bc3fb74e21d71dba71dc787c5b68cfcfe78cba6278014951cd4190a515a736",
+        "b929f71a753ce7d4e60a50386aa45682584eae42b55a00302cbac7b4e677ded4",
     );
     assert_mode(
         &assets,
@@ -261,7 +261,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Write",
             "GenerateImage",
         ],
-        "d091d777ec20c7142d1b625a7cdef1ad9b775fe7dec9ecb9aa86812e560bbb23",
+        "fba5f9a88258dc59a973e57fc79f18e1741d9fd483d81368c68c5d9f32aeb6db",
     );
     assert_mode(
         &assets,
@@ -291,7 +291,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "e9bbe1580bed30b1f940ce92d95fc9884199220674efc76ba0f1545801209516"
+        "39d364578280f1069f0725f807ea58636c4fa8ed4a42da93d6377e4160c4c89c"
     );
     let task = assets
         .mode(Mode::Agent)
