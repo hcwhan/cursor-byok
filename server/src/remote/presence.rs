@@ -100,7 +100,12 @@ async fn unary(answer: axum::body::Bytes) -> Response<Body> {
 }
 
 async fn connect(State(relay): State<Relay>, request: Request<Body>) -> Response<Body> {
-    let outgoing = relay.accept(request.into_body().into_data_stream());
+    let flow_control = request
+        .headers()
+        .get("x-cursor-agent-host-tunnel-revisions")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.split(',').any(|revision| revision.trim() == "1"));
+    let outgoing = relay.accept(request.into_body().into_data_stream(), flow_control);
     (
         [
             (header::CONTENT_TYPE, "application/connect+proto"),

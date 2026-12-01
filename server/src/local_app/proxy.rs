@@ -48,10 +48,38 @@ impl ProxyRuntime {
         requested_port: u16,
         tab_mode: Arc<RwLock<TabMode>>,
     ) -> Result<(String, u16)> {
+        self.start_inner(backend, ca, requested_port, tab_mode, None)
+            .await
+    }
+
+    pub async fn start_ssh(
+        &mut self,
+        backend: SocketAddr,
+        ca: LoadedCa,
+        tab_mode: Arc<RwLock<TabMode>>,
+        credential: axum::http::HeaderValue,
+        requested_port: u16,
+    ) -> Result<(String, u16)> {
+        self.start_inner(backend, ca, requested_port, tab_mode, Some(credential))
+            .await
+    }
+
+    async fn start_inner(
+        &mut self,
+        backend: SocketAddr,
+        ca: LoadedCa,
+        requested_port: u16,
+        tab_mode: Arc<RwLock<TabMode>>,
+        ssh_credential: Option<axum::http::HeaderValue>,
+    ) -> Result<(String, u16)> {
         if let Some(url) = self.url() {
             return Ok((url, self.port.unwrap_or_default()));
         }
-        let listener = bind_proxy_listener(requested_port).await?;
+        let listener = if ssh_credential.is_some() {
+            TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, requested_port)).await?
+        } else {
+            bind_proxy_listener(requested_port).await?
+        };
         let address = listener.local_addr()?;
         let (stop, done) = oneshot::channel();
         let authority = RcgenAuthority::new(ca.issuer, 1_000, aws_lc_rs::default_provider());
@@ -59,7 +87,12 @@ impl ProxyRuntime {
             .with_listener(listener)
             .with_ca(authority)
             .with_rustls_connector(aws_lc_rs::default_provider())
-            .with_http_handler(CursorRelay { backend, tab_mode })
+            .with_http_handler(CursorRelay {
+                backend,
+                tab_mode,
+                ssh_credential,
+                authenticated_tunnel: false,
+            })
             .with_graceful_shutdown(async move {
                 let _ = done.await;
             })
@@ -104,6 +137,12 @@ async fn bind_proxy_listener(requested_port: u16) -> Result<TcpListener> {
 struct CursorRelay {
     backend: SocketAddr,
     tab_mode: Arc<RwLock<TabMode>>,
+    ssh_credential: Option<axum::http::HeaderValue>,
+    authenticated_tunnel: bool,
+}
+
+fn ssh_proxy_host(host: &str) -> bool {
+    is_cursor_host(host) || host.eq_ignore_ascii_case("api.cursor.com")
 }
 
 impl HttpHandler for CursorRelay {
@@ -113,8 +152,48 @@ impl HttpHandler for CursorRelay {
         mut request: Request<Body>,
     ) -> RequestOrResponse {
         let original = request.uri().clone();
+        let connect = request.method() == axum::http::Method::CONNECT;
+        let host = original.host().unwrap_or_default();
+        let host_allowed = if let Some(credential) = &self.ssh_credential {
+            if !ssh_proxy_host(host) || original.port_u16().is_some_and(|port| port != 443) {
+                return hudsucker::hyper::Response::builder()
+                    .status(403)
+                    .body(Body::empty())
+                    .unwrap()
+                    .into();
+            }
+            if connect
+                && request
+                    .headers_mut()
+                    .remove(axum::http::header::PROXY_AUTHORIZATION)
+                    .as_ref()
+                    != Some(credential)
+            {
+                return hudsucker::hyper::Response::builder()
+                    .status(407)
+                    .header("proxy-authenticate", "Basic realm=\"BYOK SSH\"")
+                    .body(Body::empty())
+                    .unwrap()
+                    .into();
+            }
+            if connect {
+                // hudsucker moves this handler into the upgraded CONNECT stream and clones it for inner requests.
+                self.authenticated_tunnel = true;
+            }
+            // An absolute https:// URL in a plaintext request is not an authenticated CONNECT tunnel.
+            if !connect && (!self.authenticated_tunnel || original.scheme_str() != Some("https")) {
+                return hudsucker::hyper::Response::builder()
+                    .status(403)
+                    .body(Body::empty())
+                    .unwrap()
+                    .into();
+            }
+            true
+        } else {
+            is_cursor_host(host)
+        };
         let locally_routed = should_route_locally(original.path(), *self.tab_mode.read());
-        if is_cursor_host(original.host().unwrap_or_default()) && locally_routed {
+        if !connect && host_allowed && locally_routed {
             if let Ok(value) = original.to_string().parse() {
                 request.headers_mut().insert(UPSTREAM_URL_HEADER, value);
             }
@@ -134,10 +213,10 @@ impl HttpHandler for CursorRelay {
         _ctx: &HttpContext,
         request: &Request<Body>,
     ) -> bool {
-        request
-            .uri()
-            .authority()
-            .is_some_and(|authority| is_cursor_host(authority.host()))
+        request.uri().authority().is_some_and(|authority| {
+            is_cursor_host(authority.host())
+                || self.ssh_credential.is_some() && ssh_proxy_host(authority.host())
+        })
     }
 
     async fn should_intercept_tls(
@@ -145,7 +224,9 @@ impl HttpHandler for CursorRelay {
         _ctx: &HttpContext,
         hello: hudsucker::rustls::server::ClientHello<'_>,
     ) -> bool {
-        hello.server_name().is_some_and(is_cursor_host)
+        hello.server_name().is_some_and(|host| {
+            is_cursor_host(host) || self.ssh_credential.is_some() && ssh_proxy_host(host)
+        })
     }
 }
 
@@ -212,6 +293,12 @@ mod tests {
     /// Cursor answers over the body it opened the connection with, long after the response began.
     #[tokio::test]
     async fn a_remote_control_connection_carries_both_ways_at_once_over_http2() {
+        for authenticated in [false, true] {
+            round_trip_over_connect(authenticated).await;
+        }
+    }
+
+    async fn round_trip_over_connect(authenticated: bool) {
         use axum::{routing::post, Router};
         use bytes::Bytes;
         use futures_util::StreamExt;
@@ -243,13 +330,31 @@ mod tests {
         };
         let mut proxy = ProxyRuntime::default();
         let mode = Arc::new(RwLock::new(TabMode::Direct));
-        let (_, port) = proxy.start(address, ca, 0, mode).await.unwrap();
+        let credential = axum::http::HeaderValue::from_static("Basic dXNlcjpwYXNz");
+        let (_, port) = if authenticated {
+            proxy
+                .start_ssh(address, ca, mode, credential.clone(), 0)
+                .await
+        } else {
+            proxy.start(address, ca, 0, mode).await
+        }
+        .unwrap();
+        let auth = if authenticated {
+            "Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"
+        } else {
+            ""
+        };
 
         let mut tunnel = tokio::net::TcpStream::connect(("127.0.0.1", port))
             .await
             .unwrap();
         tunnel
-            .write_all(b"CONNECT api2.cursor.sh:443 HTTP/1.1\r\nhost: api2.cursor.sh:443\r\n\r\n")
+            .write_all(
+                format!(
+                    "CONNECT api2.cursor.sh:443 HTTP/1.1\r\nhost: api2.cursor.sh:443\r\n{auth}\r\n"
+                )
+                .as_bytes(),
+            )
             .await
             .unwrap();
         let mut greeting = Vec::new();
@@ -296,6 +401,66 @@ mod tests {
         drop(say);
         let end = tokio::time::timeout(wait, heard.next()).await;
         assert!(end.unwrap().is_none_or(|rest| rest.unwrap().is_empty()));
+        proxy.stop().await;
+    }
+
+    #[tokio::test]
+    async fn the_ssh_agent_proxy_authenticates_connect_and_denies_non_grok_targets() {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca = LoadedCa {
+            issuer: rcgen::Issuer::new(params, key),
+        };
+        let mut proxy = ProxyRuntime::default();
+        let (_, port) = proxy
+            .start_ssh(
+                "127.0.0.1:1".parse().unwrap(),
+                ca,
+                Arc::new(RwLock::new(TabMode::Direct)),
+                axum::http::HeaderValue::from_static("Basic dXNlcjpwYXNz"),
+                0,
+            )
+            .await
+            .unwrap();
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for (target, auth, status) in [
+            ("api2.cursor.sh:443", "", 407),
+            (
+                "example.com:443",
+                "Proxy-Authorization: Basic dXNlcjpwYXNz\r\n",
+                403,
+            ),
+            (
+                "api2.cursor.sh:443",
+                "Proxy-Authorization: Basic dXNlcjpwYXNz\r\n",
+                200,
+            ),
+        ] {
+            let mut client = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            client
+                .write_all(
+                    format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{auth}\r\n").as_bytes(),
+                )
+                .await
+                .unwrap();
+            let mut prefix = [0; 12];
+            client.read_exact(&mut prefix).await.unwrap();
+            assert_eq!(
+                std::str::from_utf8(&prefix).unwrap(),
+                format!("HTTP/1.1 {status}")
+            );
+        }
+        let mut bypass = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        bypass.write_all(b"POST https://api2.cursor.sh/agent.v1.AgentService/GetUsableModels HTTP/1.1\r\nHost: api2.cursor.sh\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        let mut prefix = [0; 12];
+        bypass.read_exact(&mut prefix).await.unwrap();
+        assert_eq!(&prefix, b"HTTP/1.1 403");
+        drop(bypass);
         proxy.stop().await;
     }
 

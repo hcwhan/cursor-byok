@@ -1,7 +1,7 @@
 //! What a phone can see of, and do with, the conversations in Cursor's Agents Window.
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-use futures_util::{Stream, StreamExt};
+use futures_util::StreamExt;
 use prost::Message;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,6 +24,7 @@ use crate::{
 use super::{
     relay::Relay,
     ssh::{Kept, SshChat, SshChats},
+    ssh_host::{Events, SshHost},
     transcript::file_name,
 };
 
@@ -34,12 +35,22 @@ const HISTORY_TURNS: usize = 40;
 /// Cursor refuses to be asked for more at once.
 const MAX_BLOBS: usize = 64;
 
+#[derive(Clone, PartialEq, Message)]
+struct SshSessionFilter {
+    #[prost(string, repeated, tag = "4")]
+    workspace_paths: Vec<String>,
+    #[prost(bool, tag = "5")]
+    match_any_workspace_root: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct Sessions {
     relay: Relay,
     modes: MessageModes,
     ssh: SshChats,
     retries: UpstreamRetries,
+    ssh_routes: Arc<parking_lot::RwLock<BTreeMap<String, SshHost>>>,
+    ssh_config: Option<std::path::PathBuf>,
     /// Approval kinds the phone said "always" to, by session.
     always: Arc<std::sync::Mutex<BTreeMap<String, std::collections::HashSet<&'static str>>>>,
 }
@@ -76,6 +87,8 @@ struct Open {
     sessions: BTreeMap<String, pb::AgentHostSession>,
     /// Cursor keeps these from remote control; they can only be read.
     ssh: Vec<SshChat>,
+    ssh_live: BTreeMap<String, (SshHost, pb::AgentHostSession)>,
+    ssh_hosts: Vec<SshHost>,
 }
 
 /// A workspace as the phone lists it.
@@ -83,6 +96,7 @@ struct Open {
 struct Listed<'a> {
     path: &'a str,
     host: Option<&'a str>,
+    can_create: bool,
     /// With when each was last changed.
     chats: Vec<(i64, Value)>,
 }
@@ -90,7 +104,18 @@ struct Listed<'a> {
 impl Overview {
     pub fn has_workspace(&self, path: &str) -> bool {
         let open = self.open.as_ref();
-        open.is_some_and(|open| open.workspaces.iter().any(|known| known == path))
+        open.is_some_and(|open| {
+            open.workspaces.iter().any(|known| known == path)
+                || open
+                    .ssh_hosts
+                    .iter()
+                    .flat_map(|host| {
+                        host.workspaces
+                            .iter()
+                            .map(move |folder| ssh_workspace(&host.host, folder))
+                    })
+                    .any(|known| known == path)
+        })
     }
 
     /// The open workspaces of this computer, for what may be read through it:
@@ -113,11 +138,17 @@ impl Overview {
 
     pub fn is_ssh(&self, session: &str) -> bool {
         let open = self.open.as_ref();
-        open.is_some_and(|open| open.ssh.iter().any(|chat| chat.id == session))
+        open.is_some_and(|open| {
+            open.ssh.iter().any(|chat| chat.id == session) && !open.ssh_live.contains_key(session)
+        })
     }
 
     pub fn model(&self, session: &str) -> Option<pb::RequestedModel> {
-        let session = self.open.as_ref()?.sessions.get(session)?;
+        let open = self.open.as_ref()?;
+        let session = open
+            .sessions
+            .get(session)
+            .or_else(|| open.ssh_live.get(session).map(|(_, session)| session))?;
         match &session.requested_model {
             Some(model) => Some(pb::RequestedModel {
                 model_id: model.model_id.clone(),
@@ -139,7 +170,9 @@ impl Overview {
         };
         let mut listed: BTreeMap<String, Listed> = BTreeMap::new();
         for path in &open.workspaces {
-            listed.entry(path.clone()).or_default().path = path;
+            let workspace = listed.entry(path.clone()).or_default();
+            workspace.path = path;
+            workspace.can_create = true;
         }
         // A subagent's session is part of the conversation that started it.
         for session in open.sessions.values().filter(|it| it.parent.is_none()) {
@@ -148,6 +181,7 @@ impl Overview {
             };
             let workspace = listed.entry(path.into()).or_default();
             workspace.path = path;
+            workspace.can_create = true;
             workspace.chats.push((
                 updated_ms(session),
                 json!({
@@ -158,7 +192,31 @@ impl Overview {
                 }),
             ));
         }
+        for host in &open.ssh_hosts {
+            for path in &host.workspaces {
+                let workspace = listed.entry(ssh_workspace(&host.host, path)).or_default();
+                workspace.path = path;
+                workspace.host = Some(&host.host);
+                workspace.can_create = true;
+            }
+        }
+        for (host, session) in open
+            .ssh_live
+            .values()
+            .filter(|(_, session)| session.parent.is_none())
+        {
+            let Some(path) = workspace_path(session.workspace.as_ref()) else {
+                continue;
+            };
+            let Some(workspace) = listed.get_mut(&ssh_workspace(&host.host, path)) else {
+                continue;
+            };
+            workspace.chats.push((updated_ms(session), json!({"id": session.session_id, "label": session.title.clone().unwrap_or_default(), "state": state(session), "updatedAt": updated_ms(session)})));
+        }
         for chat in &open.ssh {
+            if open.ssh_live.contains_key(&chat.id) {
+                continue;
+            }
             let workspace = listed.entry(chat.workspace()).or_default();
             workspace.path = &chat.path;
             workspace.host = Some(&chat.host);
@@ -188,6 +246,7 @@ impl Overview {
                 "id": id,
                 "title": file_name(workspace.path),
                 "host": workspace.host,
+                "canCreate": workspace.can_create,
                 "chats": workspace.chats.into_iter().map(|(_, chat)| chat).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })
@@ -203,6 +262,10 @@ fn keep(sessions: &mut BTreeMap<String, pb::AgentHostSession>, mut session: pb::
         session.updated_at = session.updated_at.or(known.updated_at);
     }
     sessions.insert(session.session_id.clone(), session);
+}
+
+fn ssh_workspace(host: &str, path: &str) -> String {
+    format!("ssh://{host}{path}")
 }
 
 fn workspace_path(workspace: Option<&pb::AgentHostWorkspace>) -> Option<&str> {
@@ -232,11 +295,108 @@ impl Sessions {
             modes,
             ssh,
             retries,
+            ssh_routes: Default::default(),
+            ssh_config: None,
             always: Default::default(),
         }
     }
 
-    /// The phone said "always" to an approval of this kind in this session.
+    pub fn with_ssh_config(mut self, path: std::path::PathBuf) -> Self {
+        self.ssh_config = Some(path);
+        self
+    }
+
+    async fn configured_ssh_hosts(&self) -> Vec<SshHost> {
+        let Some(path) = &self.ssh_config else {
+            return Vec::new();
+        };
+        match tokio::fs::read(path).await {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(hosts) => hosts,
+                Err(error) => {
+                    tracing::warn!(%error, "invalid SSH Agent Host configuration");
+                    Vec::new()
+                }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => {
+                tracing::warn!(%error, "cannot read SSH Agent Host configuration");
+                Vec::new()
+            }
+        }
+    }
+
+    async fn refresh_ssh(&self, open: &mut Open) {
+        let configured = self.configured_ssh_hosts().await;
+        open.ssh_live.clear();
+        open.ssh_hosts.clear();
+        let hosts = futures_util::stream::iter(configured.into_iter().filter(|host| {
+            !host.host.is_empty()
+                && !host.workspaces.is_empty()
+                && host.socket.is_absolute()
+                && host.workspaces.iter().all(|path| path.starts_with('/'))
+        }))
+        .map(|host| async {
+            let listed: Result<pb::ListAgentHostSessionsResponse> = host
+                .call(
+                    "ListSessions",
+                    &SshSessionFilter {
+                        workspace_paths: host.workspaces.clone(),
+                        match_any_workspace_root: true,
+                    },
+                )
+                .await;
+            (host, listed)
+        })
+        .buffer_unordered(8);
+        tokio::pin!(hosts);
+        while let Some((host, result)) = hosts.next().await {
+            let Ok(result) = result else { continue };
+            for session in result.sessions {
+                if session.workspace.as_ref().is_some_and(|workspace| {
+                    !workspace.workspace_paths.is_empty()
+                        && workspace
+                            .workspace_paths
+                            .iter()
+                            .all(|path| host.workspaces.contains(path))
+                }) {
+                    open.ssh_live
+                        .insert(session.session_id.clone(), (host.clone(), session));
+                }
+            }
+            open.ssh_hosts.push(host);
+        }
+        let mut routes = self.ssh_routes.write();
+        // Keep an offline session bound to its last SSH host, never to the desktop relay.
+        routes.extend(
+            open.ssh_live
+                .iter()
+                .map(|(id, (host, _))| (id.clone(), host.clone())),
+        );
+    }
+
+    fn ssh_route(&self, session: &str) -> Option<SshHost> {
+        self.ssh_routes.read().get(session).cloned()
+    }
+
+    async fn session_call<Q: Message, A: Message + Default>(
+        &self,
+        session: &str,
+        method: &str,
+        request: &Q,
+    ) -> Result<A> {
+        if let Some(host) = self.ssh_route(session) {
+            if !self.configured_ssh_hosts().await.contains(&host) {
+                return Err(Error::Config(
+                    "SSH Agent Host is no longer configured".into(),
+                ));
+            }
+            host.call(method, request).await
+        } else {
+            self.relay.call(method, request).await
+        }
+    }
+
     pub(super) fn always_allow(&self, session_id: &str, kind: &'static str) {
         self.always
             .lock()
@@ -279,9 +439,16 @@ impl Sessions {
                 }
                 tokio::time::sleep(RETRY).await;
             } else {
-                report.send_replace(Overview::default());
-                if connected.changed().await.is_err() {
-                    return;
+                let mut open = Open::default();
+                self.refresh_ssh(&mut open).await;
+                if !open.ssh_hosts.is_empty() {
+                    report.send_replace(Overview { open: Some(open) });
+                } else {
+                    report.send_replace(Overview::default());
+                }
+                tokio::select! {
+                    change = connected.changed() => if change.is_err() { return; },
+                    _ = tokio::time::sleep(WORKSPACES_INTERVAL) => {},
                 }
             }
         }
@@ -326,7 +493,11 @@ impl Sessions {
                     }
                 }
                 _ = refresh.tick() => {
-                    open.workspaces = self.workspaces().await?;
+                    match self.workspaces().await {
+                        Ok(workspaces) => open.workspaces = workspaces,
+                        Err(error) => tracing::debug!(%error, "cannot list local Agent workspaces"),
+                    }
+                    self.refresh_ssh(&mut open).await;
                     match self.ssh.list().await {
                         Ok(chats) => open.ssh = chats,
                         // Those of this computer are still worth showing.
@@ -355,33 +526,66 @@ impl Sessions {
             .collect())
     }
 
-    pub async fn create(&self, workspace: &str) -> Result<String> {
+    pub async fn create(&self, overview: &Overview, workspace: &str) -> Result<String> {
+        let target = overview.open.as_ref().and_then(|open| {
+            open.ssh_hosts.iter().find_map(|host| {
+                host.workspaces
+                    .iter()
+                    .find(|path| ssh_workspace(&host.host, path) == workspace)
+                    .map(|path| (host, path))
+            })
+        });
+        if workspace.starts_with("ssh://") && target.is_none() {
+            return Err(Error::Config(
+                "SSH workspace is not connected or allowed".into(),
+            ));
+        }
         let session_id = Uuid::new_v4().to_string();
         let request = pb::CreateAgentHostSessionRequest {
             session_id: session_id.clone(),
             session_options: Some(pb::AgentHostSessionOptions {
-                workspace_paths: vec![workspace.into()],
+                workspace_paths: vec![target.map_or(workspace, |(_, path)| path).into()],
                 ..Default::default()
             }),
             ..Default::default()
         };
-        self.relay
-            .call::<_, pb::CreateAgentHostSessionResponse>("CreateSession", &request)
-            .await?;
+        if let Some((host, _)) = target {
+            if !self.configured_ssh_hosts().await.contains(host) {
+                return Err(Error::Config(
+                    "SSH Agent Host is no longer configured".into(),
+                ));
+            }
+            host.call::<_, pb::CreateAgentHostSessionResponse>("CreateSession", &request)
+                .await?;
+            self.ssh_routes
+                .write()
+                .insert(session_id.clone(), host.clone());
+        } else {
+            self.relay
+                .call::<_, pb::CreateAgentHostSessionResponse>("CreateSession", &request)
+                .await?;
+        }
         Ok(session_id)
     }
 
-    pub fn attach(
-        &self,
-        session_id: &str,
-    ) -> Result<impl Stream<Item = Result<pb::AgentHostSessionEvent>> + Send + 'static> {
-        self.relay.stream(
-            "AttachSession",
-            &pb::AttachAgentHostSessionRequest {
-                session_id: session_id.into(),
-                last_event_id: None,
-            },
-        )
+    pub fn attach(&self, session_id: &str) -> Result<Events<pb::AgentHostSessionEvent>> {
+        let request = pb::AttachAgentHostSessionRequest {
+            session_id: session_id.into(),
+            last_event_id: None,
+        };
+        match self.ssh_route(session_id) {
+            Some(host) => {
+                let this = self.clone();
+                Ok(Box::pin(async_stream::try_stream! {
+                    if !this.configured_ssh_hosts().await.contains(&host) {
+                        Err(Error::Config("SSH Agent Host is no longer configured".into()))?;
+                    }
+                    let mut stream = host.stream("AttachSession", &request)?;
+                    while let Some(event) = stream.next().await { yield event?; }
+                }))
+            }
+            None => Ok(Box::pin(self.relay.stream("AttachSession", &request)?)),
+        }
     }
 
     /// The turns a saved state refers to, the latest ones only.
@@ -447,8 +651,8 @@ impl Sessions {
         let mut found = BTreeMap::new();
         while !wanted.is_empty() {
             let response: pb::GetAgentHostSessionBlobsResponse = self
-                .relay
-                .call(
+                .session_call(
+                    session_id,
                     "GetSessionBlobs",
                     &pb::GetAgentHostSessionBlobsRequest {
                         session_id: session_id.into(),
@@ -476,6 +680,36 @@ impl Sessions {
     ) -> Result<()> {
         let message_id = Uuid::new_v4().to_string();
         self.modes.choose(message_id.clone(), mode);
+        if self.ssh_route(session_id).is_some() {
+            let request = pb::SendAgentHostActionRequest {
+                session_id: session_id.into(),
+                action: Some(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::UserMessageAction(
+                        pb::UserMessageAction {
+                            user_message: Some(pb::UserMessage {
+                                text,
+                                message_id,
+                                mode: mode.into(),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )),
+                    ..Default::default()
+                }),
+                model_id: Some(model.model_id.clone()),
+                requested_model: Some(model),
+                ..Default::default()
+            };
+            return self
+                .session_call::<_, pb::SendAgentHostActionResponse>(
+                    session_id,
+                    "SendAction",
+                    &request,
+                )
+                .await
+                .map(drop);
+        }
         let request = pb::SendAgentHostMessageRequest {
             session_id: session_id.into(),
             text,
@@ -484,10 +718,13 @@ impl Sessions {
             message_id: Some(message_id),
             ..Default::default()
         };
-        self.relay
-            .call::<_, pb::SendAgentHostMessageResponse>("SendMessage", &request)
-            .await
-            .map(drop)
+        self.session_call::<_, pb::SendAgentHostMessageResponse>(
+            session_id,
+            "SendMessage",
+            &request,
+        )
+        .await
+        .map(drop)
     }
 
     pub async fn stop(&self, session_id: &str, turn_id: &str) -> Result<()> {
@@ -496,10 +733,13 @@ impl Sessions {
             turn_id: turn_id.into(),
             reason: None,
         };
-        self.relay
-            .call::<_, pb::InterruptAgentHostTurnResponse>("InterruptTurn", &request)
-            .await
-            .map(drop)
+        self.session_call::<_, pb::InterruptAgentHostTurnResponse>(
+            session_id,
+            "InterruptTurn",
+            &request,
+        )
+        .await
+        .map(drop)
     }
 
     /// Whether the answer counted: not when it was already given elsewhere.
@@ -514,8 +754,9 @@ impl Sessions {
             interaction_id: asked.interaction_id.clone(),
             answer: Some(answer(asked, verdict)?),
         };
-        let response: pb::RespondToAgentHostInteractionResponse =
-            self.relay.call("RespondToInteraction", &request).await?;
+        let response: pb::RespondToAgentHostInteractionResponse = self
+            .session_call(session_id, "RespondToInteraction", &request)
+            .await?;
         Ok(response.status() == pb::AgentHostInteractionResponseStatus::Accepted)
     }
 }

@@ -70,7 +70,7 @@ export function RemoteControlCard() {
         {t("还没有连上 Cursor。在 Cursor 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Cursor。")}
       </small>}
       {pairing && <Tabs items={[
-        { value: "app", label: "App", content: <PairingCode qr={pairing.app} hint={t("在 Cursor BYOK App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> },
+        { value: "app", label: "App", content: <PairingCode qr={pairing.app} hint={t("在 Gond 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> },
         ...(pairing.web ? [{ value: "web", label: t("浏览器"), content: <PairingCode qr={pairing.web} hint={t("用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> }] : []),
       ]} />}
       {devices.map((device) => <div className={styles.row} key={device.id}>
@@ -83,7 +83,7 @@ export function RemoteControlCard() {
     </div>
     <ConfirmDialog open={confirming} title={t("要开启手机遥控吗？")} busy={busy} cancelLabel={t("取消")} confirmLabel={t("开启")}
       onCancel={() => setConfirming(false)} onConfirm={() => void turn(true).then(() => setConfirming(false))}>
-      {t("配对的手机可以让 Cursor 在这台电脑上运行命令。Cursor BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Cursor BYOK 应答。")}
+      {t("配对的手机可以让 Cursor 在这台电脑上运行命令。Grok BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Grok BYOK 应答。")}
     </ConfirmDialog>
   </TitledCard>;
 }

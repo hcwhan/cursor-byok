@@ -667,6 +667,15 @@ summary::-webkit-details-marker { display: none; }
   color: var(--text);
 }
 .output { max-height: 260px; overflow: auto; color: var(--muted); }
+.diff { padding-inline: 0; font-size: 12px; white-space: pre; }
+.diff span { display: block; padding-inline: 14px; color: var(--muted); }
+.diff .diff-added { color: var(--added); background: var(--added-bg); }
+.diff .diff-removed { color: var(--removed); background: var(--removed-bg); }
+.diff .diff-hunk { color: var(--faint); }
+.diff .diff-file { color: var(--text); font-weight: 500; }
+.step-pictures { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.step-picture { padding: 0; border: 1px solid var(--line-strong); border-radius: 10px; background: none; overflow: hidden; cursor: pointer; }
+.step-picture img { display: block; max-width: 100%; max-height: 220px; }
 
 .go, .quiet {
   display: inline-flex;

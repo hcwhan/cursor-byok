@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cnod",
+  "productName": "Gond",
   "version": "0.1.0-beta",
   "identifier": "dev.cursorbyok.mobile",
   "build": {
@@ -8,9 +8,9 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Cnod", "width": 420, "height": 860 }],
+    "windows": [{ "title": "Gond", "width": 420, "height": 860 }],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {

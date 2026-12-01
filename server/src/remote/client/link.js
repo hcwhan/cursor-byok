@@ -90,7 +90,7 @@ export class Link {
     if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(request));
   }
 
-  /** Resolves to the reply: done, refused or a menu. The server answers in order. */
+  /** Resolves to the reply: done, refused, a menu or content. The server answers in order. */
   command(command) {
     if (this.#socket?.readyState !== WebSocket.OPEN) return Promise.resolve({ type: "refused", code: "offline" });
     return new Promise((resolve) => {
@@ -119,7 +119,7 @@ export class Link {
       }
       this.#computers.forget(this.#computers.current?.id);
       this.#on.unpaired();
-    } else if (["done", "refused", "menu"].includes(message.type)) this.#waiting.shift()?.(message);
+    } else if (["done", "refused", "menu", "content"].includes(message.type)) this.#waiting.shift()?.(message);
     else this.#on.message(message);
   }
 

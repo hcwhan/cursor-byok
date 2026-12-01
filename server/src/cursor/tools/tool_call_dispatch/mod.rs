@@ -10,6 +10,8 @@ mod devtools_tests;
 
 use std::collections::BTreeMap;
 
+pub(super) use devtools::is_local_run;
+
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
     model::ToolCall,
@@ -56,7 +58,7 @@ pub(super) async fn start(
     }
 
     if devtools::is_local_mcp(call) {
-        return devtools::start(runtime, results, store, call).await;
+        return devtools::start(runtime, results, store, call, &context.conversation_id).await;
     }
     if is_mcp_auth(call) {
         return interaction::start(runtime, call, context).await;
@@ -171,7 +173,9 @@ fn is_mcp_auth(call: &ToolCall) -> bool {
             .is_some_and(|tool| normalized(tool) == "mcpauth")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn resume_interaction(
+    runtime: &CursorToolRuntime,
     results: &ToolResultSender,
     search: &WebSearch,
     fetch: &WebFetch,
@@ -181,7 +185,7 @@ pub(super) async fn resume_interaction(
     response: &pb::InteractionResponse,
 ) -> Result<ToolStart> {
     if devtools::is_local_run(&pending.call) {
-        return devtools::resume(results, store, pending, response).await;
+        return devtools::resume(runtime, results, store, pending, response).await;
     }
     interaction::resume(results, search, fetch, images, pending, response).await
 }

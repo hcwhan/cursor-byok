@@ -26,6 +26,7 @@ pub(crate) fn failure(call: &ToolCall, error: String) -> Result<ToolCompletion> 
         .and_then(serde_json::Value::as_object)
         .map(codec::json_object_to_prost)
         .unwrap_or_default();
+    let title = crate::cursor::tools::devtools::card_title(server, tool_name);
     Ok(ToolCompletion::new(
         call,
         now_ms(),
@@ -38,7 +39,7 @@ pub(crate) fn failure(call: &ToolCall, error: String) -> Result<ToolCompletion> 
         },
         pb::tool_call::Tool::McpToolCall(pb::McpToolCall {
             args: Some(pb::McpArgs {
-                name: format!("{server}-{tool_name}"),
+                name: title.map_or_else(|| format!("{server}-{tool_name}"), str::to_owned),
                 args: arguments,
                 tool_call_id: call.call_id.clone(),
                 provider_identifier: server.into(),
@@ -52,11 +53,12 @@ pub(crate) fn failure(call: &ToolCall, error: String) -> Result<ToolCompletion> 
                     read_tool_def_reminder: String::new(),
                 })),
             }),
-            description: call
-                .arguments
-                .get("description")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string),
+            description: title.map(str::to_owned).or_else(|| {
+                call.arguments
+                    .get("description")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            }),
         }),
     ))
 }

@@ -215,26 +215,52 @@ const run = async (command) => {
 const stretches = h("div", { class: "stretches" });
 const tuning = h("div", { class: "tune" });
 const scroller = $("scroll");
-const transcript = new Transcript($("transcript"), { onPreview: previewFile });
+/** What a preview shows, fetched over the phone's own connection: the app has no other way to the computer. Null when it is gone. */
+async function fetchContent(command) {
+  const reply = await link.command(command);
+  if (reply.type !== "content") return null;
+  const bytes = Uint8Array.from(atob(reply.data), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type: reply.mime });
+}
+
+/** A picture's address on this page, fetched once per computer. */
+const pictures = new Map();
+function pictureUrl(id) {
+  const key = `${computers.current?.id} ${id}`;
+  if (!pictures.has(key)) {
+    const loading = fetchContent({ type: "picture", id }).then((blob) => (blob ? URL.createObjectURL(blob) : null));
+    // A miss is not kept: the connection may only have been away.
+    loading.then((url) => url ?? pictures.delete(key));
+    pictures.set(key, loading);
+  }
+  return pictures.get(key);
+}
+
+const picture = {
+  load: pictureUrl,
+  async open(id) {
+    const loading = h("pre", { class: "output file-content" }, copy.loadingFile);
+    openSheet(copy.picture, loading);
+    const url = await pictureUrl(id);
+    loading.replaceWith(url ? h("img", { class: "file-image", alt: "", src: url }) : h("pre", { class: "output file-content" }, copy.fileMissing));
+  },
+};
+const transcript = new Transcript($("transcript"), { onPreview: previewFile, picture });
 
 async function previewFile(path) {
-  const url = `api/file?token=${encodeURIComponent(computers.current?.token ?? "")}&path=${encodeURIComponent(path)}`;
   const title = path.split(/[\\/]/).pop() || path;
   const loading = h("pre", { class: "output file-content" }, copy.loadingFile);
   openSheet(title, loading);
-  const reply = await fetch(url).catch(() => null);
-  if (!reply?.ok) {
+  const blob = await fetchContent({ type: "file", path });
+  if (!blob) {
     loading.textContent = copy.fileMissing;
     return;
   }
-  const type = reply.headers.get("content-type") ?? "";
-  if (type.startsWith("image/")) {
-    const image = h("img", { class: "file-image", alt: title });
-    image.src = url;
-    loading.replaceWith(image);
+  if (blob.type.startsWith("image/")) {
+    loading.replaceWith(h("img", { class: "file-image", alt: title, src: URL.createObjectURL(blob) }));
     return;
   }
-  loading.textContent = await reply.text();
+  loading.textContent = await blob.text();
 }
 const composer = new Composer($("composer"), send, () => run({ type: "stop" }));
 
@@ -260,7 +286,7 @@ function begin(workspace) {
     if (state.place?.draft !== project.id) open({ draft: project.id });
     views.go("chat");
     draw();
-  } else if (projects.length) sheet(copy.newChatIn, projects.map(({ id, title }) => ({ label: title, pick: () => begin(id) })));
+  } else if (projects.length) sheet(copy.newChatIn, projects.map((project) => ({ label: placeName(project), pick: () => begin(project.id) })));
 }
 
 const views = new Views((view) => {
@@ -377,7 +403,7 @@ function draw() {
   const { overview, online, place, chat, sidebarCollapsed, groupBy, pinned, folders } = state;
   document.body.dataset.sidebar = sidebarCollapsed ? "collapsed" : "open";
   const waiting = waitingCount(overview?.workspaces);
-  document.title = waiting ? `(${waiting}) Cnod` : "Cnod";
+  document.title = waiting ? `(${waiting}) Gond` : "Gond";
   const connection = {
     told: online ? (waiting ? "waiting" : "online") : "offline",
     status: online ? (waiting ? copy.waitingTitle(waiting) : copy.nothingWaiting) : overview ? copy.offline : copy.connecting,

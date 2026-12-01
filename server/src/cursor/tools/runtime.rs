@@ -13,6 +13,8 @@ use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Re
 
 use super::{edit::EditWrite, semantic_search::SearchStage};
 
+type LocalCommandGrant = (String, std::path::PathBuf, String);
+
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
     next_id: Arc<AtomicU32>,
@@ -21,6 +23,7 @@ pub struct CursorToolRuntime {
     completed: Arc<Mutex<HashMap<u32, String>>>,
     interrupted: Arc<Mutex<HashSet<u32>>>,
     search_install: Arc<Mutex<()>>,
+    pub(crate) local_command_grants: Arc<Mutex<HashSet<LocalCommandGrant>>>,
 }
 
 pub(crate) struct PendingExec {
@@ -189,6 +192,7 @@ pub(crate) struct PendingInteraction {
     pub started_at_ms: u64,
     /// Where files the interaction writes go; empty where no context was there.
     pub project_folder: String,
+    pub local_command_scope: Option<String>,
 }
 
 impl CursorToolRuntime {
@@ -200,6 +204,7 @@ impl CursorToolRuntime {
             completed: Arc::new(Mutex::new(HashMap::new())),
             interrupted: self.interrupted.clone(),
             search_install: self.search_install.clone(),
+            local_command_grants: self.local_command_grants.clone(),
         }
     }
 
@@ -298,6 +303,16 @@ impl CursorToolRuntime {
     }
 
     pub async fn reserve_interaction(&self, call: &ToolCall, project_folder: &str) -> Result<u32> {
+        self.reserve_scoped_interaction(call, project_folder, None)
+            .await
+    }
+
+    pub(crate) async fn reserve_scoped_interaction(
+        &self,
+        call: &ToolCall,
+        project_folder: &str,
+        local_command_scope: Option<String>,
+    ) -> Result<u32> {
         let id = self.next_id()?;
         self.interactions.lock().await.insert(
             id,
@@ -305,6 +320,7 @@ impl CursorToolRuntime {
                 call: call.clone(),
                 started_at_ms: now_ms(),
                 project_folder: project_folder.to_owned(),
+                local_command_scope,
             },
         );
         Ok(id)

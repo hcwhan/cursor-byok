@@ -77,10 +77,13 @@ export class Transcript {
   #drawn = new Map();
   #open = new Set();
   #onPreview;
+  #picture;
 
-  constructor(root, { onPreview = null } = {}) {
+  /** `picture` loads a picture's address and opens it, by the id its row names. */
+  constructor(root, { onPreview = null, picture = null } = {}) {
     this.root = root;
     this.#onPreview = onPreview;
+    this.#picture = picture;
   }
 
   forget() {
@@ -172,11 +175,26 @@ export class Transcript {
       state === "done" || kind === "thinking" ? null : h("span", { class: "step-state" }, copy[state]),
       more ? icon("right") : null,
     ];
-    const body = [tool.command && tool.command !== tool.title ? h("pre", { class: "command" }, tool.command) : null, tool.output || row.text ? h("pre", { class: "output", tabindex: "0" }, tool.output ?? row.text) : null].filter(Boolean);
+    const body = [
+      tool.command && tool.command !== tool.title ? h("pre", { class: "command" }, tool.command) : null,
+      tool.diff ? h("pre", { class: "output diff", tabindex: "0" }, diffLines(tool.diff)) : null,
+      tool.output || row.text ? h("pre", { class: "output", tabindex: "0" }, tool.output ?? row.text) : null,
+    ].filter(Boolean);
     const preview = tool.path && this.#onPreview ? () => this.#onPreview(tool.path) : null;
     if (preview) body.unshift(h("button", { type: "button", class: "file-preview", onclick: preview }, copy.previewFile));
     const content = body.length ? this.#details(row.key, line(true), body) : preview ? h("button", { type: "button", class: "step-line step-file", onclick: preview }, line(false)) : h("div", { class: "step-line" }, line(false));
-    return h("li", { class: "step", "data-state": state, "data-kind": kind }, content);
+    return h("li", { class: "step", "data-state": state, "data-kind": kind }, content, this.#pictures(tool.images));
+  }
+
+  /** Shown open: a screenshot is what the step was for. */
+  #pictures(ids) {
+    if (!ids?.length || !this.#picture) return null;
+    const thumb = (id) => {
+      const image = h("img", { alt: "" });
+      this.#picture.load(id).then((url) => url && (image.src = url));
+      return h("button", { type: "button", class: "step-picture", onclick: () => this.#picture.open(id) }, image);
+    };
+    return h("div", { class: "step-pictures" }, ids.map(thumb));
   }
 
   #todos(row) {
@@ -188,4 +206,16 @@ export class Transcript {
       h("ul", {}, row.todos.map((todo) => h("li", { "data-state": todo.state }, h("span", { class: "box" }, todo.state === "completed" ? icon("check") : todo.state === "cancelled" ? icon("cross") : null), todo.text))),
     );
   }
+}
+
+/** A unified diff, each line in the colour of what it does. */
+function diffLines(diff) {
+  const kind = (line) => {
+    if (line.startsWith("@@")) return "diff-hunk";
+    if (line.startsWith("+++") || line.startsWith("---")) return "diff-file";
+    if (line.startsWith("+")) return "diff-added";
+    if (line.startsWith("-")) return "diff-removed";
+    return null;
+  };
+  return diff.split("\n").map((line) => h("span", { class: kind(line) }, line || " "));
 }

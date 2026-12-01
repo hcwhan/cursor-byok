@@ -243,7 +243,7 @@ impl ToolDispatcher {
         context: &ExecContext,
     ) -> Result<DispatchedTool> {
         let call = context.prepare_call(call)?;
-        let mut messages = if publish_started {
+        let mut messages = if publish_started && !tool_call_dispatch::is_local_run(&call) {
             vec![codec::tool_started(&call, dynamic_mcp.get(&call.name))?]
         } else {
             Vec::new()
@@ -292,6 +292,7 @@ impl ToolDispatcher {
         };
         let call = pending.call.clone();
         let continuation = match tool_call_dispatch::resume_interaction(
+            &self.runtime,
             &self.results,
             &self.search,
             &self.fetch,

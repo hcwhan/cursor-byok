@@ -101,7 +101,6 @@ pub(super) fn router(phones: Phones) -> Router {
     }
     router
         .route("/api/pair", post(pair))
-        .route("/api/file", get(file))
         .route("/ws", get(connect))
         .with_state(phones)
 }
@@ -115,7 +114,7 @@ fn asset(content_type: &'static str, body: &'static str) -> impl IntoResponse {
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (
                 header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; \
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; \
                  base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
             ),
         ],
@@ -158,56 +157,32 @@ async fn pair(
     }
 }
 
+/// A preview reads at most this much of a file.
+const MAX_FILE_BYTES: usize = 256 * 1024;
+
 /// A file of an open workspace, for the preview in the conversation. What is
-/// not inside one answers 404, so the listing of the machine's files stays
-/// the phone's own business.
-const MAX_FILE_BYTES: u64 = 256 * 1024;
-
-#[derive(Deserialize)]
-struct FileQuery {
-    token: Option<String>,
-    path: String,
-}
-
-async fn file(
-    State(phones): State<Phones>,
-    headers: HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<FileQuery>,
-) -> Response {
-    if !same_origin(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let Some(token) = &query.token else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    if phones.access.session(token).await.is_none() {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Ok(path) = std::fs::canonicalize(&query.path) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    let workspaces = phones.overview.borrow().workspaces();
+/// not inside one is gone, so the listing of the machine's files stays the
+/// phone's own business.
+async fn workspace_file(workspaces: &[String], asked: &str) -> Option<(&'static str, Vec<u8>)> {
+    let path = std::fs::canonicalize(asked).ok()?;
     let inside = workspaces.iter().any(|workspace| {
         std::fs::canonicalize(workspace)
             .map(|root| path.starts_with(root))
             .unwrap_or(false)
     });
     if !inside || !path.is_file() {
-        return StatusCode::NOT_FOUND.into_response();
+        return None;
     }
-    let bytes = match tokio::fs::read(&path).await {
-        Ok(bytes) => bytes,
-        Err(_) => return StatusCode::NOT_FOUND.into_response(),
-    };
+    let mut bytes = tokio::fs::read(&path).await.ok()?;
     let content_type = file_content_type(&path, &bytes);
-    (
-        [
-            (header::CONTENT_TYPE, content_type),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        bytes[..bytes.len().min(MAX_FILE_BYTES as usize)].to_vec(),
-    )
-        .into_response()
+    bytes.truncate(MAX_FILE_BYTES);
+    Some((content_type, bytes))
+}
+
+/// What a preview shows, as the phone's connection carries it.
+fn content(mime: &str, bytes: &[u8]) -> Value {
+    use base64::Engine;
+    json!({"type": "content", "mime": mime, "data": base64::engine::general_purpose::STANDARD.encode(bytes)})
 }
 
 fn file_content_type(path: &std::path::Path, bytes: &[u8]) -> &'static str {
@@ -337,11 +312,29 @@ enum Request {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
-    Send { text: String },
+    Send {
+        text: String,
+    },
     Stop,
-    Answer { id: String, verdict: Verdict },
-    Menu { kind: Menu },
-    Pick { kind: Menu, id: String },
+    Answer {
+        id: String,
+        verdict: Verdict,
+    },
+    Menu {
+        kind: Menu,
+    },
+    Pick {
+        kind: Menu,
+        id: String,
+    },
+    /// A file of an open workspace, for its preview.
+    File {
+        path: String,
+    },
+    /// A picture a row of the conversation on screen names.
+    Picture {
+        id: String,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -546,6 +539,19 @@ impl<'a> Session<'a> {
             };
             return Ok(json!({"type": "menu", "items": items}));
         }
+        // Reading needs no say in the conversation, SSH or not.
+        if let Command::File { path } = &command {
+            let workspaces = self.overview.borrow().workspaces();
+            let (mime, bytes) = workspace_file(&workspaces, path)
+                .await
+                .ok_or(Refusal::Gone)?;
+            return Ok(content(mime, &bytes));
+        }
+        if let Command::Picture { id } = &command {
+            let chat = self.chat.as_ref().ok_or(Refusal::Gone)?;
+            let picture = chat.transcript.picture_of(id).ok_or(Refusal::Gone)?;
+            return Ok(content(&picture.mime, &picture.bytes));
+        }
         if self.is_read_only() {
             return Err(Refusal::ReadOnly);
         }
@@ -602,7 +608,9 @@ impl<'a> Session<'a> {
                 }
                 *set = Some(id);
             }
-            Command::Menu { .. } => unreachable!("menus were answered above"),
+            Command::Menu { .. } | Command::File { .. } | Command::Picture { .. } => {
+                unreachable!("reads were answered above")
+            }
         }
         Ok(json!({"type": "done"}))
     }
@@ -614,13 +622,14 @@ impl<'a> Session<'a> {
             if !self.overview.borrow().has_workspace(workspace) {
                 return Err(Refusal::Gone);
             }
-            let session = self.phones.sessions.create(workspace).await?;
+            let overview = self.overview.borrow().clone();
+            let session = self.phones.sessions.create(&overview, workspace).await?;
             chat.place = Place::Session(session);
             chat.sent = None;
         }
         if chat.events.is_none() {
             let session = chat.session().expect("a draft became a session above");
-            chat.events = Some(Box::pin(self.phones.sessions.attach(session)?));
+            chat.events = Some(self.phones.sessions.attach(session)?);
         }
         let mode = chat.mode();
         let session = chat.session().expect("a draft became a session above");
@@ -699,6 +708,7 @@ impl<'a> Session<'a> {
         let read_only = self.is_read_only();
         let Some(chat) = &mut self.chat else { return };
         if read_only {
+            chat.events = None;
             return chat.read(&self.phones.sessions).await;
         }
         if chat.events.is_some() {
@@ -709,7 +719,7 @@ impl<'a> Session<'a> {
         };
         // Not connected: the next tick tries again.
         if let Ok(events) = self.phones.sessions.attach(session) {
-            chat.events = Some(Box::pin(events));
+            chat.events = Some(events);
             chat.transcript = Transcript::default();
             chat.fresh = true;
         }

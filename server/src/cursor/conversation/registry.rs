@@ -29,6 +29,8 @@ pub(crate) struct ConversationDependencies {
     pub store: Store,
     pub plugins: Option<crate::plugin::PluginRegistry>,
     pub provider: Arc<dyn Provider>,
+    pub cache_warmup: crate::run::CacheWarmup,
+    pub tool_runtime_factory: crate::cursor::tools::runtime::CursorToolRuntime,
     pub compiler: PromptCompiler,
     pub web_cache: WebCache,
     pub semantic: crate::cursor::tools::semantic_search::SemanticPackage,
@@ -68,6 +70,8 @@ impl ConversationRegistry {
                 changed: Notify::new(),
                 upstream_retries: UpstreamRetries::default(),
                 dependencies: ConversationDependencies {
+                    cache_warmup: crate::run::CacheWarmup::new(store.clone(), provider.clone()),
+                    tool_runtime_factory: Default::default(),
                     store,
                     provider,
                     plugins,
@@ -224,6 +228,7 @@ impl ConversationRegistry {
     }
 
     pub async fn shutdown(&self) {
+        self.dependencies().cache_warmup.shutdown();
         let current = std::mem::take(&mut *self.inner.current.lock().await);
         for active in current.into_values() {
             active.handle.cancel();

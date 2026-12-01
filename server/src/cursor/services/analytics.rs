@@ -25,6 +25,10 @@ const LOCAL_LOOP_GATE: &str = "agent_host_local_loop";
 // Cursor discards background subagent completions while this gate is off, which
 // leaves the parent conversation waiting on a subagent that already finished.
 const LONG_RUNNING_JOBS_GATE: &str = "long_running_jobs";
+// The molten embedder mirrors whatever gate this bootstrap reports into the
+// desktop's only record of the agents window pick, so an outage must not turn
+// a network failure into a downgrade to the built-in window.
+const MOLTEN_AGENTS_WINDOW_GATE: &str = "molten_agents_window";
 // Cursor serves remote control from its Agents Window only with both on.
 const REMOTE_GATES: [&str; 2] = ["cursor_agent_host", "remote_agent_host_glass"];
 // On, it holds Cursor's self-hosted worker switch on whatever the user sets, so a
@@ -86,6 +90,7 @@ fn patch_gates(config: &mut Value) -> Result<()> {
     force_gate(config, LONG_RUNNING_JOBS_GATE, true)?;
     force_gate(config, SELF_HOSTED_WORKERS_GATE, false)?;
     force_gate(config, INDEXED_GREP_GATE, false)?;
+    force_gate(config, MOLTEN_AGENTS_WINDOW_GATE, true)?;
     force_gate(config, LOCAL_LOOP_GATE, false)
 }
 
@@ -290,6 +295,24 @@ mod tests {
             assert_eq!(
                 config["feature_gates"][&key]["value"],
                 json!(false),
+                "{hash_used}"
+            );
+        }
+    }
+
+    #[test]
+    /// The molten embedder reports back whatever this bootstrap says, and the
+    /// desktop caches that report as the only record of the agents window
+    /// gate. An outage that falls back to the local bootstrap must not demote
+    /// the window to the built-in one.
+    fn statsig_bootstrap_never_demotes_the_molten_agents_window() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
+            patch_gates(&mut config).expect("patch config");
+            let key = statsig_key(&config, MOLTEN_AGENTS_WINDOW_GATE);
+            assert_eq!(
+                config["feature_gates"][&key]["value"],
+                json!(true),
                 "{hash_used}"
             );
         }

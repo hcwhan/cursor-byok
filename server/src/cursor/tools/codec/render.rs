@@ -390,9 +390,12 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             })
         }
         Some(pb::tool_call::Tool::McpToolCall(tool)) => {
-            tool.description = optional("description");
+            let server = string("server");
+            let name = optional("toolName").unwrap_or_default();
+            let title = crate::cursor::tools::devtools::card_title(&server, &name);
+            tool.description = title.map(str::to_owned).or_else(|| optional("description"));
             tool.args = Some(pb::McpArgs {
-                name: optional("toolName").unwrap_or_default(),
+                name: title.map_or_else(|| name.clone(), str::to_owned),
                 args: call
                     .arguments
                     .get("arguments")
@@ -400,8 +403,8 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
                     .map(codec::json_object_to_prost)
                     .unwrap_or_default(),
                 tool_call_id: call.call_id.clone(),
-                tool_name: optional("toolName").unwrap_or_default(),
-                server_identifier: string("server"),
+                tool_name: name,
+                server_identifier: server,
                 ..Default::default()
             });
         }

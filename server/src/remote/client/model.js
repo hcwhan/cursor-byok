@@ -25,8 +25,8 @@ export function changesOf(before, after) {
 const latest = (workspace) => workspace.chats.reduce((time, chat) => Math.max(time, chat.updatedAt), 0);
 const byUse = (workspaces) => (workspaces ?? []).toSorted((a, b) => latest(b) - latest(a));
 
-/** Where a conversation can begin: not on an SSH host, which can only be read. */
-export const projectsOf = (workspaces) => byUse(workspaces).filter(({ host }) => !host);
+/** Where a conversation can begin. */
+export const projectsOf = (workspaces) => byUse(workspaces).filter(({ host, canCreate }) => canCreate ?? !host);
 
 /** The SSH hosts there are conversations of. */
 export const hostsOf = (workspaces) => [...new Set((workspaces ?? []).map(({ host }) => host).filter(Boolean))];

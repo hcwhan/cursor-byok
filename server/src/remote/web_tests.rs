@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use base64::Engine as _;
 use futures_util::SinkExt;
 use prost::Message as _;
 use tokio::{net::TcpListener, net::TcpStream, sync::mpsc};
@@ -51,6 +52,10 @@ struct Computer {
 
 impl Computer {
     async fn start() -> Self {
+        Self::start_with_ssh(None).await
+    }
+
+    async fn start_with_ssh(ssh_config: Option<std::path::PathBuf>) -> Self {
         let directory = tempfile::tempdir().unwrap().keep();
         let url = format!("sqlite://{}", directory.join("state.db").display());
         let store = Store::connect(&url).await.unwrap();
@@ -70,6 +75,10 @@ impl Computer {
             SshChats::new(store.clone(), Some(cursor)),
             retries.clone(),
         );
+        let sessions = match ssh_config {
+            Some(path) => sessions.with_ssh_config(path),
+            None => sessions,
+        };
         let stop = CancellationToken::new();
         let access = Arc::new(Access::open(store.clone(), stop.clone()).await.unwrap());
         let phones = Phones::new(access.clone(), sessions, Models::new(store.clone(), None));
@@ -174,7 +183,8 @@ impl Phone {
     async fn command(&mut self, command: Value) -> Value {
         self.say(json!({"command": command})).await;
         self.hear(|message| {
-            ["done", "refused", "menu"].contains(&message["type"].as_str().unwrap_or_default())
+            ["done", "refused", "menu", "content"]
+                .contains(&message["type"].as_str().unwrap_or_default())
         })
         .await
     }
@@ -839,6 +849,144 @@ async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
     assert_eq!(reply["code"], "gone");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_phone_resumes_and_creates_on_the_ssh_host_with_mode_model_and_effort() {
+    use crate::cursor::protocol::connect;
+    use axum::body::{Body, Bytes};
+    use axum::http::Response;
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("host.sock");
+    let config = dir.path().join("hosts.json");
+    std::fs::write(
+        &config,
+        json!([{ "host":"box", "socket":socket, "workspaces":["/srv/app"] }]).to_string(),
+    )
+    .unwrap();
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let (calls, mut heard) = mpsc::unbounded_channel();
+    let daemon = Router::new().fallback(post(move |uri: Uri, bytes: Bytes| {
+        let calls = calls.clone();
+        async move {
+            let method = uri.path().rsplit('/').next().unwrap();
+            if method != "ListSessions" {
+                calls.send((method.to_owned(), bytes.clone())).unwrap();
+            }
+            let body = match method {
+                "ListSessions" => {
+                    #[derive(Clone, PartialEq, prost::Message)]
+                    struct Filter {
+                        #[prost(bool, tag = "5")]
+                        match_any_workspace_root: bool,
+                    }
+                    assert!(
+                        Filter::decode(bytes).unwrap().match_any_workspace_root,
+                        "Grok Build returns no SSH sessions without matching workspace roots"
+                    );
+                    pb::ListAgentHostSessionsResponse {
+                        sessions: vec![pb::AgentHostSession {
+                            session_id: "ssh-existing".into(),
+                            workspace: Some(pb::AgentHostWorkspace {
+                                workspace_paths: vec!["/srv/app".into()],
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        }],
+                    }
+                    .encode_to_vec()
+                }
+                "AttachSession" => {
+                    let initial = connect::encode_message(&pb::AgentHostSessionEvent {
+                        event_id: 1,
+                        event: Some(says("streamed from SSH")),
+                    })
+                    .unwrap();
+                    let events = futures_util::stream::iter([
+                        Ok::<_, std::convert::Infallible>(initial.slice(..3)),
+                        Ok(initial.slice(3..)),
+                    ])
+                    .chain(futures_util::stream::pending());
+                    return Response::builder()
+                        .header("content-type", "application/connect+proto")
+                        .body(Body::from_stream(events))
+                        .unwrap();
+                }
+                "CreateSession" | "SendAction" => vec![],
+                _ => panic!("unexpected SSH method {method}"),
+            };
+            Response::builder()
+                .header("content-type", "application/proto")
+                .body(Body::from(body))
+                .unwrap()
+        }
+    }));
+    let daemon = tokio::spawn(async { axum::serve(listener, daemon).await.unwrap() });
+    let computer = Computer::start_with_ssh(Some(config)).await;
+    let model = computer.store.create_model(&serde_json::from_value(json!({"display_name":"GPT", "tooltip_data":"test", "type":"openai", "base_url":"https://api.openai.com/v1", "api_key":"test", "model_id":"gpt-5.5"})).unwrap()).await.unwrap();
+    let mut phone = computer.phone().await;
+    phone
+        .hear(|it| {
+            it["workspaces"][0]["canCreate"] == true
+                && it["workspaces"][0]["chats"][0]["id"] == "ssh-existing"
+        })
+        .await;
+    for (place, text) in [
+        (json!({"attach":"ssh-existing"}), "continue on host"),
+        (json!({"draft":"ssh://box/srv/app"}), "start on host"),
+    ] {
+        let is_existing = place.get("attach").is_some();
+        phone.say(place).await;
+        if is_existing {
+            phone
+                .hear(|it| it["rows"][0]["blocks"][0]["runs"][0]["text"] == "streamed from SSH")
+                .await;
+        }
+        for command in [
+            json!({"type":"pick","kind":"mode","id":"plan"}),
+            json!({"type":"pick","kind":"model","id":model.model_hash}),
+            json!({"type":"pick","kind":"effort","id":"high"}),
+        ] {
+            assert_eq!(phone.command(command).await["type"], "done");
+        }
+        assert_eq!(
+            phone.command(json!({"type":"send","text":text})).await["type"],
+            "done"
+        );
+        loop {
+            let (method, bytes) = tokio::time::timeout(Duration::from_secs(3), heard.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            if method == "CreateSession" {
+                let create = pb::CreateAgentHostSessionRequest::decode(bytes).unwrap();
+                assert_eq!(
+                    create.session_options.unwrap().workspace_paths,
+                    ["/srv/app"]
+                );
+            } else if method == "SendAction" {
+                let send = pb::SendAgentHostActionRequest::decode(bytes).unwrap();
+                let pb::conversation_action::Action::UserMessageAction(action) =
+                    send.action.unwrap().action.unwrap()
+                else {
+                    panic!("not a phone message")
+                };
+                let user = action.user_message.unwrap();
+                assert_eq!(user.text, text);
+                assert_eq!(user.mode(), pb::AgentMode::Plan);
+                let picked = send.requested_model.unwrap();
+                assert_eq!(picked.model_id, model.model_hash);
+                assert!(picked
+                    .parameters
+                    .iter()
+                    .any(|parameter| parameter.value == "high"));
+                break;
+            }
+        }
+    }
+    daemon.abort();
+}
+
 #[tokio::test]
 async fn an_app_is_told_where_to_find_the_computer_next_time() {
     let computer = Computer::start().await;
@@ -1024,143 +1172,151 @@ async fn an_always_verdict_answers_later_approvals_of_the_same_kind_itself() {
     phone.hear(|it| it["asked"][0]["id"] == "ask-3").await;
 }
 
-async fn get_file(computer: &Computer, query: &str, origin: &str) -> reqwest::Response {
-    reqwest::Client::new()
-        .get(format!("http://{}/api/file?{query}", computer.address))
-        .header("origin", format!("http://{origin}"))
-        .send()
-        .await
-        .unwrap()
+/// What the phone asked for, read back as the bytes and type it showed.
+async fn fetch(
+    phone: &mut Phone,
+    command: Value,
+) -> std::result::Result<(String, Vec<u8>), String> {
+    let reply = phone.command(command).await;
+    if reply["type"] != "content" {
+        return Err(reply["code"].as_str().unwrap_or_default().to_owned());
+    }
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(reply["data"].as_str().unwrap())
+        .unwrap();
+    Ok((reply["mime"].as_str().unwrap().to_owned(), data))
 }
 
+fn file(path: String) -> Value {
+    json!({"type": "file", "path": path})
+}
+
+/// The app has no HTTP route to the computer, only its connection: a preview
+/// travels on that, in a browser just the same.
 #[tokio::test]
-async fn a_paired_device_reads_files_of_the_open_workspace() {
+async fn a_paired_phone_reads_files_of_the_open_workspace_over_its_connection() {
     let computer = Computer::start().await;
     let _agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone
+        .hear(|it| it["workspaces"][0]["id"] == workspace_path())
+        .await;
     std::fs::write(format!("{}/main.rs", workspace_path()), "fn main() {}").unwrap();
-    let token = computer.token().await;
-    let inside = get_file(
-        &computer,
-        &format!("token={token}&path={}/main.rs", workspace_path()),
-        &computer.address,
-    )
-    .await;
-    assert_eq!(inside.status(), 200);
-    assert_eq!(inside.text().await.unwrap(), "fn main() {}");
+    let (mime, text) = fetch(&mut phone, file(format!("{}/main.rs", workspace_path())))
+        .await
+        .unwrap();
+    assert_eq!(
+        (mime.as_str(), text.as_slice()),
+        ("text/plain; charset=utf-8", b"fn main() {}".as_slice())
+    );
     std::fs::remove_file(format!("{}/main.rs", workspace_path())).unwrap();
 }
 
 #[tokio::test]
-async fn files_outside_the_workspace_and_without_a_token_are_refused() {
+async fn files_outside_the_workspace_are_refused() {
     let computer = Computer::start().await;
     let _agents = Agents::open(&computer.relay, vec![session("one")]);
-    let token = computer.token().await;
+    let mut phone = computer.phone().await;
+    phone
+        .hear(|it| it["workspaces"][0]["id"] == workspace_path())
+        .await;
     let secret = tempfile::tempdir().unwrap();
     std::fs::write(secret.path().join("secret.txt"), "hidden").unwrap();
-    let outside = get_file(
-        &computer,
-        &format!(
-            "token={token}&path={}",
-            secret.path().join("secret.txt").display()
-        ),
-        &computer.address,
-    )
-    .await;
-    assert_eq!(outside.status(), 404);
+    let outside = secret.path().join("secret.txt").display().to_string();
+    assert_eq!(fetch(&mut phone, file(outside)).await.unwrap_err(), "gone");
     // A path inside the workspace by its words alone — a symlink or .. — is out too.
-    let sneaky = get_file(
-        &computer,
-        &format!("token={token}&path={}/../secret.txt", workspace_path()),
-        &computer.address,
-    )
-    .await;
-    assert_eq!(sneaky.status(), 404);
-    let anonymous = get_file(
-        &computer,
-        &format!("path={}/main.rs", workspace_path()),
-        &computer.address,
-    )
-    .await;
-    assert_eq!(anonymous.status(), 401);
-    let foreign = get_file(
-        &computer,
-        &format!("token={token}&path={}/main.rs", workspace_path()),
-        "evil.example",
-    )
-    .await;
-    assert_eq!(foreign.status(), 403);
-}
-
-// Browsers send no Origin on a same-origin GET (the preview's fetch and the
-// image load both), so the guard cannot require one; Sec-Fetch-Site is what
-// marks another site's page instead.
-#[tokio::test]
-async fn a_same_origin_get_without_an_origin_header_reads_the_file() {
-    let computer = Computer::start().await;
-    let _agents = Agents::open(&computer.relay, vec![session("one")]);
-    std::fs::write(format!("{}/page.rs", workspace_path()), "fn page() {}").unwrap();
-    let token = computer.token().await;
-    let url = format!(
-        "http://{}/api/file?token={token}&path={}/page.rs",
-        computer.address,
-        workspace_path()
-    );
-    let bare = reqwest::get(&url).await.unwrap();
-    assert_eq!(bare.status(), 200);
-    let same_site = reqwest::Client::new()
-        .get(&url)
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(same_site.status(), 200);
-    for foreign in ["cross-site", "same-site"] {
-        let rejected = reqwest::Client::new()
-            .get(&url)
-            .header("sec-fetch-site", foreign)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(rejected.status(), 403, "{foreign}");
-    }
-    std::fs::remove_file(format!("{}/page.rs", workspace_path())).unwrap();
+    let sneaky = format!("{}/../secret.txt", workspace_path());
+    assert_eq!(fetch(&mut phone, file(sneaky)).await.unwrap_err(), "gone");
 }
 
 #[tokio::test]
 async fn binary_files_come_back_as_bytes_and_big_ones_are_cut() {
     let computer = Computer::start().await;
     let _agents = Agents::open(&computer.relay, vec![session("one")]);
-    let token = computer.token().await;
-    std::fs::write(
-        format!("{}/pic.png", workspace_path()),
-        [0x89, 0x50, 0x4e, 0x47, 1, 2, 3],
-    )
-    .unwrap();
-    let reply = get_file(
-        &computer,
-        &format!("token={token}&path={}/pic.png", workspace_path()),
-        &computer.address,
-    )
-    .await;
-    assert_eq!(reply.status(), 200);
+    let mut phone = computer.phone().await;
+    phone
+        .hear(|it| it["workspaces"][0]["id"] == workspace_path())
+        .await;
+    let png = [0x89, 0x50, 0x4e, 0x47, 1, 2, 3];
+    std::fs::write(format!("{}/pic.png", workspace_path()), png).unwrap();
+    let (mime, bytes) = fetch(&mut phone, file(format!("{}/pic.png", workspace_path())))
+        .await
+        .unwrap();
     assert_eq!(
-        reply.headers()["content-type"].to_str().unwrap(),
-        "image/png"
+        (mime.as_str(), bytes.as_slice()),
+        ("image/png", png.as_slice())
     );
     std::fs::write(
         format!("{}/big.txt", workspace_path()),
         "x".repeat(300 * 1024),
     )
     .unwrap();
-    let big = get_file(
-        &computer,
-        &format!("token={token}&path={}/big.txt", workspace_path()),
-        &computer.address,
-    )
-    .await;
-    assert_eq!(big.status(), 200);
-    assert_eq!(big.text().await.unwrap().len(), 256 * 1024);
-    for file in ["pic.png", "big.txt"] {
-        let _ = std::fs::remove_file(format!("{}/{file}", workspace_path()));
+    let (_, big) = fetch(&mut phone, file(format!("{}/big.txt", workspace_path())))
+        .await
+        .unwrap();
+    assert_eq!(big.len(), 256 * 1024);
+    for name in ["pic.png", "big.txt"] {
+        let _ = std::fs::remove_file(format!("{}/{name}", workspace_path()));
     }
+}
+
+#[tokio::test]
+async fn a_screenshot_in_the_conversation_is_fetched_over_the_phones_connection() {
+    let computer = Computer::start().await;
+    let mut agents = Agents::open(&computer.relay, vec![session("one")]);
+    let mut phone = computer.phone().await;
+    phone.say(json!({"attach": "one"})).await;
+    agents.attached("one").await;
+    agents.event(
+        "one",
+        Event::ConversationState(pb::ConversationStateStructure::default()),
+    );
+    let png = b"\x89PNG\r\n\x1a\nscreenshot".to_vec();
+    let shot = pb::ToolCall {
+        tool: Some(pb::tool_call::Tool::McpToolCall(pb::McpToolCall {
+            result: Some(pb::McpToolResult {
+                result: Some(pb::mcp_tool_result::Result::Success(pb::McpSuccess {
+                    content: vec![pb::McpToolResultContentItem {
+                        content: Some(pb::mcp_tool_result_content_item::Content::Image(
+                            pb::McpImageContent {
+                                data: png.clone(),
+                                mime_type: "image/png".into(),
+                            },
+                        )),
+                    }],
+                    ..Default::default()
+                })),
+            }),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    agents.event(
+        "one",
+        Event::InteractionUpdate(pb::InteractionUpdate {
+            message: Some(pb::interaction_update::Message::ToolCallCompleted(
+                pb::ToolCallCompletedUpdate {
+                    call_id: "shot".into(),
+                    tool_call: Some(shot),
+                    ..Default::default()
+                },
+            )),
+        }),
+    );
+    let chat = phone
+        .hear(|it| it["rows"][0]["tool"]["images"][0].is_string())
+        .await;
+    let id = chat["rows"][0]["tool"]["images"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (mime, bytes) = fetch(&mut phone, json!({"type": "picture", "id": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (mime.as_str(), bytes.as_slice()),
+        ("image/png", png.as_slice())
+    );
+    let unknown = fetch(&mut phone, json!({"type": "picture", "id": "unknown"})).await;
+    assert_eq!(unknown.unwrap_err(), "gone");
 }

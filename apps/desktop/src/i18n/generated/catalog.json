@@ -147,7 +147,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 187,
+          "line": 209,
           "column": 82
         },
         {
@@ -198,18 +198,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 111,
           "column": 42
-        }
-      ]
-    },
-    "064d5346ac53f298": {
-      "source": "在 Cursor BYOK App 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 73,
-          "column": 84
         }
       ]
     },
@@ -424,7 +412,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 104,
+          "line": 107,
           "column": 38
         }
       ]
@@ -472,7 +460,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 286,
+          "line": 308,
           "column": 26
         }
       ]
@@ -948,7 +936,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
+          "line": 312,
           "column": 131
         }
       ]
@@ -986,17 +974,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 74,
+          "line": 77,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 192,
+          "line": 214,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 241,
           "column": 58
         }
       ]
@@ -1170,7 +1158,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 263,
+          "line": 285,
           "column": 43
         }
       ]
@@ -1206,7 +1194,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 129,
+          "line": 132,
           "column": 15
         }
       ]
@@ -1218,7 +1206,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 313,
+          "line": 335,
           "column": 24
         }
       ]
@@ -1454,12 +1442,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 183,
+          "line": 205,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 305,
+          "line": 327,
           "column": 22
         },
         {
@@ -1584,7 +1572,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 153,
+          "line": 156,
           "column": 15
         }
       ]
@@ -1717,18 +1705,6 @@
         }
       ]
     },
-    "30b1607cf0c59c0c": {
-      "source": "配对的手机可以让 Cursor 在这台电脑上运行命令。Cursor BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Cursor BYOK 应答。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 86,
-          "column": 8
-        }
-      ]
-    },
     "3260348163d03b8e": {
       "source": "留空保持不变",
       "kind": "text",
@@ -1760,6 +1736,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 217,
           "column": 64
+        }
+      ]
+    },
+    "3294d1c5316c2339": {
+      "source": "在 Gond 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 73,
+          "column": 84
         }
       ]
     },
@@ -1806,7 +1794,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 270,
           "column": 27
         }
       ]
@@ -1883,7 +1871,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 315,
+          "line": 337,
           "column": 42
         }
       ]
@@ -1972,7 +1960,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 297,
+          "line": 319,
           "column": 14
         }
       ]
@@ -2006,7 +1994,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 270,
           "column": 39
         }
       ]
@@ -2083,12 +2071,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 255,
+          "line": 277,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 261,
+          "line": 283,
           "column": 26
         }
       ]
@@ -2199,7 +2187,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 173,
           "column": 66
         }
       ]
@@ -2211,7 +2199,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 281,
+          "line": 303,
           "column": 52
         }
       ]
@@ -2713,7 +2701,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 181,
+          "line": 203,
           "column": 26
         }
       ]
@@ -2834,7 +2822,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 241,
+          "line": 263,
           "column": 78
         }
       ]
@@ -2887,6 +2875,23 @@
         }
       ]
     },
+    "59d4c2b746016001": {
+      "source": "空闲后补热",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 197,
+          "column": 22
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 200,
+          "column": 28
+        }
+      ]
+    },
     "5a284a1a2be8da0e": {
       "source": "从本机旧版配置读取模型；确认前会显示新增和已存在的模型。",
       "kind": "text",
@@ -2894,7 +2899,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 245,
+          "line": 267,
           "column": 21
         }
       ]
@@ -2995,20 +3000,6 @@
         }
       ]
     },
-    "5d59857bf039cac9": {
-      "source": "Cursor 助手 v{version}",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "shell/AppHeader.tsx",
-          "line": 34,
-          "column": 18
-        }
-      ]
-    },
     "5e84ea61e8386af7": {
       "source": "代理",
       "kind": "text",
@@ -3047,6 +3038,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 59,
           "column": 40
+        }
+      ]
+    },
+    "5fbb0783acf23113": {
+      "source": "缓存补热",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 194,
+          "column": 26
         }
       ]
     },
@@ -3225,7 +3228,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 661,
+          "line": 663,
           "column": 43
         }
       ]
@@ -3297,6 +3300,18 @@
         }
       ]
     },
+    "66f8f5b1d354a06b": {
+      "source": "本地接管的长对话空闲 15 分钟后最多重放一次请求。补热可能产生额外费用，不会向对话添加消息。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 198,
+          "column": 21
+        }
+      ]
+    },
     "67b5ca9b62f36c21": {
       "source": "这不是 cursor-byok 的迁移文件",
       "kind": "text",
@@ -3333,7 +3348,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 104,
+          "line": 107,
           "column": 55
         }
       ]
@@ -3570,7 +3585,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 171,
+          "line": 184,
           "column": 16
         }
       ]
@@ -3584,6 +3599,18 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 141,
           "column": 44
+        }
+      ]
+    },
+    "74bc3c2debc8aac7": {
+      "source": "登录系统后自动启动 Grok BYOK。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 116,
+          "column": 17
         }
       ]
     },
@@ -3640,6 +3667,18 @@
         }
       ]
     },
+    "77e239d000355ac0": {
+      "source": "配对的手机可以让 Cursor 在这台电脑上运行命令。Grok BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Grok BYOK 应答。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 86,
+          "column": 8
+        }
+      ]
+    },
     "788db1cfec2a3db5": {
       "source": "主题",
       "kind": "text",
@@ -3647,7 +3686,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 273,
+          "line": 295,
           "column": 26
         }
       ]
@@ -3683,7 +3722,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 656,
+          "line": 658,
           "column": 43
         }
       ]
@@ -3719,7 +3758,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 328,
           "column": 23
         }
       ]
@@ -3846,7 +3885,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 147,
+          "line": 150,
           "column": 83
         }
       ]
@@ -3945,7 +3984,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 593,
+          "line": 595,
           "column": 21
         }
       ]
@@ -4269,7 +4308,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 244,
+          "line": 266,
           "column": 22
         }
       ]
@@ -4408,7 +4447,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 163,
+          "line": 176,
           "column": 7
         }
       ]
@@ -4876,7 +4915,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 252,
+          "line": 274,
           "column": 26
         }
       ]
@@ -4926,7 +4965,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 66,
+          "line": 69,
           "column": 34
         }
       ]
@@ -5040,7 +5079,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 206,
           "column": 133
         },
         {
@@ -5754,7 +5793,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 173,
           "column": 45
         }
       ]
@@ -5792,7 +5831,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 289,
+          "line": 311,
           "column": 22
         }
       ]
@@ -5959,7 +5998,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
+          "line": 312,
           "column": 31
         }
       ]
@@ -5971,7 +6010,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 281,
+          "line": 303,
           "column": 40
         }
       ]
@@ -6353,12 +6392,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 169,
+          "line": 182,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 175,
+          "line": 188,
           "column": 20
         }
       ]
@@ -6370,7 +6409,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 228,
           "column": 21
         }
       ]
@@ -6438,7 +6477,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 162,
+          "line": 175,
           "column": 7
         }
       ]
@@ -6507,18 +6546,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 209,
           "column": 20
-        }
-      ]
-    },
-    "d34335433395cd3a": {
-      "source": "登录系统后自动启动 Cursor BYOK。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 116,
-          "column": 17
         }
       ]
     },
@@ -7030,7 +7057,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 325,
+          "line": 347,
           "column": 30
         },
         {
@@ -7340,7 +7367,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 80,
+          "line": 83,
           "column": 17
         }
       ]
@@ -7532,7 +7559,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 166,
+          "line": 179,
           "column": 26
         }
       ]
@@ -7592,7 +7619,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
+          "line": 247,
           "column": 16
         }
       ]
@@ -7776,7 +7803,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 256,
+          "line": 278,
           "column": 21
         }
       ]
@@ -7867,7 +7894,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 215,
           "column": 21
         }
       ]
@@ -8109,7 +8136,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 316,
+          "line": 338,
           "column": 38
         }
       ]
@@ -8136,7 +8163,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 206,
           "column": 121
         },
         {
@@ -8165,17 +8192,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 75,
+          "line": 78,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 205,
+          "line": 227,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 242,
           "column": 58
         }
       ]

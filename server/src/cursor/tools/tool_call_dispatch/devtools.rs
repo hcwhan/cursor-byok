@@ -24,13 +24,14 @@ use super::{pb, ToolStart};
 
 const QUESTION: &str = "byok-desktop-command";
 const APPROVE: &str = "run-once";
+const ALWAYS: &str = "always-allow";
 
 pub(super) fn is_local_mcp(call: &ToolCall) -> bool {
     super::normalized(&call.name) == "callmcptool"
         && call.arguments.get("server").and_then(Value::as_str) == Some(devtools::SERVER)
 }
 
-pub(super) fn is_local_run(call: &ToolCall) -> bool {
+pub(in crate::cursor::tools) fn is_local_run(call: &ToolCall) -> bool {
     is_local_mcp(call)
         && call.arguments.get("toolName").and_then(Value::as_str) == Some("local_run")
 }
@@ -40,6 +41,7 @@ pub(super) async fn start(
     results: &ToolResultSender,
     store: Option<&Store>,
     call: &ToolCall,
+    conversation_id: &str,
 ) -> Result<ToolStart> {
     let (name, arguments) = tool_arguments(call)?;
     if !devtools::has_tool(name) {
@@ -54,7 +56,21 @@ pub(super) async fn start(
         let mut approved_call = call.clone();
         // Resolve the cwd before showing it so approval and execution share the same input.
         approved_call.arguments["arguments"]["cwd"] = json!(local.cwd);
-        let id = runtime.reserve_interaction(&approved_call, "").await?;
+        let scope = (!conversation_id.is_empty()).then(|| conversation_id.to_owned());
+        let key = scope.as_ref().map(|scope| local.grant_key(scope));
+        if let Some(key) = key {
+            if runtime.local_command_grants.lock().await.contains(&key) {
+                messages.push(codec::tool_started(&approved_call, None)?);
+                execute(results, approved_call, local, runtime::now_ms());
+                return Ok(ToolStart {
+                    messages,
+                    completion: None,
+                });
+            }
+        }
+        let id = runtime
+            .reserve_scoped_interaction(&approved_call, "", scope)
+            .await?;
         let question = approval_question(&approved_call, desktop_chinese(store).await)?;
         messages.push(codec::tool_started(&question, None)?);
         messages.push(codec::tool_query(id, &question)?);
@@ -75,34 +91,54 @@ pub(super) async fn start(
 }
 
 pub(super) async fn resume(
+    runtime: &CursorToolRuntime,
     results: &ToolResultSender,
     store: Option<&Store>,
     pending: PendingInteraction,
     response: &pb::InteractionResponse,
 ) -> Result<ToolStart> {
-    let messages = settle_question(&pending, response, desktop_chinese(store).await)?;
+    let mut messages = settle_question(&pending, response, desktop_chinese(store).await)?;
     let failure = |message: String| -> Result<ToolStart> {
         Ok(ToolStart {
             messages: messages.clone(),
             completion: Some(result::mcp_failure(&pending.call, message)?),
         })
     };
-    if !approved(response) {
+    let once = selected(response, APPROVE);
+    let always = selected(response, ALWAYS) && pending.local_command_scope.is_some();
+    if !once && !always {
         return failure("Desktop command was not approved.".into());
     }
     let local = match LocalCommand::new(tool_arguments(&pending.call)?.1) {
         Ok(local) => local,
         Err(error) => return failure(error.to_string()),
     };
-    let sender = results.clone();
-    tokio::spawn(async move {
-        let outcome = local.run().await;
-        send(&sender, &pending.call, pending.started_at_ms, outcome);
-    });
+    if always {
+        let key = local.grant_key(
+            pending
+                .local_command_scope
+                .as_deref()
+                .expect("checked scope"),
+        );
+        let mut grants = runtime.local_command_grants.lock().await;
+        if grants.len() >= 256 {
+            grants.clear();
+        }
+        grants.insert(key);
+    }
+    messages.push(codec::tool_started(&pending.call, None)?);
+    execute(results, pending.call, local, pending.started_at_ms);
     Ok(ToolStart {
         messages,
         completion: None,
     })
+}
+
+fn execute(results: &ToolResultSender, call: ToolCall, local: LocalCommand, started: u64) {
+    let sender = results.clone();
+    tokio::spawn(async move {
+        send(&sender, &call, started, local.run().await);
+    });
 }
 
 /// Whether the desktop interface is in Chinese, so the approval question the
@@ -137,13 +173,13 @@ fn approval_question(call: &ToolCall, chinese: bool) -> Result<ToolCall> {
         json!({"title":"要在这台电脑上运行命令吗？", "questions":[{
             "id": QUESTION,
             "prompt": format!("电脑目录：{}\n命令：\n{}", text("cwd"), text("command")),
-            "options":[{"id": APPROVE,"label":"运行一次"},{"id":"deny","label":"拒绝"}]
+            "options":[{"id": APPROVE,"label":"运行一次"},{"id": ALWAYS,"label":"始终允许此命令（当前对话）"},{"id":"deny","label":"拒绝"}]
         }]})
     } else {
         json!({"title":"Run a command on this desktop?", "questions":[{
             "id": QUESTION,
             "prompt": format!("Desktop directory: {}\nCommand:\n{}", text("cwd"), text("command")),
-            "options":[{"id": APPROVE,"label":"Run once"},{"id":"deny","label":"Reject"}]
+            "options":[{"id": APPROVE,"label":"Run once"},{"id": ALWAYS,"label":"Always allow this command in this chat"},{"id":"deny","label":"Reject"}]
         }]})
     };
     question.arguments_text = question.arguments.to_string();
@@ -168,13 +204,14 @@ fn settle_question(
             call: question.clone(),
             started_at_ms: pending.started_at_ms,
             project_folder: pending.project_folder.clone(),
+            local_command_scope: None,
         },
         response,
     )?;
     Ok(vec![codec::tool_completed(&question, &completion)])
 }
 
-fn approved(response: &pb::InteractionResponse) -> bool {
+fn selected(response: &pb::InteractionResponse, option: &str) -> bool {
     use pb::{
         ask_question_result::Result::Success,
         interaction_response::Result::AskQuestionInteractionResponse,
@@ -182,7 +219,7 @@ fn approved(response: &pb::InteractionResponse) -> bool {
     matches!(response.result.as_ref(), Some(AskQuestionInteractionResponse(reply)) if
         matches!(reply.result.as_ref().and_then(|result| result.result.as_ref()),
             Some(Success(success)) if matches!(success.answers.as_slice(), [answer] if
-                answer.question_id == QUESTION && answer.selected_option_ids == [APPROVE])))
+                answer.question_id == QUESTION && answer.selected_option_ids == [option])))
 }
 
 fn tool_arguments(call: &ToolCall) -> Result<(&str, &Value)> {
@@ -277,6 +314,7 @@ impl LocalCommand {
                 cwd.display()
             )));
         }
+        let cwd = cwd.canonicalize()?;
         let timeout = args
             .get("timeout")
             .and_then(Value::as_u64)
@@ -287,6 +325,10 @@ impl LocalCommand {
             cwd,
             timeout: Duration::from_secs(timeout),
         })
+    }
+
+    fn grant_key(&self, scope: &str) -> (String, PathBuf, String) {
+        (scope.into(), self.cwd.clone(), self.command.clone())
     }
 
     async fn run(self) -> std::result::Result<Value, String> {

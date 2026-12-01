@@ -17,6 +17,7 @@ const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
 const REMOTE_DEVICES_KEY: &str = "remote_devices";
 const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
+const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -366,6 +367,17 @@ impl Store {
     pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
         self.set_setting(SEMANTIC_SEARCH_ENABLED_KEY, &enabled)
             .await
+    }
+
+    pub async fn cache_warmup_enabled(&self) -> Result<bool> {
+        Ok(self
+            .setting(CACHE_WARMUP_ENABLED_KEY)
+            .await?
+            .unwrap_or(false))
+    }
+
+    pub async fn set_cache_warmup_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(CACHE_WARMUP_ENABLED_KEY, &enabled).await
     }
 
     pub(crate) async fn cursor_takeover_enabled(&self) -> Result<bool> {

@@ -7,12 +7,17 @@ use crate::model::{
     CanonicalMessage, ContentPart, MessageContent, Role, ToolCallContent, ToolResultContent,
 };
 
-use super::transcript::{file_name, tail, Todo, ToolView, Transcript};
+use super::transcript::{diff_head, file_name, tail, Todo, ToolView, Transcript};
 
 /// As for Cursor's own: older turns have no use on a phone.
 const TURNS: usize = 40;
 
-pub(super) fn transcript(messages: &[CanonicalMessage], running: bool) -> Transcript {
+/// `pictures` holds the bytes of the images results refer to, by blob id.
+pub(super) fn transcript(
+    messages: &[CanonicalMessage],
+    running: bool,
+    pictures: &HashMap<String, Vec<u8>>,
+) -> Transcript {
     let mut transcript = Transcript::default();
     let results = messages
         .iter()
@@ -43,7 +48,15 @@ pub(super) fn transcript(messages: &[CanonicalMessage], running: bool) -> Transc
                         None if running => Some("loading"),
                         _ => None,
                     };
-                    transcript.used(view(call, result), todos(call), status);
+                    let mut shown = view(call, result);
+                    let image = result.and_then(|result| result.image.as_ref());
+                    if let Some(image) = image {
+                        let bytes = pictures.get(&image.blob_id);
+                        let id =
+                            bytes.and_then(|bytes| transcript.picture(&image.mime_type, bytes));
+                        shown.images.extend(id);
+                    }
+                    transcript.used(shown, todos(call), status);
                 }
             }
             MessageContent::ToolResult(_) => {}
@@ -104,7 +117,10 @@ fn view(call: &ToolCallContent, result: Option<&ToolResultContent>) -> ToolView 
                 ..ToolView::default()
             }
         }
-        "StrReplace" | "Write" => step("edit", &file_name(&text("path")), String::new()),
+        "StrReplace" | "Write" => ToolView {
+            diff: result.map(edit_diff).unwrap_or_default(),
+            ..step("edit", &file_name(&text("path")), String::new())
+        },
         "EditNotebook" => step("edit", &file_name(&text("target_notebook")), String::new()),
         "Delete" => step("edit", "Delete", file_name(&text("path"))),
         "Read" => step("read", "Read", file_name(&text("path"))),
@@ -124,6 +140,25 @@ fn view(call: &ToolCallContent, result: Option<&ToolResultContent>) -> ToolView 
         "SwitchMode" => step("tool", "Switch mode", String::new()),
         other => step("tool", other, String::new()),
     }
+}
+
+/// The diff an edit result kept, as the edit tool reported it.
+fn edit_diff(result: &ToolResultContent) -> String {
+    let value = serde_json::from_str::<Value>(result.content.trim()).unwrap_or_default();
+    let diff = value["success"]["diff_string"].as_str().unwrap_or_default();
+    diff_head(diff)
+}
+
+/// The images the shown turns' results refer to.
+pub(super) fn picture_ids(messages: &[CanonicalMessage]) -> Vec<String> {
+    messages[first(messages)..]
+        .iter()
+        .filter_map(|message| match &message.content {
+            MessageContent::ToolResult(result) => result.image.as_ref(),
+            _ => None,
+        })
+        .map(|image| image.blob_id.clone())
+        .collect()
 }
 
 fn todos(call: &ToolCallContent) -> Vec<Todo> {
@@ -192,7 +227,7 @@ mod tests {
     }
 
     fn shown(messages: &[CanonicalMessage], running: bool) -> Value {
-        serde_json::to_value(transcript(messages, running).rows()).unwrap()
+        serde_json::to_value(transcript(messages, running, &HashMap::new()).rows()).unwrap()
     }
 
     #[test]
@@ -239,6 +274,49 @@ mod tests {
         assert_eq!(rows[2]["tool"]["detail"], "main.rs");
         assert_eq!(rows[2]["status"], "loading");
         assert_eq!(shown(&messages, false)[2]["status"], Value::Null);
+    }
+
+    #[test]
+    fn a_kept_edit_shows_its_diff_and_a_kept_screenshot_its_picture() {
+        let diff = "@@ -1 +1 @@\n-old\n+new";
+        let mut edited = result(
+            "edit",
+            &json!({"success": {"diff_string": diff}}).to_string(),
+            false,
+        );
+        let mut shot = result("shot", "captured", false);
+        if let MessageContent::ToolResult(result) = &mut shot.content {
+            result.image = Some(crate::model::ToolImageReference {
+                blob_id: "blob".into(),
+                mime_type: "image/png".into(),
+                path: "shot.png".into(),
+            });
+        }
+        if let MessageContent::ToolResult(result) = &mut edited.content {
+            result.name = "StrReplace".into();
+        }
+        let messages = [
+            assistant(
+                "a",
+                "",
+                vec![
+                    ("edit", "StrReplace", json!({"path": "/srv/app/main.rs"})),
+                    (
+                        "shot",
+                        "CallMcpTool",
+                        json!({"toolName": "browser_screenshot"}),
+                    ),
+                ],
+            ),
+            edited,
+            shot,
+        ];
+        let pictures = HashMap::from([("blob".to_owned(), b"png".to_vec())]);
+        let transcript = transcript(&messages, false, &pictures);
+        let rows = serde_json::to_value(transcript.rows()).unwrap();
+        assert_eq!(rows[0]["tool"]["diff"], diff);
+        let id = rows[1]["tool"]["images"][0].as_str().unwrap();
+        assert_eq!(&transcript.picture_of(id).unwrap().bytes[..], b"png");
     }
 
     #[test]

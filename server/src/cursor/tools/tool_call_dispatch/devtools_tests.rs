@@ -115,7 +115,10 @@ async fn start_with_store(
         call,
         0,
         &BTreeMap::new(),
-        &ExecContext::default(),
+        &ExecContext {
+            conversation_id: "test-conversation".into(),
+            ..Default::default()
+        },
     )
     .await
     .unwrap()
@@ -137,6 +140,7 @@ async fn respond_with_store(
 ) -> ToolStart {
     let pending = runtime.take_interaction(response.id).await.unwrap();
     resume_interaction(
+        runtime,
         results,
         &WebSearch::built_in(),
         &WebFetch::built_in(),
@@ -322,4 +326,35 @@ async fn the_approval_question_is_english_without_a_store() {
         ask.args.as_ref().unwrap().title,
         "Run a command on this desktop?"
     );
+}
+
+#[test]
+fn browser_cards_show_an_action_title_instead_of_the_wire_name() {
+    let call = call("browser_nav", json!({"url":"https://example.com"}));
+    let card = crate::cursor::tools::codec::render_tool_call(&call, false).unwrap();
+    let Some(pb::tool_call::Tool::McpToolCall(card)) = card.tool else {
+        panic!("expected browser MCP card")
+    };
+    assert_eq!(card.description.as_deref(), Some("打开网页"));
+    assert_eq!(card.args.unwrap().tool_name, "browser_nav");
+}
+
+#[tokio::test]
+async fn always_allows_only_the_same_desktop_command_across_turns() {
+    let runtime = CursorToolRuntime::default();
+    let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
+    let run = |cmd| call("local_run", json!({"command":cmd}));
+    let first = start_call(&runtime, &results, &run("printf same")).await;
+    let (id, _) = approval_query(&first.messages);
+    let approved = respond(&runtime, &results, &answer(id, "always-allow")).await;
+    assert!(approved.completion.is_none());
+    assert_eq!(started_ids(&approved.messages), ["local-tool-1"]);
+    let next = runtime.next_run();
+    let same = start_call(&next, &results, &run("printf same")).await;
+    assert_eq!(started_ids(&same.messages), ["local-tool-1"]);
+    let other = start_call(&next, &results, &run("printf different")).await;
+    approval_query(&other.messages);
+    let independent = CursorToolRuntime::default();
+    let other_chat = start_call(&independent, &results, &run("printf same")).await;
+    approval_query(&other_chat.messages);
 }

@@ -20,6 +20,28 @@ use crate::{Error, Result};
 
 const SERVICE: &str = "/agent.v1.AgentHostService/";
 const CANCEL: &str = "/cursor.remote-agent-host/CancelRequest";
+const TUNNEL_SETTINGS: &str = "/cursor.remote-agent-host/TunnelSettings";
+const WINDOW_UPDATE: &str = "/cursor.remote-agent-host/WindowUpdate";
+const WINDOW_BYTES: u32 = 1024 * 1024;
+const WINDOW_FRAMES: u32 = 16;
+
+#[derive(Clone, PartialEq, Message)]
+struct TunnelSettings {
+    #[prost(uint32, tag = "1")]
+    protocol_revision: u32,
+    #[prost(uint32, tag = "2")]
+    initial_window_bytes: u32,
+    #[prost(uint32, tag = "3")]
+    initial_window_frames: u32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct WindowUpdate {
+    #[prost(uint32, tag = "1")]
+    bytes: u32,
+    #[prost(uint32, tag = "2")]
+    frames: u32,
+}
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Cursor sends nothing near this; a longer length is a broken stream.
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -58,6 +80,7 @@ struct Connection {
     id: u64,
     outgoing: mpsc::UnboundedSender<Frame>,
     calls: HashMap<String, Answers>,
+    flow_control: bool,
 }
 
 impl Default for Relay {
@@ -81,15 +104,34 @@ impl Relay {
     pub fn accept(
         &self,
         incoming: impl Stream<Item = std::result::Result<Bytes, axum::Error>> + Send + Unpin + 'static,
+        flow_control: bool,
     ) -> impl Stream<Item = std::result::Result<Bytes, std::convert::Infallible>> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (outgoing, frames) = mpsc::unbounded_channel();
-        *self.current.lock() = Some(Connection {
-            id,
-            outgoing,
-            calls: HashMap::new(),
-        });
-        self.connected.send_replace(Some(id));
+        if flow_control {
+            // The new client drops the tunnel unless its first frame establishes both windows.
+            let _ = outgoing.send(Frame {
+                method: TUNNEL_SETTINGS.into(),
+                kind: RESPONSE,
+                data: TunnelSettings {
+                    protocol_revision: 1,
+                    initial_window_bytes: WINDOW_BYTES,
+                    initial_window_frames: WINDOW_FRAMES,
+                }
+                .encode_to_vec(),
+                ..Frame::default()
+            });
+        }
+        {
+            let mut current = self.current.lock();
+            *current = Some(Connection {
+                id,
+                outgoing,
+                calls: HashMap::new(),
+                flow_control,
+            });
+            self.connected.send_replace(Some(id));
+        }
         let relay = self.clone();
         tokio::spawn(async move {
             if let Err(error) = relay.listen(id, incoming).await {
@@ -195,7 +237,10 @@ impl Relay {
                 match answer {
                     // Cursor ends a stream with an empty message.
                     Ok(data) if data.is_empty() => return,
-                    Ok(data) => yield Response::decode(data.as_slice()).map_err(Error::from),
+                    Ok(data) => {
+                        call.credit(data.len());
+                        yield Response::decode(data.as_slice()).map_err(Error::from);
+                    },
                     Err(error) => {
                         yield Err(error);
                         return;
@@ -233,6 +278,29 @@ struct Call {
     relay: Relay,
     id: String,
     answers: mpsc::UnboundedReceiver<Result<Vec<u8>>>,
+}
+
+impl Call {
+    fn credit(&self, bytes: usize) {
+        let current = self.relay.current.lock();
+        let Some(connection) = current
+            .as_ref()
+            .filter(|conn| conn.flow_control && conn.calls.contains_key(&self.id))
+        else {
+            return;
+        };
+        let _ = connection.outgoing.send(Frame {
+            id: self.id.clone(),
+            method: WINDOW_UPDATE.into(),
+            kind: RESPONSE,
+            data: WindowUpdate {
+                bytes: bytes as u32,
+                frames: 1,
+            }
+            .encode_to_vec(),
+            ..Frame::default()
+        });
+    }
 }
 
 impl Drop for Call {
@@ -302,15 +370,15 @@ pub(super) mod testing {
 
     /// Stands in for Cursor at the other end of a relay.
     pub struct FakeCursor {
-        sender: mpsc::UnboundedSender<std::result::Result<Bytes, axum::Error>>,
-        frames: std::pin::Pin<Box<dyn Stream<Item = Bytes> + Send>>,
+        pub(super) sender: mpsc::UnboundedSender<std::result::Result<Bytes, axum::Error>>,
+        pub(super) frames: std::pin::Pin<Box<dyn Stream<Item = Bytes> + Send>>,
     }
 
     impl FakeCursor {
         pub fn connect(relay: &Relay) -> Self {
             let (sender, body) = mpsc::unbounded_channel();
             let frames = relay
-                .accept(UnboundedReceiverStream::new(body))
+                .accept(UnboundedReceiverStream::new(body), false)
                 .map(|bytes| bytes.unwrap());
             Self {
                 sender,
@@ -432,6 +500,42 @@ mod tests {
         let (id, _, _) = new.next().await.unwrap();
         new.answer(&id, &session("kept"));
         assert_eq!(call.await.unwrap().unwrap(), session("kept"));
+    }
+
+    #[tokio::test]
+    async fn the_new_agents_window_gets_settings_before_any_calls_and_credit_after_consumption() {
+        let relay = Relay::default();
+        let (sender, frames) = mpsc::unbounded_channel();
+        let outgoing = relay
+            .accept(UnboundedReceiverStream::new(frames), true)
+            .map(|bytes| bytes.unwrap());
+        let mut cursor = FakeCursor {
+            sender,
+            frames: Box::pin(outgoing),
+        };
+        let (_, method, data) = cursor.next().await.unwrap();
+        assert_eq!(method, TUNNEL_SETTINGS);
+        let settings = TunnelSettings::decode(data.as_slice()).unwrap();
+        assert_eq!(settings.protocol_revision, 1);
+        assert!(settings.initial_window_bytes > 0 && settings.initial_window_frames > 0);
+        let mut stream = Box::pin(
+            relay
+                .stream::<_, pb::ListAgentHostSessionsResponse>(
+                    "ListSessions",
+                    &pb::ListAgentHostSessionsRequest::default(),
+                )
+                .unwrap(),
+        );
+        let (id, _, _) = cursor.next().await.unwrap();
+        let response = session("visible on phone");
+        cursor.answer(&id, &response);
+        assert_eq!(stream.next().await.unwrap().unwrap(), response);
+        let (update_id, method, data) = cursor.next().await.unwrap();
+        assert_eq!(update_id, id);
+        assert_eq!(method, WINDOW_UPDATE);
+        let update = WindowUpdate::decode(data.as_slice()).unwrap();
+        assert_eq!(update.frames, 1);
+        assert_eq!(update.bytes as usize, response.encoded_len());
     }
 
     #[tokio::test]

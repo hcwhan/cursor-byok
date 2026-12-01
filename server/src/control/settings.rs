@@ -131,6 +131,27 @@ pub async fn update_semantic_search(
     Ok(Json(settings))
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct CacheWarmupSettings {
+    pub enabled: bool,
+}
+
+pub async fn get_cache_warmup(
+    State(service): State<ControlService>,
+) -> Result<Json<CacheWarmupSettings>> {
+    Ok(Json(CacheWarmupSettings {
+        enabled: service.cache_warmup_enabled().await?,
+    }))
+}
+
+pub async fn update_cache_warmup(
+    State(service): State<ControlService>,
+    Json(settings): Json<CacheWarmupSettings>,
+) -> Result<Json<CacheWarmupSettings>> {
+    service.set_cache_warmup_enabled(settings.enabled).await?;
+    Ok(Json(settings))
+}
+
 pub async fn get_vision(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::VisionSettings>> {

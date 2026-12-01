@@ -25,6 +25,7 @@ pub struct RunEngine {
     provider: Arc<dyn Provider>,
     plugins: Option<crate::plugin::PluginRegistry>,
     cursor_reader: Option<crate::cursor::services::describe_image::CursorImageReader>,
+    cache_warmup: Option<super::CacheWarmup>,
 }
 
 /// Provider-visible tail appended when the committed history ends with the
@@ -40,7 +41,13 @@ impl RunEngine {
             provider,
             plugins: None,
             cursor_reader: None,
+            cache_warmup: None,
         }
+    }
+
+    pub(crate) fn with_cache_warmup(mut self, cache_warmup: super::CacheWarmup) -> Self {
+        self.cache_warmup = Some(cache_warmup);
+        self
     }
 
     pub(crate) fn with_image_readers(
@@ -63,6 +70,9 @@ impl RunEngine {
         mut client: RunPort,
         cancellation: CancellationToken,
     ) -> RunOutcome {
+        if let Some(warmup) = &self.cache_warmup {
+            warmup.cancel(prepared.conversation_id.as_str());
+        }
         let claimed = match self.store.claim_run(&prepared).await {
             Ok(claimed) => claimed,
             Err(error) => {
@@ -278,14 +288,14 @@ impl RunEngine {
             };
             let mut retries = 0_u32;
             let mut pending_insertions = Vec::new();
-            let cycle = 'attempt: loop {
+            let (cycle, call_id) = 'attempt: loop {
                 let call_id = if retries == 0 {
                     format!("{}:{provider_call_index}", prepared.run_id)
                 } else {
                     format!("{}:{provider_call_index}:retry-{retries}", prepared.run_id)
                 };
                 let invocation = crate::model::ModelInvocation {
-                    call_id,
+                    call_id: call_id.clone(),
                     run_id: prepared.run_id.to_string(),
                     conversation_id: prepared.conversation_id.to_string(),
                     provider_call_index,
@@ -392,7 +402,7 @@ impl RunEngine {
                     }
                 };
                 match cycle {
-                    Ok(cycle) => break 'attempt cycle,
+                    Ok(cycle) => break 'attempt (cycle, call_id),
                     Err(cycle_failure) => {
                         if let Some(cycle_usage) = cycle_failure.usage {
                             update_context_usage_anchor(
@@ -757,6 +767,24 @@ impl RunEngine {
                 }
                 if let Err(outcome) = wait_for_state_ready(ready, cancellation).await {
                     return (outcome, usage);
+                }
+                if let Some(warmup) = &self.cache_warmup {
+                    if matches!(prepared.kind, crate::model::RunKind::Root)
+                        && !cancellation.is_cancelled()
+                    {
+                        warmup
+                            .schedule(
+                                crate::model::ModelInvocation {
+                                    call_id,
+                                    run_id: prepared.run_id.to_string(),
+                                    conversation_id: prepared.conversation_id.to_string(),
+                                    provider_call_index,
+                                    request,
+                                },
+                                cycle.usage,
+                            )
+                            .await;
+                    }
                 }
                 return (RunOutcome::Completed, usage);
             }

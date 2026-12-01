@@ -133,6 +133,7 @@ let detailed = true;
 let portSettings = { proxy_port: 0, service_port: 0, inference_port: 0 };
 let visionSettings: VisionSettings = { mode: "cursor" };
 let externalApiSettings: ExternalApiSettings = { enabled: false, api_key: "" };
+let cacheWarmup = { enabled: false };
 let proxySettings: ProxySettings = {
   mode: "default",
   address: "",
@@ -263,6 +264,10 @@ export function installDemoApi() {
     if (path === "/settings/observability") {
       detailed = Boolean((body as { detailed?: unknown } | null)?.detailed);
       return json({ detailed });
+    }
+    if (path === "/settings/cache-warmup") {
+      if (method === "PUT") cacheWarmup = body as typeof cacheWarmup;
+      return json(cacheWarmup);
     }
     if (path === "/settings/vision") {
       if (method === "PUT") visionSettings = body as VisionSettings;

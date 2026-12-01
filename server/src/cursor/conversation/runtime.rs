@@ -74,7 +74,7 @@ impl ConversationRuntime {
                 handle.clone(),
             );
             let mut inbox = OrderedInbox::starting_at(0);
-            let tool_runtime_factory = CursorToolRuntime::default();
+            let tool_runtime_factory = dependencies.tool_runtime_factory.next_run();
             let context_sync = RequestContextSynchronizer::new(handle.clone());
             let mut current = None::<RunGeneration>;
             let mut next_generation = 1_u64;
@@ -797,6 +797,7 @@ fn spawn_run_request(
             .await;
         let cancellation = run_handle.cancellation();
         let engine = RunEngine::new(dependencies.store.clone(), dependencies.provider.clone())
+            .with_cache_warmup(dependencies.cache_warmup.clone())
             .with_image_readers(
                 dependencies.plugins.clone(),
                 handle.image_reader.get().cloned(),

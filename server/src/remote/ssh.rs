@@ -111,10 +111,19 @@ impl SshChats {
         }
         let messages = self.store.load_checkpoint_messages(checkpoint).await?;
         let model = self.store.last_model(&id).await?;
+        let mut pictures = std::collections::HashMap::new();
+        for blob in super::kept::picture_ids(&messages) {
+            let Ok(id) = crate::store::BlobId::from_base64(&blob) else {
+                continue;
+            };
+            if let Some(bytes) = self.store.get_blob(&id).await? {
+                pictures.insert(blob, bytes);
+            }
+        }
         Ok(Some(Kept {
             checkpoint,
             running,
-            transcript: super::kept::transcript(&messages, running),
+            transcript: super::kept::transcript(&messages, running, &pictures),
             model: model.map(|(name, label)| Model::named(String::new(), label, name)),
         }))
     }

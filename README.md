@@ -47,6 +47,12 @@ Requires Cursor 3.31 or later; releases are tested on Cursor 3.31.15 and 3.32.4.
 
 Existing chats opened before the first successful connection will not pick up the local backend.
 
+Grok Build SSH Agents run on the remote host. Taking over their inference requires a per-host loopback reverse forward, the public CA, and Node environment proxy settings. The desktop takeover switch manages the local proxy; it does not rewrite remote host configuration.
+
+**Control SSH Agents from a paired phone (macOS/Linux desktop):** forward the remote Agent Host Unix socket to a private local directory with OpenSSH, then register its absolute local socket path and the exact allowed remote workspace paths in `~/.cursor-byok-v3/ssh-agent-hosts.json`. See the [SSH forwarding example](README-CN.md#快速开始). A paired phone can then create and resume chats and select the mode, model, and reasoning effort. Unforwarded SSH conversations remain read-only. The control socket does not replace the inference reverse forward needed by BYOK models.
+
+**Settings → Cache warmup** is off by default. When enabled, completed takeover conversations with at least 25K input tokens and a cache-read receipt on a built-in provider channel can replay the last inference request once after 15 minutes of inactivity. This is recorded as a separate, potentially billable model call; its output is not added to chat history and its tool calls are not executed.
+
 ## Model settings
 
 Each saved model is one upstream channel.

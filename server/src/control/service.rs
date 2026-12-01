@@ -859,6 +859,14 @@ impl ControlService {
         self.store.set_desktop_language(language).await
     }
 
+    pub async fn cache_warmup_enabled(&self) -> Result<bool> {
+        self.store.cache_warmup_enabled().await
+    }
+
+    pub async fn set_cache_warmup_enabled(&self, enabled: bool) -> Result<()> {
+        self.store.set_cache_warmup_enabled(enabled).await
+    }
+
     pub async fn semantic_search_enabled(&self) -> Result<bool> {
         self.store.semantic_search_enabled().await
     }

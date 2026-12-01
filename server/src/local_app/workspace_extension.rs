@@ -32,6 +32,10 @@ fn cli_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(target_os = "macos")]
     {
+        candidates.extend(
+            super::grok_build::bundles(dirs::home_dir().as_deref())
+                .map(|bundle| bundle.join("Contents/Resources/app/bin/grok-build")),
+        );
         candidates.push("/Applications/Cursor.app/Contents/Resources/app/bin/cursor".into());
         if let Some(home) = dirs::home_dir() {
             candidates.push(home.join("Applications/Cursor.app/Contents/Resources/app/bin/cursor"));

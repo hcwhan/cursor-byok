@@ -2,8 +2,12 @@
 pub(crate) mod account;
 pub mod browser_host;
 mod ca;
+#[cfg(target_os = "macos")]
+mod grok_build;
 mod proxy;
 mod settings;
+mod ssh_agent;
+pub use ssh_agent::SshAgentSetup;
 pub mod workspace_extension;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
@@ -83,6 +87,7 @@ struct Inner {
     backend_addr: RwLock<Option<SocketAddr>>,
     tab_mode: Arc<RwLock<TabMode>>,
     proxy: Mutex<ProxyRuntime>,
+    ssh_proxy: Mutex<(ProxyRuntime, Option<String>)>,
     workspace_extensions: workspace_extension::WorkspaceExtensions,
 }
 
@@ -96,6 +101,7 @@ impl CursorHarness {
                 backend_addr: RwLock::new(None),
                 tab_mode: Arc::new(RwLock::new(TabMode::default())),
                 proxy: Mutex::new(ProxyRuntime::default()),
+                ssh_proxy: Mutex::default(),
                 workspace_extensions: workspace_extension::WorkspaceExtensions::managed(
                     store,
                     app_version,
@@ -118,7 +124,16 @@ impl CursorHarness {
         if self.inner.store.cursor_takeover_enabled().await?
             && matches!(self.inner.ca.state()?, CaState::Ready)
         {
-            self.enable().await
+            self.enable().await?;
+            if crate::config::managed_data_dir()?
+                .join("ssh-proxy-binding.json")
+                .is_file()
+            {
+                if let Err(error) = self.prepare_ssh_agent().await {
+                    tracing::warn!(%error, "failed to restore configured SSH inference proxy");
+                }
+            }
+            Ok(())
         } else {
             settings::clear_stale_managed_settings(
                 self.inner.store.port_settings().await?.proxy_port,
@@ -190,6 +205,62 @@ impl CursorHarness {
         Ok(saved)
     }
 
+    pub async fn launch_grok_build(&self) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            let proxy = self.inner.proxy.lock().await;
+            let url = proxy.url().ok_or_else(|| {
+                Error::Config("enable BYOK takeover before launching Grok Build".into())
+            })?;
+            grok_build::launch(&url, &self.inner.ca.cert_path()).await
+        }
+        #[cfg(not(target_os = "macos"))]
+        Err(Error::Config(
+            "Grok Build launch with BYOK is supported on macOS".into(),
+        ))
+    }
+
+    pub async fn prepare_ssh_agent(&self) -> Result<SshAgentSetup> {
+        let desktop_proxy = self.inner.proxy.lock().await;
+        if !desktop_proxy.running() {
+            return Err(Error::Config(
+                "enable BYOK takeover before preparing a Grok Build SSH Agent".into(),
+            ));
+        }
+        let ca_pem = std::fs::read_to_string(self.inner.ca.cert_path())?;
+        let mut ssh = self.inner.ssh_proxy.lock().await;
+        if let (Some(port), Some(secret)) = (ssh.0.port(), ssh.1.as_ref()) {
+            return Ok(ssh_agent::setup(port, secret, ca_pem));
+        }
+        let backend_addr =
+            self.inner.backend_addr.read().ok_or_else(|| {
+                Error::Config("desktop backend is not ready for SSH Agents".into())
+            })?;
+        let file = crate::config::managed_data_dir()?.join("ssh-proxy-binding.json");
+        let mut binding = ssh_agent::Binding::load(&file)?.unwrap_or_else(|| ssh_agent::Binding {
+            port: 0,
+            secret: uuid::Uuid::new_v4().simple().to_string(),
+        });
+        let (_, port) = ssh
+            .0
+            .start_ssh(
+                backend_addr,
+                self.inner.ca.load()?,
+                self.inner.tab_mode.clone(),
+                ssh_agent::authorization(&binding.secret),
+                binding.port,
+            )
+            .await?;
+        binding.port = port;
+        if let Err(error) = binding.save(&file) {
+            ssh.0.stop().await;
+            return Err(error);
+        }
+        let setup = ssh_agent::setup(port, &binding.secret, ca_pem);
+        ssh.1 = Some(binding.secret);
+        Ok(setup)
+    }
+
     pub async fn workspace_extension_status(
         &self,
     ) -> Result<workspace_extension::WorkspaceExtensionStatus> {
@@ -259,6 +330,9 @@ impl CursorHarness {
         if let Some(port) = proxy.port() {
             settings::clear_stale_managed_settings(port)?;
         }
+        let mut ssh = self.inner.ssh_proxy.lock().await;
+        ssh.0.stop().await;
+        ssh.1 = None;
         proxy.stop().await;
         Ok(())
     }

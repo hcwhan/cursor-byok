@@ -27,6 +27,23 @@ pub async fn set_enabled(
     ))
 }
 
+pub async fn launch_grok_build(
+    State(service): State<ControlService>,
+) -> Result<axum::http::StatusCode> {
+    service.cursor_harness().launch_grok_build().await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+pub async fn prepare_ssh_agent(
+    State(service): State<ControlService>,
+) -> Result<impl axum::response::IntoResponse> {
+    let setup = service.cursor_harness().prepare_ssh_agent().await?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(setup),
+    ))
+}
+
 pub async fn workspace_extension_status(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::local_app::WorkspaceExtensionStatus>> {

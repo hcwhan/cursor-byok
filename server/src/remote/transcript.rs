@@ -12,6 +12,19 @@ use crate::cursor::protocol::proto::agent::v1::{
 use super::markdown::{self, Block};
 
 const MAX_OUTPUT_CHARS: usize = 4_000;
+/// A diff is read from its start: the first hunks say what the edit was.
+const MAX_DIFF_CHARS: usize = 40_000;
+/// A picture larger than this stays on the computer: it travels base64 in
+/// one message, which the app's connection caps at 16 MiB.
+const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
+
+/// A picture a step produced, fetched by the phone apart from the rows so a
+/// conversation's rows stay small however many screenshots it took.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Picture {
+    pub mime: String,
+    pub bytes: bytes::Bytes,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct Row {
@@ -49,6 +62,12 @@ pub(super) struct ToolView {
     pub added: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed: Option<i32>,
+    /// The unified diff of an edit.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub diff: String,
+    /// Ids of the pictures the step produced, see [`Transcript::picture_of`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -68,6 +87,7 @@ pub(super) struct Transcript {
     /// Text still being written into the last row.
     open: String,
     next_key: usize,
+    pictures: HashMap<String, Picture>,
 }
 
 impl Transcript {
@@ -152,6 +172,25 @@ impl Transcript {
 
     pub fn rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    /// Keeps a picture for the phone and names it; none for what is not an
+    /// image or too large to send.
+    pub fn picture(&mut self, mime: &str, bytes: &[u8]) -> Option<String> {
+        if !mime.starts_with("image/") || bytes.is_empty() || bytes.len() > MAX_PICTURE_BYTES {
+            return None;
+        }
+        use sha2::Digest;
+        let id = hex::encode(sha2::Sha256::digest(bytes));
+        self.pictures.entry(id.clone()).or_insert_with(|| Picture {
+            mime: mime.into(),
+            bytes: bytes::Bytes::copy_from_slice(bytes),
+        });
+        Some(id)
+    }
+
+    pub fn picture_of(&self, id: &str) -> Option<&Picture> {
+        self.pictures.get(id)
     }
 
     pub fn running(&self) -> Option<&str> {
@@ -257,6 +296,11 @@ impl Transcript {
                 index
             }
         };
+        let mut shown = view(&tool);
+        shown.images = pictures(&tool)
+            .into_iter()
+            .filter_map(|(mime, bytes)| self.picture(&mime, bytes))
+            .collect();
         let row = &mut self.rows[index];
         row.status = if !done {
             Some("loading")
@@ -268,7 +312,7 @@ impl Transcript {
         if let Tool::UpdateTodosToolCall(call) = &tool {
             row.todos = todos(call);
         }
-        row.tool = Some(view(&tool));
+        row.tool = Some(shown);
     }
 
     /// The last row is complete: what comes next starts its own.
@@ -322,6 +366,40 @@ pub(super) fn file_name(path: &str) -> String {
 pub(super) fn tail(text: &str) -> String {
     let skip = text.chars().count().saturating_sub(MAX_OUTPUT_CHARS);
     text.chars().skip(skip).collect()
+}
+
+pub(super) fn diff_head(text: &str) -> String {
+    text.chars().take(MAX_DIFF_CHARS).collect()
+}
+
+/// The images a step returned, with their MIME type.
+fn pictures(tool: &Tool) -> Vec<(String, &[u8])> {
+    use pb::mcp_tool_result_content_item::Content;
+    match tool {
+        Tool::McpToolCall(call) => match call.result.as_ref().and_then(|it| it.result.as_ref()) {
+            Some(pb::mcp_tool_result::Result::Success(done)) => done
+                .content
+                .iter()
+                .filter_map(|item| match &item.content {
+                    Some(Content::Image(image)) => {
+                        Some((image.mime_type.clone(), image.data.as_slice()))
+                    }
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        Tool::ReadToolCall(call) => match call.result.as_ref().and_then(|it| it.result.as_ref()) {
+            Some(pb::read_tool_result::Result::Success(pb::ReadToolSuccess {
+                output: Some(pb::read_tool_success::Output::Data(data)),
+                ..
+            })) => image::guess_format(data)
+                .map(|format| vec![(format.to_mime_type().to_owned(), data.as_slice())])
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 fn failed(tool: &Tool) -> bool {
@@ -391,6 +469,7 @@ fn view(tool: &Tool) -> ToolView {
             {
                 view.added = done.lines_added;
                 view.removed = done.lines_removed;
+                view.diff = diff_head(done.diff_string.as_deref().unwrap_or_default());
             }
             view
         }
@@ -450,7 +529,12 @@ fn view(tool: &Tool) -> ToolView {
         ),
         Tool::McpToolCall(call) => {
             let args = call.args.clone().unwrap_or_default();
-            step("tool", &args.tool_name, args.provider_identifier)
+            let title = crate::cursor::tools::devtools::card_title(
+                &args.server_identifier,
+                &args.tool_name,
+            )
+            .unwrap_or(&args.tool_name);
+            step("tool", title, args.provider_identifier)
         }
         Tool::TaskToolCall(call) => step(
             "tool",
@@ -679,6 +763,64 @@ mod tests {
             (&rows[1]["status"], &rows[1]["tool"]["output"]),
             (&json!("error"), &json!("no"))
         );
+    }
+
+    #[test]
+    fn an_edit_shows_what_it_changed_and_a_screenshot_shows_its_picture() {
+        let diff = "@@ -1 +1 @@\n-old\n+new";
+        let edit = pb::ToolCall {
+            tool: Some(Tool::EditToolCall(pb::EditToolCall {
+                args: Some(pb::EditArgs {
+                    path: "/srv/app/main.rs".into(),
+                    ..Default::default()
+                }),
+                result: Some(pb::EditResult {
+                    result: Some(pb::edit_result::Result::Success(pb::EditSuccess {
+                        diff_string: Some(diff.into()),
+                        lines_added: Some(1),
+                        lines_removed: Some(1),
+                        ..Default::default()
+                    })),
+                }),
+            })),
+            ..Default::default()
+        };
+        let png = b"\x89PNG\r\n\x1a\nscreenshot".to_vec();
+        let screenshot = pb::ToolCall {
+            tool: Some(Tool::McpToolCall(pb::McpToolCall {
+                args: Some(pb::McpArgs {
+                    tool_name: "browser_screenshot".into(),
+                    ..Default::default()
+                }),
+                result: Some(pb::McpToolResult {
+                    result: Some(pb::mcp_tool_result::Result::Success(pb::McpSuccess {
+                        content: vec![pb::McpToolResultContentItem {
+                            content: Some(pb::mcp_tool_result_content_item::Content::Image(
+                                pb::McpImageContent {
+                                    data: png.clone(),
+                                    mime_type: "image/png".into(),
+                                },
+                            )),
+                        }],
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let mut transcript = Transcript::default();
+        transcript.apply(ran("e", edit));
+        transcript.apply(ran("s", screenshot));
+        let rows = shown(&transcript);
+        assert_eq!(rows[0]["tool"]["diff"], diff);
+        let id = rows[1]["tool"]["images"][0].as_str().unwrap();
+        let picture = transcript.picture_of(id).expect("the phone can fetch it");
+        assert_eq!(
+            (picture.mime.as_str(), &picture.bytes[..]),
+            ("image/png", &png[..])
+        );
+        assert!(transcript.picture_of("not-shown").is_none());
     }
 
     #[test]

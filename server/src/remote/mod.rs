@@ -8,6 +8,7 @@ pub(crate) mod presence;
 mod relay;
 mod sessions;
 mod ssh;
+mod ssh_host;
 mod transcript;
 mod tunnel;
 mod web;
@@ -111,7 +112,10 @@ impl RemoteControl {
     ) -> Self {
         let ssh = SshChats::new(store.clone(), account::state_db_path().ok());
         let relay = Relay::default();
-        let sessions = Sessions::new(relay.clone(), modes, ssh, retries);
+        let mut sessions = Sessions::new(relay.clone(), modes, ssh, retries);
+        if let Ok(root) = crate::config::managed_data_dir() {
+            sessions = sessions.with_ssh_config(root.join("ssh-agent-hosts.json"));
+        }
         Self::build(
             store,
             Some(plugins),
