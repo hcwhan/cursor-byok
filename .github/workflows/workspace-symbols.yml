@@ -15,9 +15,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Both Apple targets build on one runner. A release run already queues
+        # two macOS installers, and GitHub grants this account only two macOS
+        # runners at a time: a third and fourth macOS job wait in the queue
+        # until GitHub cancels them for never being picked up.
         include:
-          - { os: macos-latest, target: aarch64-apple-darwin, dir: darwin-arm64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, dir: darwin-x64 }
+          - os: macos-latest
+            dir: darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, dir: linux-x64 }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, dir: linux-arm64 }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, dir: win32-x64 }
@@ -25,21 +30,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install musl toolchain
-        if: startsWith(matrix.target, 'aarch64-unknown-linux-musl') || matrix.target == 'x86_64-unknown-linux-musl'
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Install target
-        run: rustup target add ${{ matrix.target }}
+      - name: Install targets
+        shell: bash
+        run: rustup target add ${{ matrix.targets || matrix.target }}
       - name: Build byok-semantic
-        run: cargo build --profile vsix -p byok-semantic --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in ${{ matrix.targets || matrix.target }}; do
+            cargo build --profile vsix -p byok-semantic --target "$target"
+          done
       - name: Stage binary
         shell: bash
         run: |
+          set -euo pipefail
           BIN=byok-semantic
-          OUT="apps/workspace-symbols/bin/${{ matrix.dir }}"
           [ "${{ matrix.os }}" = windows-latest ] && BIN=byok-semantic.exe
-          mkdir -p "$OUT"
-          cp "target/${{ matrix.target }}/vsix/$BIN" "$OUT/$BIN"
-          ls -la "$OUT"
+          for target in ${{ matrix.targets || matrix.target }}; do
+            case "$target" in
+              aarch64-apple-darwin) dir=darwin-arm64 ;;
+              x86_64-apple-darwin) dir=darwin-x64 ;;
+              *) dir=${{ matrix.dir }} ;;
+            esac
+            OUT="apps/workspace-symbols/bin/$dir"
+            mkdir -p "$OUT"
+            cp "target/$target/vsix/$BIN" "$OUT/$BIN"
+            ls -la "$OUT"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: byok-semantic-${{ matrix.dir }}
