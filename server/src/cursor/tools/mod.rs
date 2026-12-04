@@ -212,6 +212,10 @@ impl ToolDispatcher {
         self.runtime.interrupt_for_message().await
     }
 
+    pub async fn warm_semantic_index(&self, context: &ExecContext) -> Vec<pb::AgentServerMessage> {
+        semantic_search::warm(&self.runtime, &self.semantic, context).await
+    }
+
     /// Continues a search beside the conversation, which must stay responsive
     /// while the program downloads.
     pub fn continue_search(

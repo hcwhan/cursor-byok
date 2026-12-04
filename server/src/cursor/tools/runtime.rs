@@ -11,7 +11,10 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
 
-use super::{edit::EditWrite, semantic_search::SearchStage};
+use super::{
+    edit::EditWrite,
+    semantic_search::{IndexWarmups, SearchStage},
+};
 
 type LocalCommandGrant = (String, std::path::PathBuf, String);
 
@@ -23,6 +26,7 @@ pub struct CursorToolRuntime {
     completed: Arc<Mutex<HashMap<u32, String>>>,
     interrupted: Arc<Mutex<HashSet<u32>>>,
     search_install: Arc<Mutex<()>>,
+    pub(super) index_warmups: IndexWarmups,
     pub(crate) local_command_grants: Arc<Mutex<HashSet<LocalCommandGrant>>>,
 }
 
@@ -44,6 +48,10 @@ pub(crate) enum ExecStage {
 }
 
 impl ExecStage {
+    pub(crate) fn is_index_warmup(&self) -> bool {
+        matches!(self, Self::Search(stage) if stage.is_warmup())
+    }
+
     pub(crate) fn into_search(self) -> Option<SearchStage> {
         match self {
             Self::Search(stage) => Some(stage),
@@ -204,6 +212,7 @@ impl CursorToolRuntime {
             completed: Arc::new(Mutex::new(HashMap::new())),
             interrupted: self.interrupted.clone(),
             search_install: self.search_install.clone(),
+            index_warmups: IndexWarmups::default(),
             local_command_grants: self.local_command_grants.clone(),
         }
     }

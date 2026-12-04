@@ -27,9 +27,11 @@ incremental = false
 [profile.test.package."*"]
 debug = 0
 
+[profile.release]
+strip = "symbols"
+
 # byok-semantic ships inside the workspace-symbols VSIX, so its release build
-# trades build time for binary size. Only the release workflow uses it, so the
-# desktop app's release profile is untouched.
+# also trades build time for binary size.
 [profile.vsix]
 inherits = "release"
 strip = true

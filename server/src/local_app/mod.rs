@@ -2,8 +2,6 @@
 pub(crate) mod account;
 pub mod browser_host;
 mod ca;
-#[cfg(target_os = "macos")]
-mod grok_build;
 mod proxy;
 mod settings;
 mod ssh_agent;
@@ -118,7 +116,7 @@ impl CursorHarness {
         self.inner.proxy.lock().await.port()
     }
 
-    /// Restore the local desktop listener before a tray-only launch accepts any work.
+    /// Apply the proxy before a subsequently opened editor reads its user settings.
     pub async fn restore_desktop(&self, address: SocketAddr) -> Result<()> {
         self.set_backend_addr(address);
         if self.inner.store.cursor_takeover_enabled().await?
@@ -203,21 +201,6 @@ impl CursorHarness {
         let saved = self.inner.store.set_tab_settings(settings).await?;
         *self.inner.tab_mode.write() = saved.mode;
         Ok(saved)
-    }
-
-    pub async fn launch_grok_build(&self) -> Result<()> {
-        #[cfg(target_os = "macos")]
-        {
-            let proxy = self.inner.proxy.lock().await;
-            let url = proxy.url().ok_or_else(|| {
-                Error::Config("enable BYOK takeover before launching Grok Build".into())
-            })?;
-            grok_build::launch(&url, &self.inner.ca.cert_path()).await
-        }
-        #[cfg(not(target_os = "macos"))]
-        Err(Error::Config(
-            "Grok Build launch with BYOK is supported on macOS".into(),
-        ))
     }
 
     pub async fn prepare_ssh_agent(&self) -> Result<SshAgentSetup> {

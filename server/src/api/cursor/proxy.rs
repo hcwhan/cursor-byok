@@ -53,8 +53,10 @@ impl CursorProxy {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn testing(clients: crate::network::NetworkClients, upstream: String) -> Self {
+    /// Points at a fixed upstream so tests never depend on the network. A
+    /// developer machine with Cursor takeover running would otherwise answer
+    /// `api2.cursor.sh` from its own local backend.
+    pub fn testing(clients: crate::network::NetworkClients, upstream: String) -> Self {
         Self { clients, upstream }
     }
 

@@ -55,6 +55,9 @@ pub(crate) struct PrepareDependencies<'a> {
     pub context_sync: &'a RequestContextSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
     pub plugins: Option<&'a crate::plugin::PluginRegistry>,
+    /// The transport-level parent link. Cursor can drop `subagent_type_name`
+    /// on a resume, where this is the only subagent identity left.
+    pub subagent_identity: bool,
 }
 
 pub(crate) fn is_local_config_model_id(id: &str) -> bool {
@@ -74,6 +77,7 @@ pub(crate) async fn prepare(
         context_sync,
         local_rules_dir,
         plugins,
+        subagent_identity,
     } = dependencies;
     let mut model = model::requested_model(request)?;
     if let Some(configured_model) = store.configured_model(&model.model_id).await? {
@@ -158,8 +162,9 @@ pub(crate) async fn prepare(
         compacting,
         background_completion,
         finished_subagents,
-    } = action(request)?;
-    let checkpoint_mode = if request.subagent_type_name.is_some() {
+    } = action(request, checkpoint)?;
+    let is_subagent = request.subagent_type_name.is_some() || subagent_identity;
+    let checkpoint_mode = if is_subagent {
         Mode::Subagent
     } else {
         mode_from_proto(mode_number)?
@@ -362,6 +367,7 @@ pub(crate) async fn prepare(
         &model.model_id,
         subagents_disabled,
         !semantic_search_enabled,
+        is_subagent,
         &subagent_model_overrides,
         &subagent_choices(store, plugins).await?,
     );
@@ -437,7 +443,10 @@ fn execution_run_id(request_id: &str) -> RunId {
     RunId::new(format!("{request_id}:{}", &execution_id[..8]))
 }
 
-fn action(request: &pb::AgentRunRequest) -> Result<ActionProjection> {
+fn action(
+    request: &pb::AgentRunRequest,
+    checkpoint: &CheckpointBuilder,
+) -> Result<ActionProjection> {
     let conversation_mode = request
         .conversation_state
         .as_ref()
@@ -515,7 +524,7 @@ fn action(request: &pb::AgentRunRequest) -> Result<ActionProjection> {
             })
         }
         pb::conversation_action::Action::BackgroundTaskCompletionAction(action) => {
-            let projection = insert_messages::project(action, mode)?;
+            let projection = insert_messages::project(action, mode, checkpoint.base_state())?;
             let event_id = projection.turn_user.message_id.clone();
             Ok(ActionProjection {
                 mode,
@@ -662,6 +671,7 @@ fn exec_context(
     model_id: &str,
     subagents_disabled: bool,
     semantic_search_disabled: bool,
+    is_subagent: bool,
     overrides: &[(
         crate::model::SubagentKind,
         crate::model::SubagentModelOverride,
@@ -684,7 +694,7 @@ fn exec_context(
             .unwrap_or_else(|| conversation_id.to_string()),
         default_subagent_model: model_id.into(),
         subagent_model,
-        allow_subagents: request.subagent_type_name.is_none() && !subagents_disabled,
+        allow_subagents: !is_subagent && !subagents_disabled,
         subagents_disabled,
         subagent_choices: subagent_choices.to_vec(),
         semantic_search_disabled,

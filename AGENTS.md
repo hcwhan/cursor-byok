@@ -8,6 +8,31 @@
 - Lean on the dependencies already in the project before writing your own implementation or adding packages. Do not assume a library lacks a capability without checking its documentation and types.
 - Make architectural decisions for the long term. Do not accept a stopgap that only works for now and is meant to be replaced later.
 
+## Repository map
+
+```text
+.
+├── server/                  Cursor backend, provider requests, and management API
+│   ├── src/                 Server runtime and adapters
+│   ├── migrations/          SQLite schema migrations
+│   └── tests/               Server integration tests
+├── apps/                    User-facing applications and workspace tools
+│   ├── desktop/             React console and Tauri desktop shell
+│   ├── mobile/              Tauri mobile companion
+│   ├── semantic-mcp/        Workspace semantic search MCP server
+│   └── workspace-symbols/   Cursor extension for local and SSH workspace search
+├── crates/                  Shared Rust libraries
+│   ├── remote-link/         Encrypted messaging between desktop and mobile
+│   └── semble-core/         Semantic search and indexing library
+├── protocols/cursor/        Source protobuf definitions for Cursor
+├── support/                 Protocol tooling and benchmarks
+└── .github/workflows/       CI, desktop releases, and application builds
+```
+
+## Local development
+
+Install desktop dependencies with `npm --prefix apps/desktop ci`. Run `make dev-web` for the server and Vite console, or `make dev-desktop` for the Tauri app. Use [README-CN.md](README-CN.md#本地开发) for the development prerequisites.
+
 ## Communication
 
 - Lead with the conclusion. Keep responses direct and omit filler, repeated context, generic explanations, and narration of obvious steps.
@@ -59,14 +84,17 @@ Area rules live under [`.agents/skills/`](.agents/skills/) and override general 
 
 ## Verification gate
 
-A change is not done until the repository checks pass. These are exactly what CI runs:
+A change is done once the repository checks pass. Run `make check` from the repository root to run the commands below. [CI workflow](.github/workflows/ci.yml)
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
 npm --prefix apps/desktop run check
+npm --prefix apps/workspace-symbols run check
 ```
+
+CI also runs `node --test .github/scripts/*.test.mjs` and runs `cargo clippy --package cursor-byok-desktop --all-targets -- -D warnings` on macOS and Windows.
 
 For changes under a plugin directory, also run that plugin's own tests:
 

@@ -1,10 +1,10 @@
-//! One search per process: a base64 JSON request in, one JSON line out.
+//! Handles base64 requests for workspace indexing and one-shot searches.
 
 use std::path::PathBuf;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use semble_core::{SearchEngine, SearchRequest, SembleConfig};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 // A minified line would otherwise push one snippet past what Cursor keeps of a
 // command's output, and a cut-off line is no longer JSON.
@@ -34,31 +34,51 @@ pub struct Location {
 
 /// The request is base64 because it travels through the user's login shell.
 pub fn decode(argument: &str) -> Result<Request, String> {
+    let request: Request = decode_json(argument)?;
+    validate_root(&request.root)?;
+    Ok(request)
+}
+
+fn decode_json<T: DeserializeOwned>(argument: &str) -> Result<T, String> {
     let json = STANDARD
         .decode(argument)
         .map_err(|error| format!("search request is not base64: {error}"))?;
-    let request: Request = serde_json::from_slice(&json)
-        .map_err(|error| format!("search request is not valid JSON: {error}"))?;
-    if !request.root.is_absolute() {
+    serde_json::from_slice(&json)
+        .map_err(|error| format!("search request is not valid JSON: {error}"))
+}
+
+fn validate_root(root: &std::path::Path) -> Result<(), String> {
+    if !root.is_absolute() {
         return Err(format!(
             "search root must be an absolute path, got `{}`",
-            request.root.display()
+            root.display()
         ));
     }
-    if !request.root.is_dir() {
+    if !root.is_dir() {
         return Err(format!(
             "search root is not a directory: `{}`",
-            request.root.display()
+            root.display()
         ));
     }
-    Ok(request)
+    Ok(())
 }
 
 pub fn run(argument: &str) -> Result<String, String> {
     let request = decode(argument)?;
-    let engine = SearchEngine::load_default(SembleConfig::default())
-        .map_err(|error| format!("failed to load the semantic engine: {error}"))?;
-    search(&engine, request)
+    search(&engine(), request)
+}
+
+pub fn index(argument: &str) -> Result<(), String> {
+    let root: PathBuf = decode_json(argument)?;
+    validate_root(&root)?;
+    engine()
+        .refresh(&root, &[])
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn engine() -> SearchEngine {
+    SearchEngine::with_default_model(SembleConfig::default())
 }
 
 pub fn search(engine: &SearchEngine, request: Request) -> Result<String, String> {

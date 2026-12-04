@@ -14,6 +14,16 @@ use cursor_server::{
 };
 use prost::Message;
 
+/// A port nothing listens on: the fallback under test must never observe a
+/// live upstream. Hitting the real `api2.cursor.sh` is not offline on a
+/// developer machine whose local takeover answers for it.
+fn unreachable_upstream(store: &cursor_server::store::Store) -> CursorProxy {
+    CursorProxy::testing(
+        cursor_server::network::NetworkClients::new(store.clone()),
+        "http://127.0.0.1:1".into(),
+    )
+}
+
 // 测试侧的镜像消息定义,同时充当 wire 兼容性检查。
 #[derive(Clone, PartialEq, Message)]
 struct AddRequest {
@@ -106,7 +116,7 @@ async fn decode<M: Message + Default>(response: Response<Body>) -> M {
 #[tokio::test]
 async fn offline_crud_round_trip_persists_markdown() {
     let (_store_dir, store) = fixtures::temp_store().await;
-    let upstream = CursorProxy::cursor(cursor_server::network::NetworkClients::new(store));
+    let upstream = unreachable_upstream(&store);
     let rules_dir = tempfile::tempdir().unwrap();
     let rules_root = rules_dir.path().join("rules");
     let service = KnowledgeService::with_root(rules_root.clone()).unwrap();
@@ -196,7 +206,7 @@ async fn offline_crud_round_trip_persists_markdown() {
 #[tokio::test]
 async fn updating_missing_rule_reports_failure() {
     let (_store_dir, store) = fixtures::temp_store().await;
-    let upstream = CursorProxy::cursor(cursor_server::network::NetworkClients::new(store));
+    let upstream = unreachable_upstream(&store);
     let rules_dir = tempfile::tempdir().unwrap();
     let service = KnowledgeService::with_root(rules_dir.path().join("rules")).unwrap();
 

@@ -27,13 +27,6 @@ pub async fn set_enabled(
     ))
 }
 
-pub async fn launch_grok_build(
-    State(service): State<ControlService>,
-) -> Result<axum::http::StatusCode> {
-    service.cursor_harness().launch_grok_build().await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
-}
-
 pub async fn prepare_ssh_agent(
     State(service): State<ControlService>,
 ) -> Result<impl axum::response::IntoResponse> {

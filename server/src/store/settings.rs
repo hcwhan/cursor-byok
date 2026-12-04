@@ -381,29 +381,15 @@ impl Store {
     }
 
     pub(crate) async fn cursor_takeover_enabled(&self) -> Result<bool> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(CURSOR_TAKEOVER_ENABLED_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .unwrap_or(Ok(false))
+        Ok(self
+            .setting(CURSOR_TAKEOVER_ENABLED_KEY)
+            .await?
+            .unwrap_or(true))
     }
 
     pub(crate) async fn set_cursor_takeover_enabled(&self, enabled: bool) -> Result<()> {
-        let value_json = serde_json::to_string(&enabled)?;
-        let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(CURSOR_TAKEOVER_ENABLED_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        self.set_setting(CURSOR_TAKEOVER_ENABLED_KEY, &enabled)
+            .await
     }
 
     pub(crate) async fn proxy_settings_secret(&self) -> Result<ProxySettingsSecret> {
@@ -729,20 +715,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn startup_restores_only_an_explicitly_enabled_local_proxy() {
+    async fn startup_enables_takeover_by_default_and_remembers_opt_out() {
         let directory = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", directory.path().join("test.db").display());
         let store = Store::connect(&url).await.unwrap();
-        assert!(!store.cursor_takeover_enabled().await.unwrap());
-        store.set_cursor_takeover_enabled(true).await.unwrap();
-        assert!(Store::connect(&url)
+        assert!(store.cursor_takeover_enabled().await.unwrap());
+        store.set_cursor_takeover_enabled(false).await.unwrap();
+        assert!(!Store::connect(&url)
             .await
             .unwrap()
             .cursor_takeover_enabled()
             .await
             .unwrap());
-        store.set_cursor_takeover_enabled(false).await.unwrap();
-        assert!(!store.cursor_takeover_enabled().await.unwrap());
+        store.set_cursor_takeover_enabled(true).await.unwrap();
+        assert!(store.cursor_takeover_enabled().await.unwrap());
     }
 
     #[tokio::test]

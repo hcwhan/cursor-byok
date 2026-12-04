@@ -97,7 +97,7 @@ export function DailyTokenUsageChart({
       confine: true,
       backgroundColor: "var(--vscode-editorHoverWidget-background)",
       borderColor: "var(--vscode-editorHoverWidget-border)",
-      textStyle: { color: "var(--vscode-foreground)", fontFamily: "PingFang-Medium" },
+      textStyle: { color: "var(--vscode-foreground)", fontFamily: "var(--oa-metrics-font)" },
       extraCssText: "border-radius: 8px; box-shadow: 0 12px 32px rgb(0 0 0 / 30%); font-size: var(--daily-token-tooltip-font-size); line-height: 1.5;",
       axisPointer: {
         type: "shadow",

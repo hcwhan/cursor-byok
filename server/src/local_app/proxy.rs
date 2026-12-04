@@ -141,10 +141,6 @@ struct CursorRelay {
     authenticated_tunnel: bool,
 }
 
-fn ssh_proxy_host(host: &str) -> bool {
-    is_cursor_host(host) || host.eq_ignore_ascii_case("api.cursor.com")
-}
-
 impl HttpHandler for CursorRelay {
     async fn handle_request(
         &mut self,
@@ -155,7 +151,7 @@ impl HttpHandler for CursorRelay {
         let connect = request.method() == axum::http::Method::CONNECT;
         let host = original.host().unwrap_or_default();
         let host_allowed = if let Some(credential) = &self.ssh_credential {
-            if !ssh_proxy_host(host) || original.port_u16().is_some_and(|port| port != 443) {
+            if !is_cursor_host(host) || original.port_u16().is_some_and(|port| port != 443) {
                 return hudsucker::hyper::Response::builder()
                     .status(403)
                     .body(Body::empty())
@@ -213,10 +209,10 @@ impl HttpHandler for CursorRelay {
         _ctx: &HttpContext,
         request: &Request<Body>,
     ) -> bool {
-        request.uri().authority().is_some_and(|authority| {
-            is_cursor_host(authority.host())
-                || self.ssh_credential.is_some() && ssh_proxy_host(authority.host())
-        })
+        request
+            .uri()
+            .authority()
+            .is_some_and(|authority| is_cursor_host(authority.host()))
     }
 
     async fn should_intercept_tls(
@@ -224,15 +220,13 @@ impl HttpHandler for CursorRelay {
         _ctx: &HttpContext,
         hello: hudsucker::rustls::server::ClientHello<'_>,
     ) -> bool {
-        hello.server_name().is_some_and(|host| {
-            is_cursor_host(host) || self.ssh_credential.is_some() && ssh_proxy_host(host)
-        })
+        hello.server_name().is_some_and(is_cursor_host)
     }
 }
 
 pub fn is_cursor_host(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    matches!(host.as_str(), "api2.cursor.sh" | "api3.cursor.sh") || host.ends_with(".cursor.sh")
+    host == "api.cursor.com" || host.ends_with(".cursor.sh")
 }
 
 fn is_local_path(path: &str) -> bool {
@@ -285,6 +279,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grok_build_uses_the_desktop_proxy_for_its_api_host() {
+        assert!(is_cursor_host("api.cursor.com"));
+        assert!(!is_cursor_host("api.cursor.com.example"));
+        assert!(!is_cursor_host("cursor.com"));
+    }
+
+    #[test]
     fn cursor_remote_control_is_answered_here_whether_or_not_phones_are_let_in() {
         let path = "/aiserver.v1.RemoteAgentHostPresenceService/ConnectTarget";
         assert!(should_route_locally(path, TabMode::Direct));
@@ -294,11 +295,13 @@ mod tests {
     #[tokio::test]
     async fn a_remote_control_connection_carries_both_ways_at_once_over_http2() {
         for authenticated in [false, true] {
-            round_trip_over_connect(authenticated).await;
+            for host in ["api2.cursor.sh", "api.cursor.com"] {
+                round_trip_over_connect(host, authenticated).await;
+            }
         }
     }
 
-    async fn round_trip_over_connect(authenticated: bool) {
+    async fn round_trip_over_connect(host: &'static str, authenticated: bool) {
         use axum::{routing::post, Router};
         use bytes::Bytes;
         use futures_util::StreamExt;
@@ -350,10 +353,7 @@ mod tests {
             .unwrap();
         tunnel
             .write_all(
-                format!(
-                    "CONNECT api2.cursor.sh:443 HTTP/1.1\r\nhost: api2.cursor.sh:443\r\n{auth}\r\n"
-                )
-                .as_bytes(),
+                format!("CONNECT {host}:443 HTTP/1.1\r\nhost: {host}:443\r\n{auth}\r\n").as_bytes(),
             )
             .await
             .unwrap();
@@ -370,7 +370,7 @@ mod tests {
             .with_no_client_auth();
         tls.alpn_protocols = vec![b"h2".to_vec()];
         let tls = tokio_rustls::TlsConnector::from(Arc::new(tls))
-            .connect(ServerName::try_from("api2.cursor.sh").unwrap(), tunnel)
+            .connect(ServerName::try_from(host).unwrap(), tunnel)
             .await
             .unwrap();
         assert_eq!(tls.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
@@ -383,7 +383,7 @@ mod tests {
         let said = tokio_stream::wrappers::UnboundedReceiverStream::new(said);
         let request = Request::builder()
             .method(Method::POST)
-            .uri(format!("https://api2.cursor.sh{path}"))
+            .uri(format!("https://{host}{path}"))
             .body(axum::body::Body::from_stream(said))
             .unwrap();
         let wait = std::time::Duration::from_secs(5);

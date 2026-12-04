@@ -9,7 +9,7 @@ use std::{
 use parking_lot::Mutex;
 
 use crate::{
-    embedding::{Embedder, ModelAssets, StaticEmbedder},
+    embedding::{DefaultEmbedder, Embedder},
     index::{tokenize, Bm25Match, IndexRepository, LoadedIndex},
     source::{canonical_source_root, RemoteRepository},
     types::snippet,
@@ -35,34 +35,28 @@ pub struct SearchEngine {
     repository: IndexRepository,
 }
 
-static EMBEDDERS: LazyLock<Mutex<HashMap<PathBuf, Arc<StaticEmbedder>>>> =
+static EMBEDDERS: LazyLock<Mutex<HashMap<PathBuf, Arc<DefaultEmbedder>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn default_embedder(cache_dir: &Path) -> Arc<DefaultEmbedder> {
+    EMBEDDERS
+        .lock()
+        .entry(cache_dir.to_owned())
+        .or_insert_with(|| Arc::new(DefaultEmbedder::new(cache_dir.to_owned())))
+        .clone()
+}
 
 impl SearchEngine {
     pub fn load_default(config: SembleConfig) -> Result<Self> {
-        let client = reqwest::blocking::Client::builder()
-            .build()
-            .map_err(|error| Error::ModelAsset(error.to_string()))?;
-        Self::load_default_with_client(config, &client)
+        let embedder = default_embedder(&config.cache_dir);
+        embedder.load()?;
+        Ok(Self::with_embedder(config, embedder))
     }
 
-    pub fn load_default_with_client(
-        config: SembleConfig,
-        client: &reqwest::blocking::Client,
-    ) -> Result<Self> {
-        let model_path = ModelAssets::model_path(&config.cache_dir);
-        let cached = { EMBEDDERS.lock().get(&model_path).cloned() };
-        let embedder = if let Some(embedder) = cached {
-            embedder
-        } else {
-            let assets = ModelAssets::ensure_with_client(&config.cache_dir, client)?;
-            let embedder = Arc::new(StaticEmbedder::load(&assets.model, &assets.tokenizer)?);
-            EMBEDDERS
-                .lock()
-                .insert(assets.model.clone(), embedder.clone());
-            embedder
-        };
-        Ok(Self::with_embedder(config, embedder))
+    /// An unchanged index and exact symbol lookups can use the cache before model loading.
+    pub fn with_default_model(config: SembleConfig) -> Self {
+        let embedder = default_embedder(&config.cache_dir);
+        Self::with_embedder(config, embedder)
     }
 
     pub fn with_embedder(config: SembleConfig, embedder: Arc<dyn Embedder>) -> Self {
@@ -714,6 +708,39 @@ mod tests {
         let engine =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
         (source, cache, engine)
+    }
+
+    #[test]
+    fn a_prepared_symbol_lookup_needs_no_embedding_model() {
+        struct IndexFixture;
+
+        impl Embedder for IndexFixture {
+            fn id(&self) -> &str {
+                "minishlab/potion-code-16M-v2"
+            }
+
+            fn dimensions(&self) -> usize {
+                256
+            }
+
+            fn encode(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+                Ok(vec![vec![0.0; self.dimensions()]; texts.len()])
+            }
+        }
+
+        let (source, cache, _) = fixture();
+        let config = SembleConfig::new(cache.path());
+        SearchEngine::with_embedder(config.clone(), Arc::new(IndexFixture))
+            .refresh(source.path(), &[])
+            .unwrap();
+        let engine = SearchEngine::with_default_model(config);
+        engine.refresh(source.path(), &[]).unwrap();
+        let results = engine
+            .search(SearchRequest::new("authenticate_request", source.path()))
+            .unwrap()
+            .results;
+        assert_eq!(results[0].file_path, "src/auth.rs");
+        assert!(!cache.path().join("models").exists());
     }
 
     #[test]

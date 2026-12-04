@@ -42,8 +42,8 @@ API Key 和设置只存在本机。模型流量仍会发往你选择的上游。
 1. 从 [GitHub Releases](https://github.com/zkldwxz/cursor-byok/releases/latest) 下载对应系统的安装包。
 2. 打开 cursor-byok → **Cursor 配置**，按提示初始化本地 CA。
 3. 在模型设置中添加模型（服务地址、API Key、模型名称），保存并运行 **测试**。
-4. 点击 **开启接管Cursor**，保持 cursor-byok 在本机运行。
-5. **首次安装或升级 Cursor 后，完全退出并重新启动 Cursor，再新开一个对话**，在模型列表里选你配置的模型，不要选 **Auto**。
+4. CA 获得系统信任后，先启动 **Grok BYOK**。应用启动时会自动开启本地接管。已有的手动关闭状态会保留。
+5. 再从桌面正常打开 **Grok Build** 或 **Cursor**。如果编辑器已经打开，先完全退出。新开一个对话，在模型列表里选你配置的模型。
 
 配置完成前已经打开的对话不会接到本地后端。
 
@@ -99,7 +99,7 @@ ssh -NT -o ExitOnForwardFailure=yes \
 
 ## 本地 / SSH 工作区搜索
 
-- **SemanticSearch 是内置工具**，各模式都有，不需要安装扩展。它经 Cursor 在代码所在的机器（本机或 SSH 远端）免审批运行一条固定的检索命令；那台机器首次使用时，桌面 BYOK 会把程序和模型送过去并校验，之后直接使用。支持 macOS 和 Linux；Windows 工作区请用 Grep。
+- **SemanticSearch 是内置工具**，各模式都有。新一轮对话开始时，它在代码所在的机器（本机或 SSH 远端）并行准备索引。首次使用会下载并校验程序和模型，之后只重建有变动的文件。索引还在准备或准备失败时，Agent 可以直接用编辑器原生的 Grep（ripgrep）和 Glob。macOS 和 Linux 支持语义索引，Windows 的内置搜索走 Grep。
 - **文本、文件名和读文件**由 Cursor 在工作区执行 Grep / Glob / Read。**按函数名或描述定位代码**使用自研 Rust 索引 `byok-semantic`，**定义、实现和引用**使用当前 Cursor 窗口已加载的语言扩展。两项服务由 [BYOK Workspace Symbols](apps/workspace-symbols/README.md) 为每个受信任的工作区根目录单独注册。
 - [BYOK Workspace Symbols](apps/workspace-symbols/README.md) 的 VSIX 已内置全部平台的 `byok-semantic` 二进制，无需 `cargo install`。开启接管后，桌面 BYOK 的 Cursor 页会提示安装或更新扩展，一键完成（也可以把 VSIX 另存到下载目录手动安装）；安装后重载 Cursor 窗口生效，再在 MCP 设置中启用对应目录的 `semantic-…` 和 `symbols-…`。`byok-semantic` 在工作区主机运行本地嵌入和索引；`symbols-…` 直接使用该窗口的语言服务，无需额外安装。SSH 远端：先在本地装好，再在 Cursor 扩展视图对它点 **Install in SSH: …** 把同一个 VSIX 装到远端，远端会自动选中对应平台的二进制。
 - **BYOK 和 Magpie 留在桌面机器**。开启接管后，桌面静默启动也会恢复本地代理。SSH 窗口运行 **BYOK: Check Remote Inference Route** 查看该窗口的有效配置；它只报告设置，不证明网络已连通。若为 `auto` / `never`，在 **Remote Settings** 将 `cursorAgentHost.remoteInferenceRoute` 设为 `always`，再用 **Developer: Reload Window** 重载该 SSH 窗口。Cursor 3.31.15 只在 Agent Host 启动时读取此值，私有推理远端会忽略 `always`。不要把远端 `localhost` 填作桌面 Magpie 地址。

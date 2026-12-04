@@ -42,8 +42,8 @@ Requires Cursor 3.31 or later; releases are tested on Cursor 3.31.15 and 3.32.4.
 1. Download the latest build for your OS from [GitHub Releases](https://github.com/zkldwxz/cursor-byok/releases/latest).
 2. Open cursor-byok → **Cursor**, and initialize the local CA when prompted.
 3. Open **Model Settings**, add a model (server URL, API key, model ID), save, and run **Test**.
-4. Turn on Cursor takeover and keep cursor-byok running locally.
-5. After the first install, or after upgrading Cursor, **quit Cursor completely**, start it again, open a **new** chat, and pick the model you configured — not **Auto**.
+4. Once the system trusts the CA, start **Grok BYOK** first. It will start local takeover unless you previously turned it off.
+5. Open **Grok Build** or **Cursor** as usual. Quit it completely first if it was already open. Start a new chat and pick the model you configured.
 
 Existing chats opened before the first successful connection will not pick up the local backend.
 
@@ -85,7 +85,7 @@ Any other search MCP works as well. It is available next to the built-in tool an
 
 ## Local and Remote SSH workspace search
 
-**SemanticSearch is a built-in tool** in every mode and needs no extension. It runs one fixed search command through Cursor, without asking, on the machine that holds the code (local or over SSH). On first use there, the desktop app delivers and verifies the program and its model; later searches use them directly. macOS and Linux are supported; use Grep in Windows workspaces.
+**SemanticSearch is a built-in tool** in every mode. When a conversation turn starts, it prepares the index on the machine that holds the code (local or over SSH) while the model starts responding. On first use it delivers and verifies the program and model. Later turns reindex only changed files. The editor's native Grep (ripgrep) and Glob are available while the index is preparing or if preparation fails. Use Grep for built-in search in Windows workspaces.
 
 Cursor executes Grep, Glob and Read in the workspace. [BYOK Workspace Symbols](apps/workspace-symbols/README.md) ships a single VSIX that bundles the `byok-semantic` binary for every supported platform, so no `cargo install` is needed. When Cursor takeover is enabled the desktop app shows a banner on the Cursor page to install or update the extension in one click (or save the VSIX to Downloads); installing reloads the window's extension on next window reload. Each trusted root then registers `semantic-…` for finding code by name or behavior and `symbols-…` for definitions, implementations and references. `byok-semantic` embeds and indexes locally on the host that holds the files; `symbols-…` answers from the language extensions already loaded in that Cursor window and needs no extra install. For SSH remote hosts: install the VSIX locally first, then click **Install in SSH: …** on it in Cursor's Extensions view — the same VSIX is copied to the remote and picks the right bundled binary there.
 
