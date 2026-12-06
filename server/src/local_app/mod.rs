@@ -2,6 +2,8 @@
 pub(crate) mod account;
 pub mod browser_host;
 mod ca;
+#[cfg(target_os = "macos")]
+mod grok_build;
 mod proxy;
 mod settings;
 mod ssh_agent;
@@ -86,6 +88,8 @@ struct Inner {
     tab_mode: Arc<RwLock<TabMode>>,
     proxy: Mutex<ProxyRuntime>,
     ssh_proxy: Mutex<(ProxyRuntime, Option<String>)>,
+    #[cfg(target_os = "macos")]
+    guard_started: std::sync::atomic::AtomicBool,
     workspace_extensions: workspace_extension::WorkspaceExtensions,
 }
 
@@ -100,6 +104,8 @@ impl CursorHarness {
                 tab_mode: Arc::new(RwLock::new(TabMode::default())),
                 proxy: Mutex::new(ProxyRuntime::default()),
                 ssh_proxy: Mutex::default(),
+                #[cfg(target_os = "macos")]
+                guard_started: std::sync::atomic::AtomicBool::new(false),
                 workspace_extensions: workspace_extension::WorkspaceExtensions::managed(
                     store,
                     app_version,
@@ -305,7 +311,91 @@ impl CursorHarness {
             proxy.stop().await;
             return Err(error);
         }
+        #[cfg(target_os = "macos")]
+        self.start_grok_build_guard();
         Ok(())
+    }
+
+    /// Editors opened from the Dock or Finder miss the proxy env, and their
+    /// Agent Host then talks to Cursor directly, where the BYOK-only models do
+    /// not exist. The guard detects that launch and replaces the editor while
+    /// it is idle. macOS only: env injection relies on `open --env`.
+    #[cfg(target_os = "macos")]
+    fn start_grok_build_guard(&self) {
+        use std::sync::atomic::Ordering;
+        if self
+            .inner
+            .guard_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let harness = self.clone();
+        tokio::spawn(async move {
+            let mut relaunches = 0u32;
+            let mut last_relaunch =
+                std::time::Instant::now() - std::time::Duration::from_secs(86400);
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                // The cap guards against a detection bug restarting the editor
+                // forever; a day without a relaunch means the editor genuinely
+                // keeps being opened plain, so trying again is worth it.
+                if relaunches > 0 && last_relaunch.elapsed() > std::time::Duration::from_secs(86400)
+                {
+                    relaunches = 0;
+                }
+                let takeover = harness
+                    .inner
+                    .store
+                    .cursor_takeover_enabled()
+                    .await
+                    .unwrap_or(false);
+                if !takeover {
+                    continue;
+                }
+                let state = match grok_build::editor_state().await {
+                    Ok(state) => state,
+                    Err(error) => {
+                        tracing::warn!(%error, "Grok Build guard could not inspect the editor");
+                        continue;
+                    }
+                };
+                if matches!(state, grok_build::EditorState::Managed) {
+                    relaunches = 0;
+                }
+                if grok_build::decide(state, takeover, relaunches).is_none() {
+                    continue;
+                }
+                let (proxy, ca) = {
+                    let proxy = harness.inner.proxy.lock().await;
+                    match proxy.url() {
+                        Some(url) => (url, harness.inner.ca.cert_path()),
+                        None => continue,
+                    }
+                };
+                tracing::warn!(
+                    "Grok Build is running without the BYOK proxy environment; replacing it while idle"
+                );
+                match grok_build::relaunch(&proxy, &ca).await {
+                    Ok(grok_build::Relaunch::Done) => {
+                        relaunches += 1;
+                        last_relaunch = std::time::Instant::now();
+                        tracing::info!("Grok Build relaunched under the BYOK proxy");
+                    }
+                    Ok(grok_build::Relaunch::BusyDaemon) => {
+                        tracing::info!(
+                            "Grok Build is unproxied but busy; the guard retries once it is idle"
+                        );
+                    }
+                    Err(error) => {
+                        relaunches += 1;
+                        last_relaunch = std::time::Instant::now();
+                        tracing::warn!(%error, "Grok Build guard relaunch failed");
+                    }
+                }
+            }
+        });
     }
 
     pub async fn disable(&self) -> Result<()> {
