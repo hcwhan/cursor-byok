@@ -1,4 +1,5 @@
 //! Exposes the local persistence interface.
+mod acp;
 mod cas;
 mod checkpoints;
 mod conversations;
@@ -20,6 +21,7 @@ mod storage;
 mod tool_rounds;
 mod vision;
 mod writer;
+pub use maintenance::Compaction;
 pub use vision::VisionSettings;
 
 pub use cas::*;

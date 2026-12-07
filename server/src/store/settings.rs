@@ -18,6 +18,7 @@ const REMOTE_IDENTITY_KEY: &str = "remote_identity";
 const REMOTE_DEVICES_KEY: &str = "remote_devices";
 const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
+const RETENTION_SETTINGS_KEY: &str = "retention";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -100,6 +101,73 @@ pub enum ProxyMode {
 impl ProxyMode {
     pub fn is_custom(self) -> bool {
         self == Self::Custom
+    }
+}
+
+/// How long model call records are kept. Requests, responses and trace
+/// artifacts go with their call; conversations are never touched.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetentionPolicy {
+    #[default]
+    #[serde(rename = "90_days")]
+    Days90,
+    #[serde(rename = "180_days")]
+    Days180,
+    /// Keep forever; `custom_days` is ignored.
+    Unlimited,
+    #[serde(rename = "custom")]
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct RetentionSettings {
+    #[serde(default)]
+    pub policy: RetentionPolicy,
+    /// Days kept under `Custom`; always present so switching back restores it.
+    #[serde(default = "default_custom_days")]
+    pub custom_days: u32,
+}
+
+pub const MIN_CUSTOM_DAYS: u32 = 1;
+pub const MAX_CUSTOM_DAYS: u32 = 3650;
+
+fn default_custom_days() -> u32 {
+    90
+}
+
+impl Default for RetentionSettings {
+    fn default() -> Self {
+        Self {
+            policy: RetentionPolicy::default(),
+            custom_days: default_custom_days(),
+        }
+    }
+}
+
+impl RetentionSettings {
+    /// Validates and normalizes a user input.
+    pub fn checked(mut self) -> crate::Result<Self> {
+        if self.policy == RetentionPolicy::Custom
+            && !(MIN_CUSTOM_DAYS..=MAX_CUSTOM_DAYS).contains(&self.custom_days)
+        {
+            return Err(crate::Error::Config(format!(
+                "custom retention must be {MIN_CUSTOM_DAYS}-{MAX_CUSTOM_DAYS} days"
+            )));
+        }
+        self.custom_days = self.custom_days.clamp(MIN_CUSTOM_DAYS, MAX_CUSTOM_DAYS);
+        Ok(self)
+    }
+
+    /// The cutoff before which call records are deleted, or None to keep all.
+    pub fn cutoff_ms(self, now: i64) -> Option<i64> {
+        let days = match self.policy {
+            RetentionPolicy::Days90 => 90,
+            RetentionPolicy::Days180 => 180,
+            RetentionPolicy::Unlimited => return None,
+            RetentionPolicy::Custom => i64::from(self.custom_days),
+        };
+        Some(now - days * 24 * 60 * 60 * 1000)
     }
 }
 
@@ -352,6 +420,22 @@ impl Store {
     }
 
     /// SemanticSearch is on unless the user turned it off; a missing row is the default.
+    pub async fn retention_settings(&self) -> Result<RetentionSettings> {
+        Ok(self
+            .setting(RETENTION_SETTINGS_KEY)
+            .await?
+            .unwrap_or_default())
+    }
+
+    pub async fn set_retention_settings(
+        &self,
+        settings: RetentionSettings,
+    ) -> Result<RetentionSettings> {
+        let settings = settings.checked()?;
+        self.set_setting(RETENTION_SETTINGS_KEY, &settings).await?;
+        Ok(settings)
+    }
+
     pub async fn semantic_search_enabled(&self) -> Result<bool> {
         let value = sqlx::query_scalar::<_, String>(
             "SELECT value_json FROM service_settings WHERE setting_key = ?",

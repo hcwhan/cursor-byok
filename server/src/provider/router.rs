@@ -22,6 +22,9 @@ pub struct ProviderRouter {
     store: Store,
     plugins: PluginRegistry,
     clients: crate::network::NetworkClients,
+    acp: Arc<super::acp::AcpPool>,
+    /// The loopback MCP endpoint pooled proxy sessions reach Cursor's tools through.
+    acp_mcp: Option<super::acp::AcpMcpServer>,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
 }
@@ -31,6 +34,8 @@ impl ProviderRouter {
         store: Store,
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
+        acp: Arc<super::acp::AcpPool>,
+        acp_mcp: Option<super::acp::AcpMcpServer>,
         request_timeout: Duration,
         stream_idle_timeout: Duration,
     ) -> Self {
@@ -38,6 +43,8 @@ impl ProviderRouter {
             store,
             plugins,
             clients,
+            acp,
+            acp_mcp,
             request_timeout,
             stream_idle_timeout,
         }
@@ -53,6 +60,8 @@ impl Provider for ProviderRouter {
         let store = self.store.clone();
         let plugins = self.plugins.clone();
         let clients = self.clients.clone();
+        let acp = self.acp.clone();
+        let acp_mcp = self.acp_mcp.clone();
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
         Box::pin(try_stream! {
@@ -93,23 +102,30 @@ impl Provider for ProviderRouter {
                     routed.request.model.model_id = model.model_id.clone();
                     let recorder = start_recorder(&store, &routed, &model.model_hash, &model.display_name, provider_type, &request_url, &model.model_id).await?;
                     let guard = recorder.cancel_on_drop();
-                    let config = ProviderConfig {
-                        kind: provider_kind(provider_type),
-                        request_url,
-                        api_key: model.api_key.clone(),
-                        custom_headers: routed_request_headers(&model, &invocation.conversation_id)?,
-                        max_output_tokens: model.max_output_tokens(),
-                        request_timeout,
-                        allowed_body_fields: None,
+                    let provider: Arc<dyn Provider> = if provider_type == ProviderType::Acp {
+                        Arc::new(NormalizedProvider::new(Arc::new(
+                            super::acp::AcpProvider::new(acp, acp_mcp.clone())
+                                .with_recorder(Some(recorder.clone())),
+                        )))
+                    } else {
+                        let config = ProviderConfig {
+                            kind: provider_kind(provider_type),
+                            request_url,
+                            api_key: model.api_key.clone(),
+                            custom_headers: routed_request_headers(&model, &invocation.conversation_id)?,
+                            max_output_tokens: model.max_output_tokens(),
+                            request_timeout,
+                            allowed_body_fields: None,
+                        };
+                        let client = match clients.model_client(&model, request_timeout).await {
+                            Ok(client) => client,
+                            Err(error) => {
+                                recorder.failed(&error).await?;
+                                Err(error)?
+                            }
+                        };
+                        build_observed(&config, recorder.clone(), client)?
                     };
-                    let client = match clients.model_client(&model, request_timeout).await {
-                        Ok(client) => client,
-                        Err(error) => {
-                            recorder.failed(&error).await?;
-                            Err(error)?
-                        }
-                    };
-                    let provider = build_observed(&config, recorder.clone(), client)?;
                     (recorder, guard, provider.stream(routed, cancellation.clone()))
                 };
 
@@ -268,6 +284,8 @@ fn provider_kind(provider_type: ProviderType) -> ProviderKind {
         ProviderType::Anthropic => ProviderKind::Anthropic,
         // 内置模型的 provider_type 只来自 ModelType,不可能是插件。
         ProviderType::Plugin => unreachable!("plugin models never use built-in provider configs"),
+        // acp- 模型在上面的分支里已经由 AcpProvider 接管,不会走到 ProviderConfig。
+        ProviderType::Acp => unreachable!("ACP models never use HTTP provider configs"),
     }
 }
 

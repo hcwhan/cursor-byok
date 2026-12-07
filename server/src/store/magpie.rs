@@ -1,10 +1,6 @@
 //! Persists the followed Magpie catalog separately from manually editable models.
 use super::{now_ms, Store};
-use crate::{
-    model::ModelConfig,
-    provider::magpie::{Catalog, PREFIX},
-    Result,
-};
+use crate::{provider::magpie::Catalog, Result};
 
 impl Store {
     pub(crate) async fn magpie_catalog(&self) -> Result<Option<Catalog>> {
@@ -25,21 +21,5 @@ impl Store {
                 .await?;
         }
         Ok(())
-    }
-    pub(crate) async fn configured_models(&self) -> Result<Vec<ModelConfig>> {
-        let mut all = self.models().await?;
-        if let Some(catalog) = self.magpie_catalog().await? {
-            all.extend(catalog.configurations());
-        }
-        Ok(all)
-    }
-    pub(crate) async fn configured_model(&self, id: &str) -> Result<Option<ModelConfig>> {
-        if id.starts_with(PREFIX) {
-            return Ok(self
-                .magpie_catalog()
-                .await?
-                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
-        }
-        self.model(id).await
     }
 }

@@ -61,7 +61,9 @@ pub(crate) struct PrepareDependencies<'a> {
 }
 
 pub(crate) fn is_local_config_model_id(id: &str) -> bool {
-    crate::model::is_manual_model_id(id) || id.starts_with(crate::provider::magpie::PREFIX)
+    crate::model::is_manual_model_id(id)
+        || id.starts_with(crate::provider::magpie::PREFIX)
+        || id.starts_with(crate::provider::acp::PREFIX)
 }
 
 pub(crate) async fn prepare(

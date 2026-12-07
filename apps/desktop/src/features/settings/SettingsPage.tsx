@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
+import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy, type RetentionSettings, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
@@ -35,6 +35,10 @@ export function SettingsPage() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
   const [clearing, setClearing] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [retention, setRetention] = useState<RetentionSettings | null>(null);
+  const [retentionDraft, setRetentionDraft] = useState<RetentionSettings | null>(null);
+  const [savingRetention, setSavingRetention] = useState(false);
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
   const [editingProxy, setEditingProxy] = useState(false);
@@ -48,6 +52,7 @@ export function SettingsPage() {
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
+    void api.retentionSettings().then((next) => { setRetention(next); setRetentionDraft(next); }).catch(report);
     void api.cacheWarmupSettings().then(({ enabled }) => setCacheWarmup(enabled)).catch(report);
     void api.proxySettings().then((next) => {
       setOutboundProxy(next);
@@ -109,6 +114,35 @@ export function SettingsPage() {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setClearing(false);
+    }
+  };
+  const saveRetention = async () => {
+    if (!retentionDraft) return;
+    try {
+      setSavingRetention(true);
+      const saved = await api.setRetentionSettings(retentionDraft);
+      setRetention(saved);
+      setRetentionDraft(saved);
+      setStorage(await api.statisticsStorage());
+      message(t("保留策略已保存"));
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingRetention(false);
+    }
+  };
+  const compactStorage = async () => {
+    try {
+      setCompacting(true);
+      const { bytes_before, bytes_after } = await api.compactStorage();
+      const mb = (bytes: number) => (bytes / 1_048_576).toFixed(1);
+      message(bytes_after < bytes_before
+        ? t("数据库已压缩：{before} MB → {after} MB", { before: mb(bytes_before), after: mb(bytes_after) })
+        : t("数据库已压缩，当前没有可回收的空间"));
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCompacting(false);
     }
   };
   const editProxy = () => {
@@ -317,6 +351,60 @@ export function SettingsPage() {
             onClick={() => { setClearScope("details"); setConfirmClear(true); }}
           >
             {t("清理存储空间")}
+          </button>
+        </div>
+        <div className={styles.storageRow}>
+          <div>
+            <strong>{t("数据保留")}</strong>
+            <small>{retention ? t("超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除(当前保留 {days} 天)。对话和设置不受影响。", { days: retention.policy === "unlimited" ? t("全部") : retention.policy === "custom" ? String(retention.custom_days) : retention.policy === "180_days" ? "180" : "90" }) : t("超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除。对话和设置不受影响。")}</small>
+          </div>
+          <div className={styles.retentionControls}>
+            <Select
+              value={retentionDraft?.policy ?? "90_days"}
+              ariaLabel={t("数据保留时长")}
+              options={[
+                { value: "90_days", label: t("90 天(默认)") },
+                { value: "180_days", label: t("180 天") },
+                { value: "custom", label: t("自定义") },
+                { value: "unlimited", label: t("无限制") },
+              ]}
+              onChange={(value) => setRetentionDraft((draft) => draft && { ...draft, policy: value as RetentionPolicy })}
+            />
+            {retentionDraft?.policy === "custom" && (
+              <TextInput
+                type="number"
+                min={1}
+                max={3650}
+                aria-label={t("自定义天数")}
+                value={String(retentionDraft.custom_days)}
+                onChange={(event) => {
+                  const custom_days = Number(event.target.value) || 0;
+                  setRetentionDraft((draft) => draft && { ...draft, custom_days });
+                }}
+              />
+            )}
+            <button
+              type="button"
+              className={styles.textButton}
+              disabled={savingRetention || !retentionDraft}
+              onClick={() => void saveRetention()}
+            >
+              {savingRetention ? t("保存中…") : t("保存")}
+            </button>
+          </div>
+        </div>
+        <div className={styles.storageRow}>
+          <div>
+            <strong>{t("压缩数据库")}</strong>
+            <small>{t("把已删除数据占用的空间还给磁盘。压缩期间数据库会被独占，通常只需要几秒。")}</small>
+          </div>
+          <button
+            type="button"
+            className={styles.textButton}
+            disabled={compacting}
+            onClick={() => void compactStorage()}
+          >
+            {compacting ? t("压缩中…") : t("压缩")}
           </button>
         </div>
       </TitledCard>

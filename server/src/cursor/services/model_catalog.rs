@@ -245,7 +245,7 @@ pub(crate) fn model_choices(model: &ModelConfig) -> ModelChoices {
         Some(gateway) => gateway
             .efforts
             .iter()
-            .map(|id| (id.clone(), id.clone()))
+            .map(|id| (id.clone(), effort_display(id)))
             .collect(),
         None => every_effort(),
     };
@@ -265,6 +265,19 @@ fn every_effort() -> Vec<(String, String)> {
         .into_iter()
         .map(|(id, name)| (id.to_owned(), name.to_owned()))
         .collect()
+}
+
+/// A gateway reports effort ids only; reuse the built-in labels so "none" and
+/// "xhigh" don't show up raw in the picker.
+fn effort_display(id: &str) -> String {
+    EFFORTS
+        .into_iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, name)| name.to_owned())
+        .unwrap_or_else(|| match id {
+            "none" => "None".into(),
+            other => other.to_owned(),
+        })
 }
 
 fn context_options(context_window_tokens: Option<u64>) -> Vec<(String, String)> {
@@ -541,7 +554,12 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         legacy_slugs,
         named_model_section_index: Some(1),
         vendor_name: Some(
-            if gateway.is_some() {
+            if model.model_hash.starts_with(crate::provider::acp::PREFIX) {
+                "acp"
+            } else if model
+                .model_hash
+                .starts_with(crate::provider::magpie::PREFIX)
+            {
                 "magpie"
             } else {
                 "cursor"
@@ -550,7 +568,12 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         ),
         vendor: Some(AvailableModelVendor {
             id: 6,
-            display_name: if gateway.is_some() {
+            display_name: if model.model_hash.starts_with(crate::provider::acp::PREFIX) {
+                "Antigravity"
+            } else if model
+                .model_hash
+                .starts_with(crate::provider::magpie::PREFIX)
+            {
                 "Magpie"
             } else {
                 "Cursor"
@@ -994,6 +1017,69 @@ mod tests {
             .parameter_definitions
             .iter()
             .all(|p| p.id != "service_tier"));
+    }
+
+    #[test]
+    fn gateway_effort_names_use_the_same_labels_as_built_in_models() {
+        let mut configured = model();
+        configured.gateway_capabilities = Some(crate::model::GatewayCapabilities {
+            thinking: true,
+            efforts: vec!["none".into(), "low".into(), "medium".into(), "xhigh".into()],
+        });
+        let listed = available_model(&configured);
+        let efforts = &listed
+            .parameter_definitions
+            .iter()
+            .find(|p| p.id == "reasoning")
+            .unwrap()
+            .parameter_type
+            .as_ref()
+            .unwrap()
+            .enum_parameter
+            .as_ref()
+            .unwrap()
+            .values;
+        assert_eq!(
+            efforts
+                .iter()
+                .map(|v| (v.value.as_str(), v.display_name.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("none", Some("None")),
+                ("low", Some("Low")),
+                ("medium", Some("Medium")),
+                ("xhigh", Some("Extra High")),
+            ]
+        );
+        let none = listed
+            .variants
+            .iter()
+            .find(|v| {
+                v.parameter_values
+                    .iter()
+                    .any(|p| p.id == "reasoning" && p.value == "none")
+            })
+            .expect("the gateway's none effort is a selectable variant");
+        assert!(none.display_name.contains("None</span>"));
+
+        // The gateway's own context is one choice; 1M must read as 1M.
+        configured.context_window_tokens = Some(1_048_576);
+        let listed = available_model(&configured);
+        let contexts = &listed
+            .parameter_definitions
+            .iter()
+            .find(|p| p.id == "context")
+            .unwrap()
+            .parameter_type
+            .as_ref()
+            .unwrap()
+            .enum_parameter
+            .as_ref()
+            .unwrap()
+            .values;
+        assert_eq!(contexts.len(), 1);
+        assert_eq!(contexts[0].value, "1048576");
+        assert_eq!(contexts[0].display_name.as_deref(), Some("1M"));
     }
 
     #[test]

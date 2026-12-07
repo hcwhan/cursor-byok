@@ -31,7 +31,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 73,
+          "line": 91,
           "column": 72
         }
       ]
@@ -83,12 +83,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 355,
+          "line": 379,
           "column": 119
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 40,
+          "line": 49,
           "column": 21
         },
         {
@@ -120,8 +120,20 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 54,
+          "line": 63,
           "column": 14
+        }
+      ]
+    },
+    "0333811c71b4215e": {
+      "source": "保留策略已保存",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 127,
+          "column": 15
         }
       ]
     },
@@ -147,7 +159,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 209,
+          "line": 243,
           "column": 82
         },
         {
@@ -184,7 +196,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 186,
+          "line": 192,
           "column": 27
         }
       ]
@@ -208,7 +220,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 347,
+          "line": 349,
           "column": 21
         }
       ]
@@ -267,7 +279,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 458,
+          "line": 482,
           "column": 73
         }
       ]
@@ -294,7 +306,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 254,
+          "line": 256,
           "column": 12
         }
       ]
@@ -337,7 +349,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 469,
+          "line": 493,
           "column": 89
         }
       ]
@@ -412,7 +424,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 107,
+          "line": 112,
           "column": 38
         }
       ]
@@ -460,7 +472,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 308,
+          "line": 342,
           "column": 26
         }
       ]
@@ -595,7 +607,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 468,
+          "line": 492,
           "column": 36
         }
       ]
@@ -605,6 +617,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 176,
+          "column": 52
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 189,
@@ -618,8 +635,13 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 153,
+          "column": 138
+        },
+        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 386,
           "column": 192
         },
         {
@@ -730,12 +752,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 395,
+          "line": 419,
           "column": 46
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 435,
           "column": 74
         }
       ]
@@ -812,12 +834,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 424,
+          "line": 448,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 427,
+          "line": 451,
           "column": 42
         }
       ]
@@ -878,7 +900,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 178,
+          "line": 180,
           "column": 23
         },
         {
@@ -924,7 +946,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 456,
           "column": 52
         }
       ]
@@ -936,7 +958,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 312,
+          "line": 346,
           "column": 131
         }
       ]
@@ -950,6 +972,18 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 56,
           "column": 15
+        }
+      ]
+    },
+    "1c29159b63b1c420": {
+      "source": "每个模型自动带出它的思考档位（thought level）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 131,
+          "column": 52
         }
       ]
     },
@@ -967,6 +1001,18 @@
         }
       ]
     },
+    "1c8157a52749c66f": {
+      "source": "留空自动发现；换路径后新开的会话使用新程序",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 231,
+          "column": 45
+        }
+      ]
+    },
     "1cb7e646ac883fb2": {
       "source": "代理端口",
       "kind": "text",
@@ -974,17 +1020,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 77,
+          "line": 82,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 214,
+          "line": 248,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 241,
+          "line": 275,
           "column": 58
         }
       ]
@@ -1078,7 +1124,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 417,
+          "line": 441,
           "column": 77
         }
       ]
@@ -1146,7 +1192,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 462,
+          "line": 486,
           "column": 89
         }
       ]
@@ -1158,7 +1204,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 285,
+          "line": 319,
           "column": 43
         }
       ]
@@ -1194,7 +1240,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 132,
+          "line": 166,
           "column": 15
         }
       ]
@@ -1206,7 +1252,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 335,
+          "line": 423,
           "column": 24
         }
       ]
@@ -1234,8 +1280,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 331,
+          "line": 333,
           "column": 122
+        }
+      ]
+    },
+    "240e198680558642": {
+      "source": "数据保留",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 358,
+          "column": 22
         }
       ]
     },
@@ -1269,6 +1327,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 132,
+          "column": 52
+        },
+        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 143,
           "column": 52
@@ -1287,6 +1350,18 @@
         }
       ]
     },
+    "263b6fc3fc1791c3": {
+      "source": "超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除。对话和设置不受影响。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 359,
+          "column": 265
+        }
+      ]
+    },
     "28384d7afd2e4fa6": {
       "source": "失败",
       "kind": "text",
@@ -1301,6 +1376,33 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 161,
           "column": 14
+        }
+      ]
+    },
+    "287f6936cb8e71d9": {
+      "source": "数据库已压缩：{before} MB → {after} MB",
+      "kind": "template",
+      "placeholders": [
+        "before",
+        "after"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 140,
+          "column": 11
+        }
+      ]
+    },
+    "291ba636b237b7a5": {
+      "source": "压缩中…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 407,
+          "column": 27
         }
       ]
     },
@@ -1325,7 +1427,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 58,
+          "line": 59,
           "column": 43
         }
       ]
@@ -1368,7 +1470,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 485,
           "column": 186
         }
       ]
@@ -1397,12 +1499,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 401,
+          "line": 425,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 456,
           "column": 76
         },
         {
@@ -1412,7 +1514,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 313,
           "column": 70
         },
         {
@@ -1442,12 +1544,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 205,
+          "line": 239,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 327,
+          "line": 415,
           "column": 22
         },
         {
@@ -1479,7 +1581,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 400,
+          "line": 424,
           "column": 14
         }
       ]
@@ -1560,7 +1662,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 475,
+          "line": 499,
           "column": 70
         }
       ]
@@ -1572,7 +1674,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 156,
+          "line": 190,
           "column": 15
         }
       ]
@@ -1613,7 +1715,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 456,
           "column": 99
         },
         {
@@ -1705,6 +1807,18 @@
         }
       ]
     },
+    "316f1f9ac9f80551": {
+      "source": "自动发现 agy / antigravity 可执行文件，无需 API Key",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 130,
+          "column": 52
+        }
+      ]
+    },
     "3260348163d03b8e": {
       "source": "留空保持不变",
       "kind": "text",
@@ -1717,12 +1831,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 425,
+          "line": 449,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 428,
+          "line": 452,
           "column": 41
         }
       ]
@@ -1784,8 +1898,13 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 66,
+          "line": 84,
           "column": 117
+        },
+        {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 33,
+          "column": 44
         },
         {
           "file": "features/plugins/MagpieEntry.tsx",
@@ -1794,7 +1913,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 270,
+          "line": 304,
           "column": 27
         }
       ]
@@ -1808,6 +1927,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 137,
           "column": 27
+        }
+      ]
+    },
+    "3568ce40427de660": {
+      "source": "原生 Agent",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 36,
+          "column": 192
         }
       ]
     },
@@ -1842,7 +1973,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 460,
+          "line": 484,
           "column": 137
         }
       ]
@@ -1871,7 +2002,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 337,
+          "line": 425,
           "column": 42
         }
       ]
@@ -1888,7 +2019,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 279,
+          "line": 281,
           "column": 32
         }
       ]
@@ -1914,6 +2045,18 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 36,
           "column": 6
+        }
+      ]
+    },
+    "396ed47f23c7d3a7": {
+      "source": "数据库已压缩，当前没有可回收的空间",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 141,
+          "column": 11
         }
       ]
     },
@@ -1960,7 +2103,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 319,
+          "line": 353,
           "column": 14
         }
       ]
@@ -1970,6 +2113,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 163,
+          "column": 113
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 176,
@@ -1994,7 +2142,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 270,
+          "line": 304,
           "column": 39
         }
       ]
@@ -2071,12 +2219,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 277,
+          "line": 311,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 283,
+          "line": 317,
           "column": 26
         }
       ]
@@ -2086,6 +2234,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 35,
+          "column": 46
+        },
         {
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 34,
@@ -2130,8 +2283,13 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 153,
+          "column": 124
+        },
+        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 386,
           "column": 178
         },
         {
@@ -2148,12 +2306,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 440,
           "column": 80
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 313,
           "column": 80
         },
         {
@@ -2175,8 +2333,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 125,
+          "line": 127,
           "column": 68
+        }
+      ]
+    },
+    "40855d608fc0c5c3": {
+      "source": "未连接 · 自动发现本机 agy 代理，无需 API Key",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ProviderList.tsx",
+          "line": 44,
+          "column": 9
         }
       ]
     },
@@ -2187,7 +2357,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 173,
+          "line": 207,
           "column": 66
         }
       ]
@@ -2199,7 +2369,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 303,
+          "line": 337,
           "column": 52
         }
       ]
@@ -2283,7 +2453,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 195,
+          "line": 201,
           "column": 27
         }
       ]
@@ -2297,6 +2467,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 128,
           "column": 17
+        }
+      ]
+    },
+    "48588a00d06b7803": {
+      "source": "这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Antigravity 恢复默认",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 228,
+          "column": 40
         }
       ]
     },
@@ -2420,7 +2602,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 485,
           "column": 34
         }
       ]
@@ -2431,8 +2613,13 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 183,
+          "column": 94
+        },
+        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 435,
           "column": 703
         },
         {
@@ -2478,9 +2665,19 @@
       ],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 36,
+          "column": 44
+        },
+        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 45,
           "column": 34
+        },
+        {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 41,
+          "column": 9
         },
         {
           "file": "features/plugins/MagpieEntry.tsx",
@@ -2496,7 +2693,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 310,
+          "line": 312,
           "column": 12
         }
       ]
@@ -2520,7 +2717,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 125,
+          "line": 127,
           "column": 46
         }
       ]
@@ -2532,7 +2729,12 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 32,
+          "line": 35,
+          "column": 7
+        },
+        {
+          "file": "features/models/ProviderList.tsx",
+          "line": 41,
           "column": 7
         }
       ]
@@ -2554,6 +2756,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 159,
+          "column": 91
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 164,
@@ -2616,6 +2823,11 @@
           "column": 37
         },
         {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 368,
+          "column": 43
+        },
+        {
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 32,
           "column": 12
@@ -2648,7 +2860,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 232,
+          "line": 238,
           "column": 13
         }
       ]
@@ -2672,7 +2884,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 370,
+          "line": 394,
           "column": 68
         },
         {
@@ -2701,7 +2913,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 203,
+          "line": 237,
           "column": 26
         }
       ]
@@ -2737,8 +2949,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 291,
+          "line": 297,
           "column": 47
+        }
+      ]
+    },
+    "54e7860afcecede1": {
+      "source": "正在读取 Antigravity 状态…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 121,
+          "column": 98
         }
       ]
     },
@@ -2778,7 +3002,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 363,
+          "line": 387,
           "column": 102
         }
       ]
@@ -2800,7 +3024,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 485,
           "column": 83
         }
       ]
@@ -2822,7 +3046,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 263,
+          "line": 297,
           "column": 78
         }
       ]
@@ -2882,12 +3106,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 197,
+          "line": 231,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 200,
+          "line": 234,
           "column": 28
         }
       ]
@@ -2899,7 +3123,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 267,
+          "line": 301,
           "column": 21
         }
       ]
@@ -2918,6 +3142,18 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 58,
           "column": 41
+        }
+      ]
+    },
+    "5a9a055dfc17b2bc": {
+      "source": "留空恢复原本的名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 256,
+          "column": 40
         }
       ]
     },
@@ -2953,6 +3189,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 36,
+          "column": 72
+        },
+        {
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 35,
           "column": 72
@@ -2970,6 +3211,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 359,
+          "column": 139
+        },
+        {
           "file": "shared/ui/ModelSelect.tsx",
           "line": 122,
           "column": 34
@@ -2983,7 +3229,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 303,
+          "line": 305,
           "column": 7
         }
       ]
@@ -2995,7 +3241,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 62,
+          "line": 80,
           "column": 113
         }
       ]
@@ -3048,7 +3294,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 194,
+          "line": 228,
           "column": 26
         }
       ]
@@ -3120,6 +3366,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 113,
           "column": 56
+        }
+      ]
+    },
+    "6130d8b864f4eca7": {
+      "source": "本机 ACP",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ProviderList.tsx",
+          "line": 72,
+          "column": 14
         }
       ]
     },
@@ -3228,7 +3486,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 663,
+          "line": 707,
           "column": 43
         }
       ]
@@ -3307,7 +3565,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 198,
+          "line": 232,
           "column": 21
         }
       ]
@@ -3348,7 +3606,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 107,
+          "line": 112,
           "column": 55
         }
       ]
@@ -3377,7 +3635,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 66,
+          "line": 84,
           "column": 129
         }
       ]
@@ -3435,6 +3693,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 183,
+          "column": 106
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 196,
@@ -3585,7 +3848,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 218,
           "column": 16
         }
       ]
@@ -3599,6 +3862,18 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 141,
           "column": 44
+        }
+      ]
+    },
+    "747437af3ee2537c": {
+      "source": "在本地工作区使用 agy 官方 ACP 会话与原生工具（同官方 CLI，防封号）；外部 OpenAI/Anthropic API 与 SSH 远端工作区自动走兼容模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 234,
+          "column": 47
         }
       ]
     },
@@ -3662,7 +3937,7 @@
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 92,
+          "line": 110,
           "column": 41
         }
       ]
@@ -3686,7 +3961,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 295,
+          "line": 329,
           "column": 26
         }
       ]
@@ -3722,7 +3997,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 658,
+          "line": 702,
           "column": 43
         }
       ]
@@ -3758,7 +4033,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 328,
+          "line": 416,
           "column": 23
         }
       ]
@@ -3794,7 +4069,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 346,
+          "line": 348,
           "column": 31
         }
       ]
@@ -3835,7 +4110,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 456,
+          "line": 480,
           "column": 67
         }
       ]
@@ -3885,7 +4160,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 150,
+          "line": 184,
           "column": 83
         }
       ]
@@ -3938,6 +4213,18 @@
         }
       ]
     },
+    "7fdbb049d2f6518e": {
+      "source": "自动发现",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 31,
+          "column": 24
+        }
+      ]
+    },
     "7fe8603c084eb991": {
       "source": "费用",
       "kind": "text",
@@ -3972,7 +4259,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 151,
+          "line": 153,
           "column": 7
         }
       ]
@@ -3984,8 +4271,20 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 595,
+          "line": 634,
           "column": 21
+        }
+      ]
+    },
+    "81a5242168939cda": {
+      "source": "180 天",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 367,
+          "column": 45
         }
       ]
     },
@@ -3996,7 +4295,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 35,
+          "line": 38,
           "column": 9
         }
       ]
@@ -4008,7 +4307,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 118,
+          "line": 120,
           "column": 25
         }
       ]
@@ -4025,6 +4324,18 @@
         }
       ]
     },
+    "83b69cce0020a422": {
+      "source": "在这台电脑上安装并登录 Antigravity CLI（agy），BYOK 会通过它的 ACP 通道同步可用模型。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 128,
+          "column": 16
+        }
+      ]
+    },
     "83c4efccd9a6bf69": {
       "source": "连通性测试已取消：成功 {successful}，失败 {failed}",
       "kind": "template",
@@ -4035,7 +4346,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 230,
+          "line": 236,
           "column": 11
         }
       ]
@@ -4050,7 +4361,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 331,
+          "line": 333,
           "column": 20
         }
       ]
@@ -4149,6 +4460,18 @@
         }
       ]
     },
+    "869e54147378a129": {
+      "source": "连接 Antigravity",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 137,
+          "column": 153
+        }
+      ]
+    },
     "86de7c4ee8fa7689": {
       "source": "同步模型",
       "kind": "text",
@@ -4178,6 +4501,18 @@
         }
       ]
     },
+    "8778e0068d5baae4": {
+      "source": "连接本机 Antigravity",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 127,
+          "column": 18
+        }
+      ]
+    },
     "878a8ab176429a86": {
       "source": "查看说明",
       "kind": "text",
@@ -4197,7 +4532,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 57,
+          "line": 66,
           "column": 19
         }
       ]
@@ -4209,7 +4544,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 343,
+          "line": 345,
           "column": 32
         }
       ]
@@ -4308,7 +4643,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 266,
+          "line": 300,
           "column": 22
         }
       ]
@@ -4399,7 +4734,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 476,
+          "line": 500,
           "column": 87
         }
       ]
@@ -4435,7 +4770,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 267,
+          "line": 269,
           "column": 18
         }
       ]
@@ -4447,8 +4782,25 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 176,
+          "line": 210,
           "column": 7
+        }
+      ]
+    },
+    "925013fc4db9dca8": {
+      "source": "agy 可执行文件",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 134,
+          "column": 27
+        },
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 231,
+          "column": 23
         }
       ]
     },
@@ -4473,7 +4825,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 370,
+          "line": 394,
           "column": 79
         },
         {
@@ -4502,7 +4854,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 345,
+          "line": 347,
           "column": 31
         }
       ]
@@ -4514,7 +4866,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 456,
           "column": 250
         }
       ]
@@ -4548,6 +4900,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 52,
+          "column": 50
+        },
         {
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 51,
@@ -4630,7 +4987,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 58,
+          "line": 59,
           "column": 61
         }
       ]
@@ -4735,6 +5092,18 @@
         }
       ]
     },
+    "9ae1b2de4885d945": {
+      "source": "留空自动发现；只有安装位置不标准时才需要填写完整路径",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 134,
+          "column": 49
+        }
+      ]
+    },
     "9b9bc9cd7c76406f": {
       "source": "打开授权网页",
       "kind": "text",
@@ -4781,6 +5150,18 @@
         }
       ]
     },
+    "9ce29f06e3f26979": {
+      "source": "已连接本机 Antigravity",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/ProviderList.tsx",
+          "line": 75,
+          "column": 19
+        }
+      ]
+    },
     "9d316f48f835fc2d": {
       "source": "浏览器 DevTools",
       "kind": "text",
@@ -4824,12 +5205,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 111,
+          "line": 113,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 305,
+          "line": 307,
           "column": 9
         }
       ]
@@ -4867,7 +5248,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 91,
+          "line": 93,
           "column": 11
         }
       ]
@@ -4879,8 +5260,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 344,
+          "line": 346,
           "column": 30
+        }
+      ]
+    },
+    "9ee3c076a148a297": {
+      "source": "无限制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 369,
+          "column": 46
         }
       ]
     },
@@ -4893,7 +5286,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 180,
+          "line": 182,
           "column": 17
         },
         {
@@ -4908,6 +5301,20 @@
         }
       ]
     },
+    "9f29e6a3d511a6dd": {
+      "source": "超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除(当前保留 {days} 天)。对话和设置不受影响。",
+      "kind": "template",
+      "placeholders": [
+        "days"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 359,
+          "column": 33
+        }
+      ]
+    },
     "9f6fee1aba17a565": {
       "source": "语言",
       "kind": "text",
@@ -4915,7 +5322,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 274,
+          "line": 308,
           "column": 26
         }
       ]
@@ -4965,7 +5372,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 69,
+          "line": 74,
           "column": 34
         }
       ]
@@ -4979,7 +5386,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 241,
+          "line": 247,
           "column": 22
         }
       ]
@@ -5037,6 +5444,30 @@
         }
       ]
     },
+    "a22879cda61a8da0": {
+      "source": "压缩",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 407,
+          "column": 39
+        }
+      ]
+    },
+    "a29c3378afcd888d": {
+      "source": "兼容模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 36,
+          "column": 208
+        }
+      ]
+    },
     "a3030bf8f16dc63c": {
       "source": "保存",
       "kind": "text",
@@ -5044,12 +5475,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 435,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 419,
+          "line": 443,
           "column": 194
         },
         {
@@ -5079,8 +5510,13 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 240,
           "column": 133
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 392,
+          "column": 46
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -5104,6 +5540,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 156,
+          "column": 82
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 161,
@@ -5194,7 +5635,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 169,
+          "line": 175,
           "column": 15
         }
       ]
@@ -5235,12 +5676,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 392,
+          "line": 416,
           "column": 100
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 419,
+          "line": 443,
           "column": 49
         }
       ]
@@ -5254,7 +5695,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 92,
+          "line": 94,
           "column": 11
         }
       ]
@@ -5266,7 +5707,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 435,
           "column": 715
         }
       ]
@@ -5344,6 +5785,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 256,
+          "column": 23
+        },
+        {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 163,
           "column": 25
@@ -5364,6 +5810,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 39,
           "column": 6
+        }
+      ]
+    },
+    "a9f1894e817c18f5": {
+      "source": "90 天(默认)",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 366,
+          "column": 44
         }
       ]
     },
@@ -5396,6 +5854,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 163,
+          "column": 102
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 176,
@@ -5487,6 +5950,18 @@
           "file": "features/models/MagpieProvider.tsx",
           "line": 268,
           "column": 40
+        }
+      ]
+    },
+    "ae79d0ed73774db7": {
+      "source": "压缩数据库",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 398,
+          "column": 22
         }
       ]
     },
@@ -5589,7 +6064,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
+          "line": 417,
           "column": 73
         }
       ]
@@ -5613,7 +6088,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 62,
+          "line": 80,
           "column": 97
         }
       ]
@@ -5625,12 +6100,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 116,
+          "line": 118,
           "column": 23
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 334,
+          "line": 336,
           "column": 86
         }
       ]
@@ -5702,7 +6177,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 114,
+          "line": 116,
           "column": 11
         }
       ]
@@ -5793,7 +6268,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 173,
+          "line": 207,
           "column": 45
         }
       ]
@@ -5831,7 +6306,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 311,
+          "line": 345,
           "column": 22
         }
       ]
@@ -5855,7 +6330,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 440,
           "column": 103
         }
       ]
@@ -5869,6 +6344,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 41,
           "column": 6
+        }
+      ]
+    },
+    "b9a499c255f9deac": {
+      "source": "本机 ACP 代理，无需 API Key；自动发现 agy 并同步模型目录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 54,
+          "column": 55
         }
       ]
     },
@@ -5947,7 +6434,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 233,
+          "line": 239,
           "column": 13
         }
       ]
@@ -5957,6 +6444,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 154,
+          "column": 106
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 159,
@@ -5998,7 +6490,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 312,
+          "line": 346,
           "column": 31
         }
       ]
@@ -6010,7 +6502,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 303,
+          "line": 337,
           "column": 40
         }
       ]
@@ -6020,6 +6512,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 228,
+          "column": 23
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 241,
@@ -6034,7 +6531,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 125,
+          "line": 127,
           "column": 83
         }
       ]
@@ -6070,7 +6567,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 313,
           "column": 45
         }
       ]
@@ -6165,7 +6662,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 113,
+          "line": 115,
           "column": 11
         }
       ]
@@ -6230,7 +6727,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 435,
           "column": 62
         }
       ]
@@ -6308,6 +6805,18 @@
         }
       ]
     },
+    "ca2593124f12e7ed": {
+      "source": "自定义天数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 378,
+          "column": 29
+        }
+      ]
+    },
     "cb0477ab159c6317": {
       "source": "首字之后，每次调用平均",
       "kind": "text",
@@ -6344,7 +6853,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 119,
+          "line": 121,
           "column": 9
         }
       ]
@@ -6356,8 +6865,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 421,
+          "line": 445,
           "column": 27
+        }
+      ]
+    },
+    "cc4cc95db0aabae9": {
+      "source": "未检测到本机 Antigravity CLI，安装登录后自动连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 40,
+          "column": 9
         }
       ]
     },
@@ -6392,12 +6913,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 182,
+          "line": 216,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 188,
+          "line": 222,
           "column": 20
         }
       ]
@@ -6409,7 +6930,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 228,
+          "line": 262,
           "column": 21
         }
       ]
@@ -6477,7 +6998,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 175,
+          "line": 209,
           "column": 7
         }
       ]
@@ -6501,6 +7022,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 176,
+          "column": 97
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 189,
@@ -6544,7 +7070,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 209,
+          "line": 211,
           "column": 20
         }
       ]
@@ -6561,7 +7087,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 424,
+          "line": 448,
           "column": 27
         }
       ]
@@ -6584,8 +7110,13 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 137,
+          "column": 141
+        },
+        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 435,
           "column": 675
         },
         {
@@ -6713,7 +7244,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 409,
+          "line": 433,
           "column": 11
         }
       ]
@@ -6727,7 +7258,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 335,
+          "line": 337,
           "column": 44
         }
       ]
@@ -6752,18 +7283,23 @@
       ],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 178,
+          "column": 52
+        },
+        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 191,
           "column": 58
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 241,
+          "line": 243,
           "column": 36
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 245,
+          "line": 247,
           "column": 24
         },
         {
@@ -6802,6 +7338,16 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 150,
+          "column": 43
+        },
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 150,
+          "column": 72
+        },
         {
           "file": "features/models/MagpieProvider.tsx",
           "line": 155,
@@ -6859,7 +7405,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 417,
+          "line": 441,
           "column": 47
         }
       ]
@@ -6910,6 +7456,18 @@
         }
       ]
     },
+    "db8becf9f245f4e3": {
+      "source": "数据保留时长",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 364,
+          "column": 26
+        }
+      ]
+    },
     "dbd3596e4a86f3c2": {
       "source": "配置模型",
       "kind": "text",
@@ -6931,6 +7489,23 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 95,
           "column": 55
+        }
+      ]
+    },
+    "dc9c9cecab9e7d07": {
+      "source": "原生 Agent 模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 234,
+          "column": 23
+        },
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 235,
+          "column": 22
         }
       ]
     },
@@ -6980,7 +7555,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 150,
+          "line": 152,
           "column": 7
         }
       ]
@@ -7039,6 +7614,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/plugins/AcpEntry.tsx",
+          "line": 61,
+          "column": 73
+        },
+        {
           "file": "features/plugins/MagpieEntry.tsx",
           "line": 60,
           "column": 76
@@ -7051,13 +7631,18 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 155,
+          "column": 82
+        },
+        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 160,
           "column": 82
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 347,
+          "line": 435,
           "column": 30
         },
         {
@@ -7181,6 +7766,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 227,
+          "column": 36
+        },
+        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 240,
           "column": 36
@@ -7285,7 +7875,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 421,
+          "line": 445,
           "column": 45
         }
       ]
@@ -7367,7 +7957,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 83,
+          "line": 88,
           "column": 17
         }
       ]
@@ -7416,6 +8006,16 @@
       ],
       "refs": [
         {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 180,
+          "column": 79
+        },
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 251,
+          "column": 12
+        },
+        {
           "file": "features/models/MagpieProvider.tsx",
           "line": 193,
           "column": 85
@@ -7458,7 +8058,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 15,
+          "line": 16,
           "column": 42
         }
       ]
@@ -7559,7 +8159,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 179,
+          "line": 213,
           "column": 26
         }
       ]
@@ -7571,7 +8171,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 273,
+          "line": 275,
           "column": 20
         }
       ]
@@ -7595,7 +8195,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 440,
           "column": 53
         }
       ]
@@ -7619,7 +8219,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 247,
+          "line": 281,
           "column": 16
         }
       ]
@@ -7635,6 +8235,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 508,
           "column": 84
+        }
+      ]
+    },
+    "efb8bd7c9619e51f": {
+      "source": "把已删除数据占用的空间还给磁盘。压缩期间数据库会被独占，通常只需要几秒。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 399,
+          "column": 21
         }
       ]
     },
@@ -7767,7 +8379,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 199,
+          "line": 201,
           "column": 32
         },
         {
@@ -7784,7 +8396,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 78,
+          "line": 80,
           "column": 14
         },
         {
@@ -7803,7 +8415,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 278,
+          "line": 312,
           "column": 21
         }
       ]
@@ -7839,7 +8451,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 63,
+          "line": 81,
           "column": 42
         }
       ]
@@ -7851,7 +8463,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 148,
+          "line": 150,
           "column": 7
         },
         {
@@ -7894,7 +8506,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 215,
+          "line": 249,
           "column": 21
         }
       ]
@@ -7906,7 +8518,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 95,
+          "line": 97,
           "column": 20
         },
         {
@@ -7923,7 +8535,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 320,
+          "line": 322,
           "column": 23
         }
       ]
@@ -7957,7 +8569,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 125,
+          "line": 127,
           "column": 19
         },
         {
@@ -7986,12 +8598,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 109,
+          "line": 111,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 342,
+          "line": 344,
           "column": 29
         }
       ]
@@ -8018,7 +8630,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 402,
+          "line": 426,
           "column": 21
         }
       ]
@@ -8030,12 +8642,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 386,
+          "line": 410,
           "column": 18
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 67,
+          "line": 85,
           "column": 127
         }
       ]
@@ -8083,7 +8695,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 199,
+          "line": 201,
           "column": 45
         },
         {
@@ -8136,7 +8748,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 338,
+          "line": 426,
           "column": 38
         }
       ]
@@ -8163,8 +8775,13 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 240,
           "column": 121
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 392,
+          "column": 34
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -8192,17 +8809,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 78,
+          "line": 83,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 227,
+          "line": 261,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 242,
+          "line": 276,
           "column": 58
         }
       ]

@@ -128,6 +128,19 @@ async fn a_rejected_gateway_records_a_failed_call() {
         store.clone(),
         plugins,
         NetworkClients::new(store.clone()),
+        std::sync::Arc::new(
+            crate::provider::acp::AcpPool::with_spawner(
+                store.clone(),
+                std::sync::Arc::new(|_| {
+                    futures_util::FutureExt::boxed(async {
+                        Err(crate::Error::Provider("no agy binary in tests".into()))
+                    })
+                }),
+                dir.path().join("acp-sandbox"),
+            )
+            .unwrap(),
+        ),
+        None,
         Duration::from_secs(5),
         Duration::from_secs(5),
     );

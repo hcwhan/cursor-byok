@@ -1,4 +1,5 @@
 //! Exposes the local control API.
+mod acp;
 mod browser_devtools;
 mod calls;
 mod harness;
@@ -139,6 +140,9 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/providers/magpie",get(magpie::status).post(magpie::connect).delete(magpie::disconnect))
         .route("/__byok-api__/api/providers/magpie/selection",put(magpie::select))
         .route("/__byok-api__/api/providers/magpie/customize",put(magpie::customize))
+        .route("/__byok-api__/api/providers/acp",get(acp::status).post(acp::connect).delete(acp::disconnect))
+        .route("/__byok-api__/api/providers/acp/selection",put(acp::select))
+        .route("/__byok-api__/api/providers/acp/customize",put(acp::customize))
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
         .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
         .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))
@@ -225,6 +229,14 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/settings/storage/statistics",
             get(settings::get_storage).delete(settings::clear_storage),
+        )
+        .route(
+            "/__byok-api__/api/settings/storage/compact",
+            post(settings::compact_storage),
+        )
+        .route(
+            "/__byok-api__/api/settings/storage/retention",
+            get(settings::get_retention).put(settings::update_retention),
         )
         .route(
             "/__byok-api__/api/settings/proxy",

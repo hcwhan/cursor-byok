@@ -5,9 +5,10 @@ import { api, configuredPluginModels, type Model, type ModelInput } from "../../
 import { CursorCaGate, CursorCaProvider } from "./CursorGates";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
-import { MAGPIE_PROVIDER, manualProviders, mergeOrder, pluginProviders, type ManualProvider } from "./cursorProviders";
+import { ACP_PROVIDER, MAGPIE_PROVIDER, manualProviders, mergeOrder, pluginProviders, type ManualProvider } from "./cursorProviders";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
+import { AcpPage, acpGroupName, acpSummary, useAcpCatalog } from "./AcpProvider";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { MagpiePage, magpieGroupName, magpieSummary, useMagpieCatalog } from "./MagpieProvider";
 import { ProviderList, protocolLabel } from "./ProviderList";
@@ -61,10 +62,14 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
-  const magpieModels = models.filter(m => m.gateway_capabilities);
+  const magpieModels = models.filter(m => m.model_hash.startsWith(`${MAGPIE_PROVIDER}-`));
+  const acpModels = models.filter(m => m.model_hash.startsWith(`${ACP_PROVIDER}-`));
   const providers = [...manualProviders(models), ...pluginProviders(pluginModels)];
-  const opened = openKey === MAGPIE_PROVIDER ? MAGPIE_PROVIDER : providers.find(provider => provider.key === openKey) ?? null;
+  const opened = openKey === MAGPIE_PROVIDER || openKey === ACP_PROVIDER
+    ? openKey
+    : providers.find(provider => provider.key === openKey) ?? null;
   const magpie = useMagpieCatalog();
+  const acp = useAcpCatalog();
 
   // A provider whose last model was deleted or renamed away is gone: back to the list.
   // keepAlive keeps this page mounted, so a link from the plugin page must
@@ -80,6 +85,7 @@ export function CursorSettingsPage() {
 
   const open = (key: string | null) => {
     if (key === MAGPIE_PROVIDER) void magpie.reload();
+    if (key === ACP_PROVIDER) void acp.reload();
     setOpenKey(key);
     setSearchParams(params => {
       if (key === null) params.delete("open");
@@ -313,7 +319,19 @@ export function CursorSettingsPage() {
       onTest={(model) => void testModel(model)}
       onTestAll={toggleTestAll}
     />
-    : opened
+    : opened === ACP_PROVIDER
+      ? <AcpPage
+        catalog={acp.catalog}
+        setCatalog={acp.setCatalog}
+        models={acpModels}
+        busy={cursorBusy}
+        testing={testingModelHashes}
+        testResults={modelTestResults}
+        batchTesting={batchTesting}
+        onTest={(model) => void testModel(model)}
+        onTestAll={toggleTestAll}
+      />
+      : opened
       ? <ProviderPage
         provider={opened}
         busy={cursorBusy}
@@ -332,6 +350,8 @@ export function CursorSettingsPage() {
         providers={providers}
         magpie={magpie.catalog}
         magpieHashes={magpieModels.map(model => model.model_hash)}
+        acp={acp.catalog}
+        acpHashes={acpModels.map(model => model.model_hash)}
         testResults={modelTestResults}
         busy={cursorBusy || importingLegacyModels || !caReady}
         previewingImport={previewing}
@@ -347,15 +367,19 @@ export function CursorSettingsPage() {
   const rowHeight = 53;
   const estimatedModelHeight = Math.max(380, opened === MAGPIE_PROVIDER
     ? ((magpie.catalog?.models.length ?? 0) + 2) * rowHeight
-    : opened ? opened.models.length * rowHeight : (providers.length + 2) * rowHeight);
+    : opened === ACP_PROVIDER
+      ? ((acp.catalog?.models.length ?? 0) + 2) * rowHeight
+      : opened ? opened.models.length * rowHeight : (providers.length + 2) * rowHeight);
   const title = opened === MAGPIE_PROVIDER
     ? <ProviderTitle icon={<ProviderIcon provider={MAGPIE_PROVIDER} size="0.9em" />} name={magpieGroupName(magpie.catalog)} detail={magpie.catalog ? magpieSummary(magpie.catalog) : undefined} onBack={() => open(null)} />
-    : opened
+    : opened === ACP_PROVIDER
+      ? <ProviderTitle icon={<ProviderIcon provider={ACP_PROVIDER} size="0.9em" />} name={acpGroupName(acp.catalog)} detail={acp.catalog ? acpSummary(acp.catalog) : undefined} onBack={() => open(null)} />
+      : opened
       ? <ProviderTitle icon={<ProviderIcon provider={opened} size="0.9em" />} name={opened.name}
         detail={[opened.kind === "manual" && opened.host !== opened.name ? opened.host : null, protocolLabel(opened), t("{count} 个模型", { count: opened.models.length })].filter(Boolean).join(" · ")}
         onBack={() => open(null)} />
       : "Cursor";
-  const openedTargets = opened && opened !== MAGPIE_PROVIDER
+  const openedTargets = opened && opened !== MAGPIE_PROVIDER && opened !== ACP_PROVIDER
     ? opened.kind === "manual" ? opened.models : opened.models.map(model => ({ model_hash: model.id, display_name: model.displayName }))
     : [];
   const testAllButton = (targets: { model_hash: string; display_name: string }[]) =>
@@ -385,7 +409,7 @@ export function CursorSettingsPage() {
       <div className={providerStyles.segmented}>{testAllButton(testTargets)}</div>
       {addButton(t("添加供应商"), () => openNew())}
     </PageActions>}
-    {opened !== null && opened !== MAGPIE_PROVIDER && <PageActions>
+    {opened !== null && opened !== MAGPIE_PROVIDER && opened !== ACP_PROVIDER && <PageActions>
       <div className={providerStyles.segmented}>
         {testAllButton(openedTargets)}
         {opened.kind === "manual"

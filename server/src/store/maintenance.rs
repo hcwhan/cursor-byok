@@ -4,7 +4,7 @@ use sqlx::{Sqlite, Transaction};
 
 use crate::Result;
 
-use super::{now_ms, Store};
+use super::{now_ms, RetentionSettings, Store};
 
 /// How often the resident desktop process repeats the prune. Startup alone
 /// leaves a tray-resident app growing for weeks; hourly is cheap because the
@@ -37,6 +37,14 @@ impl Store {
                 ticker.tick().await;
                 if let Err(error) = store.prune_dead_lineages().await {
                     tracing::warn!(%error, "periodic lineage prune skipped");
+                }
+                match store.retention_settings().await {
+                    Ok(settings) => {
+                        if let Err(error) = store.prune_expired_calls(settings, now_ms()).await {
+                            tracing::warn!(%error, "retention prune skipped");
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "retention settings unreadable"),
                 }
             }
         });
@@ -73,12 +81,80 @@ impl Store {
     /// VACUUM cannot run inside a transaction. The write session holds every
     /// other writer out while it rewrites the file.
     pub async fn vacuum(&self) -> Result<()> {
+        self.compact().await?;
+        Ok(())
+    }
+
+    /// VACUUM and report the file size on both sides, so the console can show
+    /// what the user's button actually reclaimed.
+    pub async fn compact(&self) -> Result<Compaction> {
+        let bytes_before = self.database_bytes().await?;
         let mut session = self.write_session().await?;
         session.execute_direct("VACUUM").await?;
         session.committed();
-        tracing::info!("database vacuumed");
-        Ok(())
+        drop(session);
+        let bytes_after = self.database_bytes().await?;
+        tracing::info!(bytes_before, bytes_after, "database compacted");
+        Ok(Compaction {
+            bytes_before,
+            bytes_after,
+        })
     }
+
+    /// Deletes call records older than the retention cutoff, with their
+    /// request/response details and trace artifacts. Conversations, messages
+    /// and wire blobs are not call records and stay. Returns the calls removed.
+    pub async fn prune_expired_calls(&self, settings: RetentionSettings, now: i64) -> Result<u64> {
+        let Some(cutoff) = settings.cutoff_ms(now) else {
+            return Ok(0);
+        };
+        let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        sqlx::query("DELETE FROM llm_call_requests WHERE call_id IN (SELECT call_id FROM llm_calls WHERE created_at_ms < ?)")
+            .bind(cutoff)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM llm_call_response_chunks WHERE call_id IN (SELECT call_id FROM llm_calls WHERE created_at_ms < ?)")
+            .bind(cutoff)
+            .execute(&mut *tx)
+            .await?;
+        let removed = sqlx::query("DELETE FROM llm_calls WHERE created_at_ms < ?")
+            .bind(cutoff)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        session.committed();
+        if removed > 0 {
+            tracing::info!(
+                removed,
+                cutoff,
+                "pruned model calls past the retention period"
+            );
+            // Same rule as the lineage prune: only rewrite the whole file when
+            // the freed space is worth the fsync.
+            let freed = removed * 1024;
+            if freed >= VACUUM_THRESHOLD_BYTES as u64 {
+                self.vacuum().await?;
+            }
+        }
+        Ok(removed)
+    }
+
+    async fn database_bytes(&self) -> Result<i64> {
+        let (pages, size) = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(pages * size)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Compaction {
+    pub bytes_before: i64,
+    pub bytes_after: i64,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -258,6 +334,7 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
 mod tests {
     use super::*;
     use crate::model::{ConversationId, RunId};
+    use crate::store::RetentionPolicy;
     use crate::store::Store;
     use std::collections::HashSet;
 
@@ -476,5 +553,171 @@ mod tests {
         store.vacuum().await.unwrap();
         // Still writable after the rewrite.
         checkpoint_line(&store, "v2", 1).await;
+    }
+
+    #[tokio::test]
+    async fn retention_deletes_only_call_records_past_the_cutoff() {
+        let (_directory, store) = store().await;
+        let conversation = "kept";
+        checkpoint_line(&store, conversation, 1).await;
+        let (now, day) = (1_793_000_000_000i64, 24 * 60 * 60 * 1000);
+        let call = |id: &str, age_days: i64| (id.to_owned(), now - age_days * day);
+        for (id, created) in [call("old-call", 120), call("fresh-call", 10)] {
+            insert_call(&store, &id, created).await;
+        }
+        let settings = RetentionSettings {
+            policy: RetentionPolicy::Days90,
+            custom_days: 90,
+        };
+        let removed = store.prune_expired_calls(settings, now).await.unwrap();
+        assert_eq!(removed, 1);
+        let left = sqlx::query_scalar::<_, String>("SELECT call_id FROM llm_calls")
+            .fetch_all(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, vec!["fresh-call".to_owned()]);
+        let details = sqlx::query_scalar::<_, String>("SELECT call_id FROM llm_call_requests")
+            .fetch_all(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(details, vec!["fresh-call".to_owned()]);
+        // The conversation and its lineage stay.
+        let checkpoints =
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM conversation_checkpoints")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert!(checkpoints > 0);
+    }
+
+    /// The minimal row the llm_calls NOT NULL columns require, plus a request
+    /// detail row so retention can be seen to take both.
+    async fn insert_call(store: &Store, id: &str, created_at_ms: i64) {
+        sqlx::query(
+            "INSERT INTO llm_calls(call_id, run_id, conversation_id, provider_call_index,
+                provider_type, provider_url, request_type, request_url, model_id,
+                display_name, status, created_at_ms, message_count, tool_count,
+                response_bytes, stream_event_count, detailed, fast)
+             VALUES (?, 'run', 'conv', 0, 'test', 'http://x', 'chat', 'http://x/chat',
+                'model', 'Model', 'ok', ?, 0, 0, 0, 0, 0, 0)",
+        )
+        .bind(id)
+        .bind(created_at_ms)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO llm_call_requests(call_id, headers_json, body_json, byte_count) VALUES (?, '{}', '{}', 2)")
+            .bind(id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn unlimited_retention_deletes_nothing() {
+        let (_directory, store) = store().await;
+        insert_call(&store, "ancient", 1).await;
+        let settings = RetentionSettings {
+            policy: RetentionPolicy::Unlimited,
+            custom_days: 90,
+        };
+        assert_eq!(
+            store
+                .prune_expired_calls(settings, 1_793_000_000_000)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn retention_policies_map_to_their_cutoffs() {
+        let now = 1_793_000_000_000i64;
+        let day = 86_400_000i64;
+        let cutoff = |policy, custom_days| {
+            RetentionSettings {
+                policy,
+                custom_days,
+            }
+            .cutoff_ms(now)
+        };
+        assert_eq!(cutoff(RetentionPolicy::Days90, 7), Some(now - 90 * day));
+        assert_eq!(cutoff(RetentionPolicy::Days180, 7), Some(now - 180 * day));
+        assert_eq!(cutoff(RetentionPolicy::Custom, 30), Some(now - 30 * day));
+        assert_eq!(cutoff(RetentionPolicy::Unlimited, 30), None);
+        let default = RetentionSettings::default();
+        assert_eq!(default.policy, RetentionPolicy::Days90);
+        let invalid = RetentionSettings {
+            policy: RetentionPolicy::Custom,
+            custom_days: 0,
+        }
+        .checked();
+        assert!(invalid.is_err(), "a custom policy rejects zero days");
+        let too_long = RetentionSettings {
+            policy: RetentionPolicy::Custom,
+            custom_days: u32::MAX,
+        }
+        .checked();
+        assert!(too_long.is_err());
+        let valid = RetentionSettings {
+            policy: RetentionPolicy::Custom,
+            custom_days: 45,
+        }
+        .checked()
+        .unwrap();
+        assert_eq!(valid.custom_days, 45);
+        assert!(
+            RetentionSettings {
+                policy: RetentionPolicy::Days90,
+                custom_days: 0
+            }
+            .checked()
+            .is_ok(),
+            "only a custom policy validates its day count"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_vacuum_reports_how_much_the_file_shrank() {
+        let (directory, store) = store().await;
+        for index in 0..40 {
+            checkpoint_line(&store, &format!("conv-{index}"), 3).await;
+        }
+        // Leaves first, as the prune does: checkpoints reference each other,
+        // and runs, tool rounds, anchors and messages pin them from outside.
+        for table in [
+            "tool_round_calls",
+            "tool_rounds",
+            "runs",
+            "input_anchors",
+            "checkpoint_messages",
+            "messages",
+            "conversation_checkpoints",
+        ] {
+            sqlx::query(&format!("DELETE FROM {table}"))
+                .execute(&store.pool)
+                .await
+                .unwrap();
+        }
+        let file_bytes = || {
+            std::fs::metadata(directory.path().join("test.db"))
+                .unwrap()
+                .len() as i64
+        };
+        let before = file_bytes();
+        let reclaimed = store.compact().await.unwrap();
+        let after = file_bytes();
+        // The WAL holds recent writes until vacuum checkpoints it, so the file
+        // measured just before can be smaller than the logical size vacuum starts from.
+        assert!(reclaimed.bytes_before >= before);
+        // The pool reopens the WAL after vacuum, so the file can grow by the
+        // WAL header again; what matters is that the rewrite shrank the database.
+        assert!(reclaimed.bytes_after <= after);
+        assert!(
+            reclaimed.bytes_after < reclaimed.bytes_before,
+            "free pages must be returned to the filesystem: {} -> {}",
+            reclaimed.bytes_before,
+            reclaimed.bytes_after
+        );
     }
 }

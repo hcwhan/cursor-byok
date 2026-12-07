@@ -34,6 +34,33 @@ export interface MagpieCustomize {
   image_model?: string;
 }
 
+export interface AcpCatalog {
+  /** The agy binary the channel spawns; null means autodetect from PATH and install dirs. */
+  binary_path?: string | null;
+  models: {
+    id: string;
+    name?: string | null;
+    /** Thinking levels the agent offers (`thought_level`); empty when there is no choice. */
+    efforts: string[];
+    context_window?: number | null;
+    supports_images: boolean;
+  }[];
+  disabled: string[];
+  /** Display overrides by agent model id. */
+  aliases: Record<string, string>;
+  group_name?: string | null;
+  /** Local-workspace turns run on the agent's own sessions/tools; off keeps every turn on the proxy. */
+  native_agent?: boolean;
+}
+
+/** One customize call carries only what changed; an empty alias clears it, an empty path restores autodetect. */
+export interface AcpCustomize {
+  group_name?: string | null;
+  aliases?: Record<string, string>;
+  binary_path?: string;
+  native_agent?: boolean;
+}
+
 export type VisionSettings = { mode: "cursor" } | { mode: "model"; model_id: string } | { mode: "mcp"; url: string; tool: string };
 
 export interface SemanticSearchSettings {
@@ -191,6 +218,18 @@ export interface StatisticsStorage {
 }
 
 export type StatisticsStorageScope = "details" | "all";
+
+export interface Compaction {
+  bytes_before: number;
+  bytes_after: number;
+}
+
+export type RetentionPolicy = "90_days" | "180_days" | "unlimited" | "custom";
+
+export interface RetentionSettings {
+  policy: RetentionPolicy;
+  custom_days: number;
+}
 
 export type ProxyMode = "default" | "custom";
 
@@ -615,6 +654,11 @@ export const api = {
   disconnectMagpie: () => request<void>("/providers/magpie", {method: "DELETE"}),
   selectMagpieModels: (ids: string[]) => request<void>("/providers/magpie/selection", {method: "PUT", body: JSON.stringify(ids)}),
   customizeMagpie: (input: MagpieCustomize) => request<MagpieCatalog | null>("/providers/magpie/customize", {method: "PUT", body: JSON.stringify(input)}),
+  acp: () => request<AcpCatalog | null>("/providers/acp"),
+  connectAcp: (input: { binary_path?: string | null }) => request<void>("/providers/acp", {method: "POST", body: JSON.stringify(input)}),
+  disconnectAcp: () => request<void>("/providers/acp", {method: "DELETE"}),
+  selectAcpModels: (ids: string[]) => request<void>("/providers/acp/selection", {method: "PUT", body: JSON.stringify(ids)}),
+  customizeAcp: (input: AcpCustomize) => request<AcpCatalog | null>("/providers/acp/customize", {method: "PUT", body: JSON.stringify(input)}),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
@@ -685,6 +729,9 @@ export const api = {
   setExternalApiSettings: (settings: ExternalApiSettings) => request<ExternalApiView>("/settings/external-api", { method: "PUT", body: JSON.stringify(settings) }),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),
   clearStatisticsStorage: (scope: StatisticsStorageScope) => request<StatisticsStorage>("/settings/storage/statistics", { method: "DELETE", body: JSON.stringify({ scope }) }),
+  compactStorage: () => request<Compaction>("/settings/storage/compact", { method: "POST" }),
+  retentionSettings: () => request<RetentionSettings>("/settings/storage/retention"),
+  setRetentionSettings: (settings: RetentionSettings) => request<RetentionSettings>("/settings/storage/retention", { method: "PUT", body: JSON.stringify(settings) }),
   proxySettings: () => request<ProxySettings>("/settings/proxy"),
   setProxySettings: (settings: ProxySettingsInput) => request<ProxySettings>("/settings/proxy", { method: "PUT", body: JSON.stringify(settings) }),
   tabSettings: () => request<TabSettings>("/settings/tab"),

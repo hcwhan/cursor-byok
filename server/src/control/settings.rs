@@ -86,6 +86,27 @@ pub struct ClearStorageInput {
     pub scope: StatisticsStorageScope,
 }
 
+/// VACUUM rewrites the whole file while holding the write session, so the
+/// request can legitimately take long on a large database.
+pub async fn compact_storage(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::Compaction>> {
+    Ok(Json(service.compact_storage().await?))
+}
+
+pub async fn get_retention(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::RetentionSettings>> {
+    Ok(Json(service.retention_settings().await?))
+}
+
+pub async fn update_retention(
+    State(service): State<ControlService>,
+    Json(settings): Json<crate::store::RetentionSettings>,
+) -> Result<Json<crate::store::RetentionSettings>> {
+    Ok(Json(service.set_retention_settings(settings).await?))
+}
+
 pub async fn get_proxy(State(service): State<ControlService>) -> Result<Json<ProxySettings>> {
     Ok(Json(service.proxy_settings().await?))
 }

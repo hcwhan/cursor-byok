@@ -5,6 +5,7 @@ import { modelProviderName } from "../../shared/utils/modelProvider.ts";
 import type { CursorModelTestState } from "./CursorModelTestResult";
 
 export const MAGPIE_PROVIDER = "magpie";
+export const ACP_PROVIDER = "acp";
 
 export type ManualProvider = {
   kind: "manual";

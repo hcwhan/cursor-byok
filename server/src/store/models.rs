@@ -47,6 +47,35 @@ impl Store {
             .transpose()
     }
 
+    /// Manual models plus the enabled models of every connected built-in
+    /// channel (Magpie, Antigravity), which live in service_settings instead.
+    pub(crate) async fn configured_models(&self) -> Result<Vec<ModelConfig>> {
+        let mut all = self.models().await?;
+        if let Some(catalog) = self.magpie_catalog().await? {
+            all.extend(catalog.configurations());
+        }
+        if let Some(catalog) = self.acp_catalog().await? {
+            all.extend(catalog.configurations());
+        }
+        Ok(all)
+    }
+
+    pub(crate) async fn configured_model(&self, id: &str) -> Result<Option<ModelConfig>> {
+        if id.starts_with(crate::provider::magpie::PREFIX) {
+            return Ok(self
+                .magpie_catalog()
+                .await?
+                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
+        }
+        if id.starts_with(crate::provider::acp::PREFIX) {
+            return Ok(self
+                .acp_catalog()
+                .await?
+                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
+        }
+        self.model(id).await
+    }
+
     pub async fn create_model(&self, input: &ModelConfigInput) -> Result<ModelConfig> {
         let mut models = self.create_models(std::slice::from_ref(input)).await?;
         Ok(models.remove(0))

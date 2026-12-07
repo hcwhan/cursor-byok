@@ -19,6 +19,7 @@ impl Store {
                 c.model_id,
                 c.last_call_ms,
                 c.magpie,
+                c.acp,
                 COALESCE(m.group_name, '') AS group_name,
                 p.input_per_million,
                 p.output_per_million,
@@ -30,7 +31,8 @@ impl Store {
              FROM (
                 SELECT provider_url, model_id,
                        MAX(created_at_ms) AS last_call_ms,
-                       MAX(model_hash LIKE 'magpie-%') AS magpie
+                       MAX(model_hash LIKE 'magpie-%') AS magpie,
+                       MAX(model_hash LIKE 'acp-%') AS acp
                  FROM llm_calls
                  GROUP BY provider_url, model_id
              ) c
@@ -54,6 +56,7 @@ impl Store {
                 let model_id: String = row.try_get("model_id")?;
                 let group_name: String = row.try_get("group_name")?;
                 let magpie: bool = row.try_get::<i64, _>("magpie")? != 0;
+                let acp: bool = row.try_get::<i64, _>("acp")? != 0;
                 let currency: Option<String> = row.try_get("currency")?;
                 let price = currency.map(|currency| ModelPrice {
                     input_per_million: row.try_get("input_per_million").unwrap_or(0.0),
@@ -65,7 +68,7 @@ impl Store {
                     source: row.try_get("source").unwrap_or(None),
                 });
                 Ok(ModelPriceEntry {
-                    channel_name: channel_name(&group_name, magpie, &provider_url),
+                    channel_name: channel_name(&group_name, magpie, acp, &provider_url),
                     provider_url,
                     model_id,
                     last_call_ms: row.try_get("last_call_ms")?,
@@ -216,14 +219,17 @@ fn check_price(field: &str, value: f64) -> Result<()> {
     Ok(())
 }
 
-/// Channel label for a priced model: configured group name, then Magpie for
-/// local gateway models, then the provider hostname.
-fn channel_name(group_name: &str, magpie: bool, provider_url: &str) -> String {
+/// Channel label for a priced model: configured group name, then the built-in
+/// local channels (Magpie gateway, Antigravity ACP), then the provider host.
+fn channel_name(group_name: &str, magpie: bool, acp: bool, provider_url: &str) -> String {
     if !group_name.is_empty() {
         return group_name.into();
     }
     if magpie {
         return "Magpie".into();
+    }
+    if acp {
+        return "Antigravity".into();
     }
     Url::parse(provider_url)
         .ok()

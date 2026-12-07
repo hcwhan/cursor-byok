@@ -6,14 +6,16 @@ import { checkIcon, chevronRightIcon, providerIcon } from "../../shared/ui/icons
 import { brandIconUrl } from "../../shared/utils/brandIcons";
 import { modelBrand } from "../../shared/utils/modelBrand";
 import { MAGPIE_PROVIDER, type CursorProvider } from "./cursorProviders";
+import { ACP_PROVIDER } from "./cursorProviders";
 import styles from "./Providers.module.scss";
 
 export function contextLabel(tokens: number) {
   return tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1_000)}K`;
 }
 
-export function ProviderIcon({ provider, size = "1.15em" }: { provider: CursorProvider | typeof MAGPIE_PROVIDER; size?: `${number}em` }) {
+export function ProviderIcon({ provider, size = "1.15em" }: { provider: CursorProvider | typeof MAGPIE_PROVIDER | typeof ACP_PROVIDER; size?: `${number}em` }) {
   if (provider === MAGPIE_PROVIDER) return <Icon className={`${styles.logo} ${styles.magpieLogo}`} src={magpieLogo} size={size} />;
+  if (provider === ACP_PROVIDER) return <Icon className={styles.logo} mask={brandIconUrl("google")} icon={providerIcon} size={size} />;
   if (provider.kind === "plugin") return <Icon className={styles.logo} src={provider.iconSrc} size={size} />;
   return <Icon className={provider.brand === "claude" ? styles.claudeLogo : styles.logo} mask={brandIconUrl(provider.brand)} icon={providerIcon} size={size} />;
 }

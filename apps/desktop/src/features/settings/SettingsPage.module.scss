@@ -41,6 +41,13 @@
   }
 }
 
+.retentionControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .textButton {
   padding: 4px;
   color: var(--vscode-textLink-foreground);

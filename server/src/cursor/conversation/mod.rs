@@ -1,7 +1,9 @@
 //! Owns conversation-scoped runtime coordination.
 
+mod acp_agent;
 mod command;
 mod delivery;
+mod grok_build;
 mod output;
 mod pending;
 mod registry;

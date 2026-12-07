@@ -165,19 +165,34 @@ impl ExecContext {
         {
             return Ok(exact.id.clone());
         }
-        let matches = self
+        let named = |choice: &&SubagentChoice| {
+            choice.display_name.eq_ignore_ascii_case(requested)
+                || choice.model_id.eq_ignore_ascii_case(requested)
+                || choice
+                    .model_id
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|tail| tail.eq_ignore_ascii_case(requested))
+        };
+        let mut matches = self
             .subagent_choices
             .iter()
-            .filter(|choice| {
-                choice.display_name.eq_ignore_ascii_case(requested)
-                    || choice.model_id.eq_ignore_ascii_case(requested)
-                    || choice
-                        .model_id
-                        .rsplit('/')
-                        .next()
-                        .is_some_and(|tail| tail.eq_ignore_ascii_case(requested))
-            })
+            .filter(named)
             .collect::<Vec<_>>();
+        // A shorthand like "swe" names no model exactly; fall back to a
+        // case-insensitive substring so it resolves (or lists candidates)
+        // instead of reaching the upstream as an unknown id.
+        if matches.is_empty() {
+            let needle = requested.to_lowercase();
+            matches = self
+                .subagent_choices
+                .iter()
+                .filter(|choice| {
+                    choice.display_name.to_lowercase().contains(&needle)
+                        || choice.model_id.to_lowercase().contains(&needle)
+                })
+                .collect();
+        }
         match matches.as_slice() {
             [] => Ok(requested.to_string()),
             [choice] => Ok(choice.id.clone()),
@@ -522,6 +537,9 @@ mod tests {
                     "GPT 6.2 Sol Ultrafast",
                 ),
                 choice("byok-0123456789abcdef", "opus-5-5", "My Opus"),
+                choice("byok-swe2", "devin/swe-2", "SWE-2"),
+                choice("byok-swe21", "devin/swe-2-1", "SWE-2.1"),
+                choice("byok-sweflash", "devin/swe-flash", "SWE Flash"),
             ],
             ..Default::default()
         }
@@ -606,6 +624,39 @@ mod tests {
         assert!(
             message.contains("gpt-6.2-sol"),
             "names the request: {message}"
+        );
+    }
+
+    #[test]
+    fn a_shorthand_subagent_model_matches_by_substring() {
+        // "swe" is contained in three models, so the error must list them all
+        // for the model to retry with an exact one (never an upstream "unknown
+        // model id").
+        let error = context()
+            .prepare_call(&task_call("swe"))
+            .expect_err("a shorthand shared by several models cannot pick one silently");
+        let Error::Protocol(message) = error else {
+            panic!("an ambiguous shorthand must fail as a tool validation error")
+        };
+        for candidate in [
+            "SWE-2 (devin/swe-2)",
+            "SWE-2.1 (devin/swe-2-1)",
+            "SWE Flash (devin/swe-flash)",
+        ] {
+            assert!(
+                message.contains(candidate),
+                "missing {candidate} in: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_unique_substring_subagent_model_resolves() {
+        let prepared = context().prepare_call(&task_call("flash")).unwrap();
+        assert_eq!(
+            prepared_model(&prepared),
+            "byok-sweflash",
+            "only SWE Flash contains 'flash'"
         );
     }
 

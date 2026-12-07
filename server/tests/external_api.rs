@@ -21,7 +21,7 @@ use cursor_server::{
     },
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::{FinishReason, ModelEvent, ProviderRouter},
+    provider::{acp::AcpPool, FinishReason, ModelEvent, ProviderRouter},
     store::ExternalApiSettings,
 };
 use serde_json::{json, Value};
@@ -70,6 +70,7 @@ async fn setup() -> (
     let control = control::ControlService::new(
         store.clone(),
         shared_provider.clone(),
+        Arc::new(AcpPool::managed(store.clone(), "0.1.0").unwrap()),
         runtime,
         plugins.clone(),
         NetworkClients::new(store.clone()),
@@ -732,6 +733,8 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
         store.clone(),
         plugins.clone(),
         NetworkClients::new(store.clone()),
+        Arc::new(AcpPool::managed(store.clone(), "0.1.0").unwrap()),
+        None,
         Duration::from_secs(10),
         Duration::from_secs(10),
     );

@@ -155,9 +155,32 @@ impl ToolResultReceiver {
     pub async fn recv(&mut self) -> Option<Result<ToolCompletion>> {
         self.0.recv().await
     }
+
+    /// Wraps the stream so every item is also copied into `copy` before it is
+    /// returned: a test can watch what a consumer takes.
+    #[cfg(test)]
+    pub(crate) fn forwarding(
+        mut inner: Self,
+        copy: mpsc::UnboundedSender<Result<ToolCompletion>>,
+    ) -> Self {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(item) = inner.0.recv().await {
+                // Only the success side is copyable; errors still reach the
+                // consumer, just not the watcher.
+                if let Ok(completion) = &item {
+                    let _ = copy.send(Ok(completion.clone()));
+                }
+                if sender.send(item).is_err() {
+                    break;
+                }
+            }
+        });
+        Self(receiver)
+    }
 }
 
-pub(super) fn prost_json(value: &prost_types::Value) -> Value {
+pub(crate) fn prost_json(value: &prost_types::Value) -> Value {
     use prost_types::value::Kind;
     match value.kind.as_ref() {
         None | Some(Kind::NullValue(_)) => Value::Null,

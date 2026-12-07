@@ -1,12 +1,13 @@
-//! The Cursor page's provider list: each manual supplier, each plugin, and the local Magpie gateway; a row opens its page.
+//! The Cursor page's provider list: each manual supplier, each plugin, the local Magpie gateway, and the local Antigravity agent; a row opens its page.
 import type { ReactNode } from "react";
-import type { MagpieCatalog } from "../../shared/api";
+import type { AcpCatalog, MagpieCatalog } from "../../shared/api";
 import { Card } from "../../shared/ui/Card";
 import controls from "../../shared/ui/Controls.module.scss";
 import { Icon } from "../../shared/ui/Icon";
 import { addIcon, chevronRightIcon } from "../../shared/ui/icons";
+import { acpGroupName, acpSummary } from "./AcpProvider";
 import type { CursorModelTestState } from "./CursorModelTestResult";
-import { MAGPIE_PROVIDER, testStatus, type CursorProvider, type ProviderStatus } from "./cursorProviders";
+import { ACP_PROVIDER, MAGPIE_PROVIDER, testStatus, type CursorProvider, type ProviderStatus } from "./cursorProviders";
 import { magpieGroupName, magpieSummary } from "./MagpieProvider";
 import { ProviderIcon } from "./ProviderParts";
 import styles from "./Providers.module.scss";
@@ -16,10 +17,12 @@ export function protocolLabel(provider: CursorProvider) {
   return provider.types.map(type => type === "anthropic" ? "Anthropic" : "OpenAI").join(" / ");
 }
 
-export function ProviderList({ providers, magpie, magpieHashes, testResults, busy, previewingImport, onOpen, onAdd, onImport }: {
+export function ProviderList({ providers, magpie, magpieHashes, acp, acpHashes, testResults, busy, previewingImport, onOpen, onAdd, onImport }: {
   providers: CursorProvider[];
   magpie: MagpieCatalog | null | undefined;
   magpieHashes: string[];
+  acp: AcpCatalog | null | undefined;
+  acpHashes: string[];
   testResults: Map<string, CursorModelTestState>;
   busy: boolean;
   previewingImport: boolean;
@@ -33,6 +36,12 @@ export function ProviderList({ providers, magpie, magpieHashes, testResults, bus
     : magpie
       ? magpieSummary(magpie)
       : t("未连接 · 自动发现本机网关，无需 API Key");
+  const acpStatus: ProviderStatus = !acp ? "off" : testStatus(acpHashes, testResults) === "failed" ? "failed" : "ready";
+  const acpDetail = acp === undefined
+    ? t("正在读取状态…")
+    : acp
+      ? acpSummary(acp)
+      : t("未连接 · 自动发现本机 agy 代理，无需 API Key");
 
   return <Card className={`${styles.list} ${styles.providerList}`}>
     {providers.map(provider => {
@@ -56,6 +65,15 @@ export function ProviderList({ providers, magpie, magpieHashes, testResults, bus
       status={magpieStatus}
       readyLabel={t("已连接本机 Magpie")}
       onOpen={() => onOpen(MAGPIE_PROVIDER)}
+    />
+    <ProviderRow
+      icon={<ProviderIcon provider={ACP_PROVIDER} size="1.6em" />}
+      name={acpGroupName(acp)}
+      badge={t("本机 ACP")}
+      detail={acpDetail}
+      status={acpStatus}
+      readyLabel={t("已连接本机 Antigravity")}
+      onOpen={() => onOpen(ACP_PROVIDER)}
     />
     <div className={`${styles.row} ${styles.providerFooter}`}>
       <div className={styles.text}>

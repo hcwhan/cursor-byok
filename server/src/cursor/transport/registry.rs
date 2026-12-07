@@ -73,6 +73,8 @@ impl TransportRegistry {
             None,
             None,
             env!("CARGO_PKG_VERSION").into(),
+            None,
+            None,
         )
     }
 
@@ -91,9 +93,12 @@ impl TransportRegistry {
             None,
             Some(local_rules_dir),
             env!("CARGO_PKG_VERSION").into(),
+            None,
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn with_plugins(
         store: Store,
         provider: Arc<dyn Provider>,
@@ -102,6 +107,8 @@ impl TransportRegistry {
         plugins: PluginRegistry,
         local_rules_dir: std::path::PathBuf,
         app_version: String,
+        acp_agent: Option<std::sync::Arc<crate::provider::acp::AcpAgentManager>>,
+        acp_mcp: Option<crate::provider::acp::AcpMcpServer>,
     ) -> Self {
         Self::build(
             store,
@@ -111,9 +118,12 @@ impl TransportRegistry {
             Some(plugins),
             Some(local_rules_dir),
             app_version,
+            acp_agent,
+            acp_mcp,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build(
         store: Store,
         provider: Arc<dyn Provider>,
@@ -122,6 +132,8 @@ impl TransportRegistry {
         plugins: Option<PluginRegistry>,
         local_rules_dir: Option<std::path::PathBuf>,
         app_version: String,
+        acp_agent: Option<std::sync::Arc<crate::provider::acp::AcpAgentManager>>,
+        acp_mcp: Option<crate::provider::acp::AcpMcpServer>,
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
@@ -139,6 +151,8 @@ impl TransportRegistry {
                     SemanticPackage::managed(store.clone(), app_version),
                     local_rules_dir,
                     plugins.clone(),
+                    acp_agent,
+                    acp_mcp,
                 ),
                 store,
                 web_cache,

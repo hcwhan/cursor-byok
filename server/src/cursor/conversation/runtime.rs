@@ -22,8 +22,9 @@ use crate::{
 };
 
 use super::{
-    CompiledMessages, ConversationDependencies, ConversationOutput, ConversationOutputDependencies,
-    ConversationRegistry, MessageDelivery, RunFinish, TransportCommand, TransportFinish,
+    acp_agent, CompiledMessages, ConversationDependencies, ConversationOutput,
+    ConversationOutputDependencies, ConversationRegistry, MessageDelivery, RunFinish,
+    TransportCommand, TransportFinish,
 };
 
 pub struct ConversationRuntime;
@@ -800,6 +801,87 @@ fn spawn_run_request(
             )
             .await;
         let cancellation = run_handle.cancellation();
+        // Native Antigravity agent path: plain user turns on a local workspace
+        // run on the conversation's managed agy session (its own tools and
+        // model, same as the official CLI). Anything else stays on the engine.
+        let mut plan = acp_agent::native_plan(
+            &request,
+            &prepared,
+            &context,
+            &dependencies.store,
+            dependencies.acp_agent.as_ref(),
+            handle.is_subagent(),
+            None,
+        )
+        .await;
+        // The native agent's MCP endpoint: it lets the agent call Cursor's own
+        // tools (Task included) through the same dispatcher the engine uses.
+        // Only a native turn hands the result stream over; the engine keeps it.
+        let mut results = Some(results);
+        if let (Some(plan), Some(server)) = (plan.as_mut(), dependencies.acp_mcp.as_ref()) {
+            let dynamic = context
+                .dynamic_tools
+                .iter()
+                .map(|(name, wire)| (name.clone(), wire.clone()))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            match super::grok_build::serve(
+                server,
+                prepared.conversation_id.as_str(),
+                &context.exec,
+                &dynamic,
+                &generation.tools,
+                &handle,
+                match results.take() {
+                    Some(results) => results,
+                    None => unreachable!("the result stream is handed over once"),
+                },
+            )
+            .await
+            {
+                Ok((config, bridge)) => {
+                    plan.bridge = Some(acp_agent::BridgeEndpoint::new(config, bridge))
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "cannot start the agent's local MCP endpoint");
+                }
+            }
+        }
+        if let Some(plan) = plan {
+            // The native agent takes no mid-turn injected messages: closing
+            // the action channel makes deliveries answer RunEnded so the
+            // runtime stashes them for the next turn instead of losing them.
+            drop(runtime_actions);
+            let finish = acp_agent::run(
+                plan,
+                handle.clone(),
+                prepared,
+                context,
+                dependencies.store.clone(),
+                checkpoint,
+                port,
+                cancellation.clone(),
+                generation.superseded.clone(),
+            )
+            .await;
+            registry.release(&conversation_id, &run_id).await;
+            if generation
+                .run
+                .lock()
+                .as_ref()
+                .is_some_and(|run| run.run_id() == &run_id)
+            {
+                *generation.run.lock() = None;
+            }
+            if !generation.superseded.is_cancelled() {
+                let _ = handle
+                    .command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish,
+                    })
+                    .await;
+            }
+            return;
+        }
         if matches!(prepared.action, crate::model::RunAction::Start)
             && request.subagent_type_name.is_none()
             && !handle.is_subagent()
@@ -826,7 +908,10 @@ fn spawn_run_request(
             ConversationOutputDependencies {
                 superseded: generation.superseded.clone(),
                 tools: generation.tools.clone(),
-                results,
+                results: match results {
+                    Some(results) => results,
+                    None => unreachable!("a native turn took the result stream"),
+                },
                 runtime_actions,
                 compiler: dependencies.compiler.clone(),
                 blob_sync,

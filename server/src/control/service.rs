@@ -32,6 +32,7 @@ use crate::{
 #[derive(Clone)]
 pub struct ControlService {
     pub(super) magpie: crate::provider::magpie::Magpie,
+    pub(super) antigravity: crate::provider::acp::Antigravity,
     remote: crate::remote::RemoteControl,
     default_prices: crate::pricing::DefaultPrices,
     store: Store,
@@ -147,9 +148,11 @@ pub struct ObservabilitySettings {
 }
 
 impl ControlService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
+        acp_pool: Arc<crate::provider::acp::AcpPool>,
         plugin_runtime: PluginRuntime,
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
@@ -159,6 +162,7 @@ impl ControlService {
         Ok(Self {
             cursor_harness: CursorHarness::new(store.clone(), app_version.clone())?,
             magpie: crate::provider::magpie::Magpie::managed(store.clone())?,
+            antigravity: crate::provider::acp::Antigravity::new(store.clone(), acp_pool),
             remote,
             default_prices: crate::pricing::DefaultPrices::new(store.clone()),
             store,
@@ -822,6 +826,27 @@ impl ControlService {
         self.store.clear_all_statistics_storage().await
     }
 
+    pub async fn compact_storage(&self) -> Result<crate::store::Compaction> {
+        self.store.compact().await
+    }
+
+    pub async fn retention_settings(&self) -> Result<crate::store::RetentionSettings> {
+        self.store.retention_settings().await
+    }
+
+    /// Saving a policy also applies it now, so shrinking the window frees
+    /// space without waiting for the hourly prune.
+    pub async fn set_retention_settings(
+        &self,
+        settings: crate::store::RetentionSettings,
+    ) -> Result<crate::store::RetentionSettings> {
+        let saved = self.store.set_retention_settings(settings).await?;
+        self.store
+            .prune_expired_calls(saved, crate::store::now_ms())
+            .await?;
+        Ok(saved)
+    }
+
     pub async fn proxy_settings(&self) -> Result<ProxySettings> {
         self.store.proxy_settings().await
     }
@@ -1051,6 +1076,11 @@ async fn discover_models_from_endpoint(
         ProviderType::Plugin => {
             return Err(Error::Config(
                 "plugin providers discover models through their plugin".into(),
+            ))
+        }
+        ProviderType::Acp => {
+            return Err(Error::Config(
+                "Antigravity models sync through the acp provider endpoint".into(),
             ))
         }
     };

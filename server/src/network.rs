@@ -123,7 +123,12 @@ impl NetworkClients {
         model: &crate::model::ModelConfig,
         timeout: Duration,
     ) -> Result<reqwest::Client> {
-        if model.gateway_capabilities.is_none() {
+        // Only Magpie's models talk to a local gateway that must re-verify on
+        // every call; every other channel (manual, ACP) uses the default client.
+        if !model
+            .model_hash
+            .starts_with(crate::provider::magpie::PREFIX)
+        {
             return self.provider_client(timeout).await;
         }
         let client = {

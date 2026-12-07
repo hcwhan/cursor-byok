@@ -1,4 +1,5 @@
 //! Defines the provider interface and exports provider implementations.
+pub mod acp;
 mod anthropic;
 mod attempt;
 mod event;
@@ -35,6 +36,9 @@ pub(crate) fn native_usage(
         crate::model::ProviderType::Anthropic => anthropic::anthropic_usage(value),
         crate::model::ProviderType::Plugin => {
             unreachable!("plugin calls have no native HTTP protocol")
+        }
+        crate::model::ProviderType::Acp => {
+            unreachable!("ACP calls have no native HTTP protocol")
         }
     }
 }

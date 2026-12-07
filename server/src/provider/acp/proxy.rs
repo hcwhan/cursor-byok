@@ -1,0 +1,1239 @@
+//! Stateful Antigravity ACP proxy sessions for `/byok/v1/*` (OpenAI / Anthropic)
+//! and non-native Cursor turns: bridges client `tools` through the local loopback
+//! MCP server with suspended `tools/call` continuation, and reuses live ACP
+//! sessions across multi-turn conversations by matching history prefixes.
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use futures_util::FutureExt;
+use serde_json::{json, Value};
+use tokio::sync::{broadcast, mpsc, oneshot, Mutex};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    model::{
+        ContentPart, ModelInvocation, ModelRequest, ProjectedContent, ProjectedMessage, Role,
+        ToolDefinition, ToolResultContent,
+    },
+    provider::{CallRecorder, FinishReason, ModelEvent},
+    Error, Result,
+};
+
+use super::{
+    connection::AcpConnection,
+    mcp_server::{AcpMcpServer, McpEndpointGuard},
+    pool::AcpPool,
+    provider::{acp_usage, options_support, set_option},
+};
+
+/// MCP server name exposed to `agy acp` for client-declared tools; agy exposes
+/// every tool from this server under `mcp_client_<name>`.
+pub(crate) const SERVER_NAME: &str = "client";
+pub(crate) const TOOL_PREFIX: &str = "mcp_client_";
+
+const MAX_PROXY_SESSIONS: usize = 8;
+const SESSION_TTL: Duration = Duration::from_secs(300);
+const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Coalesces parallel `tools/call` HTTP requests emitted by a single agy turn
+/// before ending the OpenAI/Anthropic response with `FinishReason::ToolUse`.
+const TOOL_BATCH_WINDOW: Duration = Duration::from_millis(60);
+
+#[derive(Clone, PartialEq, Eq)]
+struct SessionKeySpec {
+    model_id: String,
+    effort: Option<String>,
+    instructions: String,
+    tools: Vec<(String, String)>,
+}
+
+impl SessionKeySpec {
+    fn from_request(request: &ModelRequest) -> Self {
+        Self {
+            model_id: request.model.model_id.clone(),
+            effort: request.model.reasoning.effort.clone(),
+            instructions: request.prompt.instructions.trim().to_owned(),
+            tools: tool_fingerprint(&request.prompt.tools),
+        }
+    }
+}
+
+pub(crate) fn tool_fingerprint(tools: &[ToolDefinition]) -> Vec<(String, String)> {
+    tools
+        .iter()
+        .map(|tool| (tool.name.clone(), tool.parameters.to_string()))
+        .collect()
+}
+
+/// One intercepted `tools/call` from `agy acp`, holding the HTTP reply channel
+/// open until the external OpenAI/Anthropic client sends back its `ToolResult`.
+struct PendingToolCall {
+    call_id: String,
+    name: String,
+    arguments: Value,
+    reply: oneshot::Sender<Value>,
+}
+
+/// Events produced by the background `session/prompt` task for the active turn.
+enum PromptSignal {
+    RawNotification(Value),
+    ThinkingDelta(String),
+    TextDelta(String),
+    Finished(Result<Value>),
+}
+
+/// A live `agy acp` session currently waiting between tool rounds or turns.
+struct IdleSession {
+    connection: AcpConnection,
+    session_id: String,
+    spec: SessionKeySpec,
+    committed_history: Vec<ProjectedMessage>,
+    /// Receives future `tools/call` requests from this session's MCP endpoint.
+    tool_calls_rx: mpsc::UnboundedReceiver<PendingToolCall>,
+    _mcp_guard: Option<McpEndpointGuard>,
+    last_used: Instant,
+}
+
+/// A live `agy acp` session paused mid-`session/prompt` because agy invoked one
+/// or more `client` MCP tools and is waiting on their HTTP responses.
+struct SuspendedSession {
+    connection: AcpConnection,
+    session_id: String,
+    spec: SessionKeySpec,
+    pending_calls: HashMap<String, oneshot::Sender<Value>>,
+    events_rx: mpsc::UnboundedReceiver<PromptSignal>,
+    tool_calls_rx: mpsc::UnboundedReceiver<PendingToolCall>,
+    _mcp_guard: Option<McpEndpointGuard>,
+    last_used: Instant,
+}
+
+#[derive(Default)]
+struct ProxyState {
+    idle: Vec<IdleSession>,
+    suspended: HashMap<String, SuspendedSession>,
+    /// Maps each suspended `call_id` to its entry key in `suspended`.
+    call_index: HashMap<String, String>,
+    closed: bool,
+}
+
+/// Shared across all `/byok/v1/*` and non-native ACP calls on one `AcpPool`.
+pub(crate) struct ProxySessions {
+    state: Mutex<ProxyState>,
+}
+
+impl ProxySessions {
+    pub(crate) fn new() -> Self {
+        Self {
+            state: Mutex::new(ProxyState::default()),
+        }
+    }
+
+    /// Retires every cached/suspended session (e.g. when the agy binary changes).
+    pub(crate) async fn clear(&self) {
+        let (connections, waiters) = {
+            let mut state = self.state.lock().await;
+            drain_all(&mut state)
+        };
+        fail_waiters(waiters, "Antigravity proxy session reset");
+        kill_all(connections).await;
+    }
+
+    /// Ends every proxy session and prevents new ones from being cached.
+    pub(crate) async fn shutdown(&self) {
+        let (connections, waiters) = {
+            let mut state = self.state.lock().await;
+            state.closed = true;
+            drain_all(&mut state)
+        };
+        fail_waiters(waiters, "Antigravity proxy shut down");
+        kill_all(connections).await;
+    }
+
+    /// Reaps expired or dead sessions before touching the pool.
+    async fn reap_expired(&self) {
+        let now = Instant::now();
+        let (connections, waiters) = {
+            let mut state = self.state.lock().await;
+            let mut connections = Vec::new();
+            let mut waiters = Vec::new();
+            let mut kept_idle = Vec::with_capacity(state.idle.len());
+            for session in state.idle.drain(..) {
+                if session.connection.is_alive()
+                    && now.duration_since(session.last_used) < SESSION_TTL
+                {
+                    kept_idle.push(session);
+                } else {
+                    connections.push(session.connection);
+                }
+            }
+            state.idle = kept_idle;
+
+            let expired_keys: Vec<String> = state
+                .suspended
+                .iter()
+                .filter(|(_, session)| {
+                    !session.connection.is_alive()
+                        || now.duration_since(session.last_used) >= SESSION_TTL
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in expired_keys {
+                if let Some(session) = state.suspended.remove(&key) {
+                    for call_id in session.pending_calls.keys() {
+                        state.call_index.remove(call_id);
+                    }
+                    waiters.extend(session.pending_calls.into_values());
+                    connections.push(session.connection);
+                }
+            }
+            (connections, waiters)
+        };
+        fail_waiters(waiters, "tool call timed out waiting for client result");
+        kill_all(connections).await;
+    }
+
+    /// Looks up a suspended session whose pending calls match trailing
+    /// `ToolResult` messages in `history`.
+    async fn take_suspended(&self, history: &[ProjectedMessage]) -> Option<SuspendedSession> {
+        let trailing_ids: Vec<&str> = trailing_tool_results(history)
+            .iter()
+            .map(|result| result.call_id.as_str())
+            .collect();
+        if trailing_ids.is_empty() {
+            return None;
+        }
+        let mut state = self.state.lock().await;
+        let key = trailing_ids
+            .iter()
+            .find_map(|id| state.call_index.get(*id).cloned())?;
+        let session = state.suspended.remove(&key)?;
+        for call_id in session.pending_calls.keys() {
+            state.call_index.remove(call_id);
+        }
+        Some(session)
+    }
+
+    /// Finds an idle session with identical spec whose `committed_history` is a
+    /// strict prefix of `history` followed only by new user/system messages.
+    async fn take_idle_prefix(
+        &self,
+        spec: &SessionKeySpec,
+        history: &[ProjectedMessage],
+    ) -> Option<(IdleSession, usize)> {
+        let mut state = self.state.lock().await;
+        let best = state
+            .idle
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, session)| {
+                if !session.connection.is_alive() || &session.spec != spec {
+                    return None;
+                }
+                let suffix = matching_user_suffix(&session.committed_history, history)?;
+                Some((idx, suffix))
+            })
+            .max_by_key(|(_, prefix_len)| *prefix_len);
+        let (idx, prefix_len) = best?;
+        Some((state.idle.swap_remove(idx), prefix_len))
+    }
+
+    async fn put_idle(&self, session: IdleSession) {
+        let evicted = {
+            let mut state = self.state.lock().await;
+            if state.closed || !session.connection.is_alive() {
+                vec![session.connection]
+            } else {
+                state.idle.push(session);
+                evict_over_cap(&mut state)
+            }
+        };
+        kill_all(evicted).await;
+    }
+
+    async fn put_suspended(&self, mut session: SuspendedSession) {
+        let key = format!("susp-{}", uuid::Uuid::new_v4().simple());
+        let (evicted_conns, evicted_waiters) = {
+            let mut state = self.state.lock().await;
+            if state.closed || !session.connection.is_alive() {
+                let waiters = session.pending_calls.into_values().collect();
+                (vec![session.connection], waiters)
+            } else {
+                for call_id in session.pending_calls.keys() {
+                    state.call_index.insert(call_id.clone(), key.clone());
+                }
+                session.last_used = Instant::now();
+                state.suspended.insert(key, session);
+                (evict_over_cap(&mut state), Vec::new())
+            }
+        };
+        fail_waiters(evicted_waiters, "Antigravity proxy shut down");
+        kill_all(evicted_conns).await;
+    }
+}
+
+fn evict_over_cap(state: &mut ProxyState) -> Vec<AcpConnection> {
+    let mut evicted = Vec::new();
+    while state.idle.len() + state.suspended.len() > MAX_PROXY_SESSIONS {
+        if let Some((idx, _)) = state
+            .idle
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, session)| session.last_used)
+        {
+            evicted.push(state.idle.swap_remove(idx).connection);
+        } else {
+            break;
+        }
+    }
+    evicted
+}
+
+fn drain_all(state: &mut ProxyState) -> (Vec<AcpConnection>, Vec<oneshot::Sender<Value>>) {
+    let mut connections = Vec::new();
+    let mut waiters = Vec::new();
+    for session in state.idle.drain(..) {
+        connections.push(session.connection);
+    }
+    state.call_index.clear();
+    for (_, session) in state.suspended.drain() {
+        waiters.extend(session.pending_calls.into_values());
+        connections.push(session.connection);
+    }
+    (connections, waiters)
+}
+
+fn fail_waiters(waiters: Vec<oneshot::Sender<Value>>, reason: &str) {
+    for waiter in waiters {
+        let _ = waiter.send(mcp_tool_reply(reason, true));
+    }
+}
+
+async fn kill_all(connections: Vec<AcpConnection>) {
+    for connection in connections {
+        connection.kill().await;
+    }
+}
+
+/// Runs one BYOK `ModelInvocation` over native ACP + loopback MCP, streaming
+/// `ModelEvent`s directly into `output`.
+pub(crate) async fn run_invocation(
+    pool: Arc<AcpPool>,
+    mcp: Option<AcpMcpServer>,
+    recorder: Option<CallRecorder>,
+    invocation: ModelInvocation,
+    cancellation: CancellationToken,
+    output: mpsc::Sender<Result<ModelEvent>>,
+) {
+    let result = run_inner(
+        pool,
+        mcp,
+        recorder,
+        invocation,
+        cancellation.clone(),
+        &output,
+    )
+    .await;
+    if let Err(error) = result {
+        if !matches!(error, Error::Cancelled) && !cancellation.is_cancelled() {
+            let _ = output.send(Err(error)).await;
+        }
+    }
+}
+
+async fn run_inner(
+    pool: Arc<AcpPool>,
+    mcp: Option<AcpMcpServer>,
+    recorder: Option<CallRecorder>,
+    invocation: ModelInvocation,
+    cancellation: CancellationToken,
+    output: &mpsc::Sender<Result<ModelEvent>>,
+) -> Result<()> {
+    let sessions = pool.proxy_sessions().clone();
+    sessions.reap_expired().await;
+
+    let ModelInvocation {
+        call_id, request, ..
+    } = invocation;
+    let spec = SessionKeySpec::from_request(&request);
+
+    // Path 1: Resume a suspended ACP session waiting on client MCP tool results.
+    if let Some(mut suspended) = sessions.take_suspended(&request.history).await {
+        if suspended.connection.is_alive() {
+            let results = trailing_tool_results(&request.history);
+            for tool_result in &results {
+                if let Some(reply) = suspended.pending_calls.remove(&tool_result.call_id) {
+                    let _ = reply.send(tool_result_to_mcp(tool_result));
+                }
+            }
+            // Any tool call the client omitted must still receive an error so
+            // agy's HTTP request does not hang until timeout.
+            for (_, reply) in suspended.pending_calls.drain() {
+                let _ = reply.send(mcp_tool_reply("tool result was not provided", true));
+            }
+            if let Some(recorder) = &recorder {
+                recorder
+                    .request(
+                        recorded_headers(&request.model.model_id, &suspended.session_id, "resume"),
+                        &json!({
+                            "sessionId": suspended.session_id,
+                            "toolResults": results.len(),
+                        }),
+                    )
+                    .await?;
+            }
+            emit(
+                output,
+                ModelEvent::Start {
+                    model_call_id: call_id,
+                },
+            )
+            .await?;
+            return consume_turn(
+                &sessions,
+                ActiveTurn {
+                    connection: suspended.connection,
+                    session_id: suspended.session_id,
+                    spec: suspended.spec,
+                    history_before_reply: request.history,
+                    events_rx: suspended.events_rx,
+                    tool_calls_rx: suspended.tool_calls_rx,
+                    mcp_guard: suspended._mcp_guard,
+                },
+                recorder,
+                cancellation,
+                output,
+            )
+            .await;
+        } else {
+            fail_waiters(
+                suspended.pending_calls.into_values().collect(),
+                "agent exited before tool results arrived",
+            );
+            suspended.connection.kill().await;
+        }
+    }
+
+    // Path 2: Reuse an idle ACP session when `request.history` extends its
+    // committed prefix with new user messages.
+    let (connection, session_id, tool_calls_rx, mcp_guard, prompt) = if let Some((
+        idle,
+        prefix_len,
+    )) =
+        sessions.take_idle_prefix(&spec, &request.history).await
+    {
+        let prompt = render_messages(&request.history[prefix_len..])?;
+        (
+            idle.connection,
+            idle.session_id,
+            idle.tool_calls_rx,
+            idle._mcp_guard,
+            prompt,
+        )
+    } else {
+        // Path 3: Start a fresh native ACP session (with client MCP server
+        // whenever the request declares tools).
+        let (tool_calls_tx, tool_calls_rx) = mpsc::unbounded_channel();
+        let (mcp_servers, mcp_guard) = if !request.prompt.tools.is_empty() {
+            let Some(server) = mcp.as_ref() else {
+                return Err(Error::Provider(
+                    "ACP MCP bridge is unavailable for tool-calling requests".into(),
+                ));
+            };
+            let (config, guard) =
+                serve_client_tools(server, &call_id, &request.prompt.tools, tool_calls_tx).await;
+            (vec![config], Some(guard))
+        } else {
+            (Vec::new(), None)
+        };
+        let connection = pool.spawn_connection().await?;
+        let session_id =
+            match setup_fresh_session(&connection, pool.cwd(), &request, &mcp_servers).await {
+                Ok(id) => id,
+                Err(error) => {
+                    connection.kill().await;
+                    return Err(error);
+                }
+            };
+        let prompt = render_messages(&request.history)?;
+        (connection, session_id, tool_calls_rx, mcp_guard, prompt)
+    };
+
+    let params = json!({
+        "sessionId": session_id,
+        "prompt": prompt,
+    });
+    if let Some(recorder) = &recorder {
+        recorder
+            .request(
+                recorded_headers(&request.model.model_id, &session_id, "prompt"),
+                &params,
+            )
+            .await?;
+    }
+    emit(
+        output,
+        ModelEvent::Start {
+            model_call_id: call_id,
+        },
+    )
+    .await?;
+
+    let events_rx = spawn_prompt_driver(connection.clone(), session_id.clone(), params);
+    consume_turn(
+        &sessions,
+        ActiveTurn {
+            connection,
+            session_id,
+            spec,
+            history_before_reply: request.history,
+            events_rx,
+            tool_calls_rx,
+            mcp_guard,
+        },
+        recorder,
+        cancellation,
+        output,
+    )
+    .await
+}
+
+struct ActiveTurn {
+    connection: AcpConnection,
+    session_id: String,
+    spec: SessionKeySpec,
+    history_before_reply: Vec<ProjectedMessage>,
+    events_rx: mpsc::UnboundedReceiver<PromptSignal>,
+    tool_calls_rx: mpsc::UnboundedReceiver<PendingToolCall>,
+    mcp_guard: Option<McpEndpointGuard>,
+}
+
+async fn consume_turn(
+    sessions: &Arc<ProxySessions>,
+    mut active: ActiveTurn,
+    recorder: Option<CallRecorder>,
+    cancellation: CancellationToken,
+    output: &mpsc::Sender<Result<ModelEvent>>,
+) -> Result<()> {
+    let mut thinking_open = false;
+    let mut text_open = false;
+    let mut reply_text = String::new();
+    let mut reply_thinking = String::new();
+
+    loop {
+        tokio::select! {
+            biased;
+            () = cancellation.cancelled() => {
+                let _ = active
+                    .connection
+                    .notify("session/cancel", json!({"sessionId": active.session_id}))
+                    .await;
+                active.connection.kill().await;
+                return Err(Error::Cancelled);
+            }
+            Some(first_call) = active.tool_calls_rx.recv() => {
+                // Drain any text/thinking chunks queued right before the tool call.
+                while let Ok(signal) = active.events_rx.try_recv() {
+                    if let Some(finished) = handle_signal(
+                        signal,
+                        &recorder,
+                        &mut thinking_open,
+                        &mut text_open,
+                        &mut reply_thinking,
+                        &mut reply_text,
+                        output,
+                    ).await? {
+                        return finish_completed(
+                            sessions,
+                            active,
+                            finished,
+                            &mut thinking_open,
+                            &mut text_open,
+                            reply_text,
+                            reply_thinking,
+                            output,
+                        ).await;
+                    }
+                }
+                close_blocks(&mut thinking_open, &mut text_open, output).await?;
+
+                // Coalesce parallel calls emitted together by the same model step.
+                let mut batch = vec![first_call];
+                let deadline = tokio::time::Instant::now() + TOOL_BATCH_WINDOW;
+                while let Ok(Some(extra)) =
+                    tokio::time::timeout_at(deadline, active.tool_calls_rx.recv()).await
+                {
+                    batch.push(extra);
+                }
+
+                let mut pending_calls = HashMap::with_capacity(batch.len());
+                for (index, pending) in batch.into_iter().enumerate() {
+                    let args_str = serde_json::to_string(&pending.arguments)
+                        .unwrap_or_else(|_| "{}".into());
+                    emit(
+                        output,
+                        ModelEvent::ToolCallStart {
+                            index,
+                            call_id: pending.call_id.clone(),
+                            name: pending.name.clone(),
+                        },
+                    )
+                    .await?;
+                    emit(
+                        output,
+                        ModelEvent::ToolCallArgumentsDelta {
+                            index,
+                            delta: args_str,
+                        },
+                    )
+                    .await?;
+                    emit(output, ModelEvent::ToolCallEnd { index }).await?;
+                    pending_calls.insert(pending.call_id, pending.reply);
+                }
+
+                sessions
+                    .put_suspended(SuspendedSession {
+                        connection: active.connection,
+                        session_id: active.session_id,
+                        spec: active.spec,
+                        pending_calls,
+                        events_rx: active.events_rx,
+                        tool_calls_rx: active.tool_calls_rx,
+                        _mcp_guard: active.mcp_guard,
+                        last_used: Instant::now(),
+                    })
+                    .await;
+                emit(output, ModelEvent::Done(FinishReason::ToolUse)).await?;
+                return Ok(());
+            }
+            signal = active.events_rx.recv() => {
+                let Some(signal) = signal else {
+                    active.connection.kill().await;
+                    return Err(Error::Provider("agy prompt driver closed unexpectedly".into()));
+                };
+                if let Some(finished) = handle_signal(
+                    signal,
+                    &recorder,
+                    &mut thinking_open,
+                    &mut text_open,
+                    &mut reply_thinking,
+                    &mut reply_text,
+                    output,
+                ).await? {
+                    return finish_completed(
+                        sessions,
+                        active,
+                        finished,
+                        &mut thinking_open,
+                        &mut text_open,
+                        reply_text,
+                        reply_thinking,
+                        output,
+                    ).await;
+                }
+            }
+        }
+    }
+}
+
+async fn handle_signal(
+    signal: PromptSignal,
+    recorder: &Option<CallRecorder>,
+    thinking_open: &mut bool,
+    text_open: &mut bool,
+    reply_thinking: &mut String,
+    reply_text: &mut String,
+    output: &mpsc::Sender<Result<ModelEvent>>,
+) -> Result<Option<Result<Value>>> {
+    match signal {
+        PromptSignal::RawNotification(value) => {
+            if let Some(recorder) = recorder {
+                recorder
+                    .response_chunk(value.to_string().as_bytes())
+                    .await?;
+            }
+            Ok(None)
+        }
+        PromptSignal::ThinkingDelta(delta) => {
+            if !*thinking_open {
+                *thinking_open = true;
+                emit(output, ModelEvent::ThinkingStart).await?;
+            }
+            reply_thinking.push_str(&delta);
+            emit(output, ModelEvent::ThinkingDelta(delta)).await?;
+            Ok(None)
+        }
+        PromptSignal::TextDelta(delta) => {
+            if *thinking_open {
+                *thinking_open = false;
+                emit(output, ModelEvent::ThinkingEnd).await?;
+            }
+            if !*text_open {
+                *text_open = true;
+                emit(output, ModelEvent::TextStart).await?;
+            }
+            reply_text.push_str(&delta);
+            emit(output, ModelEvent::TextDelta(delta)).await?;
+            Ok(None)
+        }
+        PromptSignal::Finished(result) => Ok(Some(result)),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finish_completed(
+    sessions: &Arc<ProxySessions>,
+    mut active: ActiveTurn,
+    finished: Result<Value>,
+    thinking_open: &mut bool,
+    text_open: &mut bool,
+    reply_text: String,
+    reply_thinking: String,
+    output: &mpsc::Sender<Result<ModelEvent>>,
+) -> Result<()> {
+    let result = match finished {
+        Ok(value) => value,
+        Err(error) => {
+            active.connection.kill().await;
+            return Err(error);
+        }
+    };
+    close_blocks(thinking_open, text_open, output).await?;
+    if let Some(usage) = result.get("usage") {
+        emit(output, ModelEvent::Usage(acp_usage(usage))).await?;
+    }
+    let stop_reason = result.get("stopReason").and_then(Value::as_str);
+    let reason = if stop_reason == Some("max_tokens") {
+        FinishReason::Length
+    } else {
+        FinishReason::Stop
+    };
+    active.history_before_reply.push(ProjectedMessage {
+        message_id: format!("acp-assistant-{}", uuid::Uuid::new_v4().simple()),
+        role: Role::Assistant,
+        content: ProjectedContent::Assistant {
+            text: reply_text,
+            thinking: reply_thinking,
+            replay_state: None,
+            calls: Vec::new(),
+        },
+    });
+    sessions
+        .put_idle(IdleSession {
+            connection: active.connection,
+            session_id: active.session_id,
+            spec: active.spec,
+            committed_history: active.history_before_reply,
+            tool_calls_rx: active.tool_calls_rx,
+            _mcp_guard: active.mcp_guard,
+            last_used: Instant::now(),
+        })
+        .await;
+    emit(output, ModelEvent::Done(reason)).await?;
+    Ok(())
+}
+
+async fn close_blocks(
+    thinking_open: &mut bool,
+    text_open: &mut bool,
+    output: &mpsc::Sender<Result<ModelEvent>>,
+) -> Result<()> {
+    if *thinking_open {
+        *thinking_open = false;
+        emit(output, ModelEvent::ThinkingEnd).await?;
+    }
+    if *text_open {
+        *text_open = false;
+        emit(output, ModelEvent::TextEnd).await?;
+    }
+    Ok(())
+}
+
+async fn emit(output: &mpsc::Sender<Result<ModelEvent>>, event: ModelEvent) -> Result<()> {
+    output.send(Ok(event)).await.map_err(|_| Error::Cancelled)
+}
+
+/// Spawns a background task that drives `session/prompt` and forwards matching
+/// `session/update` notifications into `PromptSignal`s. Running in a spawned
+/// task lets `consume_turn` suspend and later resume the exact same prompt.
+fn spawn_prompt_driver(
+    connection: AcpConnection,
+    session_id: String,
+    params: Value,
+) -> mpsc::UnboundedReceiver<PromptSignal> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut notifications = connection.notifications();
+        let prompting = connection.request("session/prompt", params);
+        let mut prompting = std::pin::pin!(prompting);
+        let result = loop {
+            tokio::select! {
+                reason = connection.closed() => {
+                    break Err(Error::Provider(format!("agy stopped mid-prompt: {reason}")));
+                }
+                result = &mut prompting => break result,
+                notification = notifications.recv() => {
+                    match notification {
+                        Ok(value) => {
+                            if !forward_notification(&value, &session_id, &tx) {
+                                return;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(missed)) => {
+                            tracing::warn!(missed, "agy proxy updates dropped by slow reader");
+                        }
+                        Err(broadcast::error::RecvError::Closed) => {}
+                    }
+                }
+            }
+        };
+        while let Ok(value) = notifications.try_recv() {
+            if !forward_notification(&value, &session_id, &tx) {
+                return;
+            }
+        }
+        let _ = tx.send(PromptSignal::Finished(result));
+    });
+    rx
+}
+
+fn forward_notification(
+    notification: &Value,
+    session_id: &str,
+    tx: &mpsc::UnboundedSender<PromptSignal>,
+) -> bool {
+    if tx
+        .send(PromptSignal::RawNotification(notification.clone()))
+        .is_err()
+    {
+        return false;
+    }
+    if notification.get("method").and_then(Value::as_str) != Some("session/update") {
+        return true;
+    }
+    let params = notification.get("params").unwrap_or(&Value::Null);
+    if params.get("sessionId").and_then(Value::as_str) != Some(session_id) {
+        return true;
+    }
+    let update = params.get("update").unwrap_or(&Value::Null);
+    let text = update
+        .get("content")
+        .and_then(|content| content.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if text.is_empty() {
+        return true;
+    }
+    match update.get("sessionUpdate").and_then(Value::as_str) {
+        Some("agent_thought_chunk") => tx
+            .send(PromptSignal::ThinkingDelta(text.to_owned()))
+            .is_ok(),
+        Some("agent_message_chunk") => tx.send(PromptSignal::TextDelta(text.to_owned())).is_ok(),
+        _ => true,
+    }
+}
+
+async fn setup_fresh_session(
+    connection: &AcpConnection,
+    cwd: &std::path::Path,
+    request: &ModelRequest,
+    mcp_servers: &[Value],
+) -> Result<String> {
+    tokio::time::timeout(SETUP_TIMEOUT, connection.ensure_initialized())
+        .await
+        .map_err(|_| Error::Provider("agy initialize timed out".into()))??;
+
+    let mut params = json!({
+        "cwd": cwd.to_string_lossy(),
+        "mcpServers": mcp_servers,
+    });
+    let append = session_system_append(&request.prompt.instructions, !mcp_servers.is_empty());
+    if let Some(append) = append {
+        params["_meta"] = json!({
+            "antigravity": {
+                "systemPrompt": {"append": append},
+            }
+        });
+    }
+    let session = tokio::time::timeout(SETUP_TIMEOUT, connection.request("session/new", params))
+        .await
+        .map_err(|_| Error::Provider("agy session/new timed out".into()))??;
+    let mut options = session.get("configOptions").cloned();
+    let session_id = session
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::Provider("agy session/new returned no sessionId".into()))?
+        .to_owned();
+    if let Some(fresh) = tokio::time::timeout(
+        SETUP_TIMEOUT,
+        set_option(connection, &session_id, "model", &request.model.model_id),
+    )
+    .await
+    .map_err(|_| Error::Provider("agy set_config_option(model) timed out".into()))??
+    {
+        options = Some(fresh);
+    }
+    if let Some(effort) = &request.model.reasoning.effort {
+        if options_support(options.as_ref(), "thought_level", effort) {
+            tokio::time::timeout(
+                SETUP_TIMEOUT,
+                set_option(connection, &session_id, "thought_level", effort),
+            )
+            .await
+            .map_err(|_| {
+                Error::Provider("agy set_config_option(thought_level) timed out".into())
+            })??;
+        }
+    }
+    Ok(session_id)
+}
+
+fn session_system_append(instructions: &str, has_client_tools: bool) -> Option<String> {
+    let trimmed = instructions.trim();
+    match (trimmed.is_empty(), has_client_tools) {
+        (true, false) => None,
+        (false, false) => Some(trimmed.to_owned()),
+        (true, true) => {
+            Some("When external tools are needed, call the provided `client` MCP tools.".into())
+        }
+        (false, true) => Some(format!(
+            "{trimmed}\n\nWhen external tools are needed, call the provided `client` MCP tools."
+        )),
+    }
+}
+
+/// Registers the client's `ToolDefinition`s on the local loopback MCP server.
+async fn serve_client_tools(
+    server: &AcpMcpServer,
+    call_id: &str,
+    tools: &[ToolDefinition],
+    calls_tx: mpsc::UnboundedSender<PendingToolCall>,
+) -> (Value, McpEndpointGuard) {
+    let mut mcp_tools = Vec::with_capacity(tools.len());
+    let mut name_map = HashMap::<String, String>::with_capacity(tools.len());
+    for tool in tools {
+        let mut mcp_name = sanitize_mcp_name(&tool.name);
+        if name_map.contains_key(&mcp_name) {
+            let mut suffix = 2usize;
+            while name_map.contains_key(&format!("{mcp_name}_{suffix}")) {
+                suffix += 1;
+            }
+            mcp_name = format!("{mcp_name}_{suffix}");
+        }
+        name_map.insert(mcp_name.clone(), tool.name.clone());
+        let schema = if tool.parameters.is_object() {
+            tool.parameters.clone()
+        } else {
+            json!({"type": "object"})
+        };
+        mcp_tools.push(json!({
+            "name": mcp_name,
+            "description": tool.description,
+            "inputSchema": schema,
+        }));
+    }
+    let mcp_tools = Arc::new(mcp_tools);
+    let name_map = Arc::new(name_map);
+    let key = format!("client-{}-{}", call_id, uuid::Uuid::new_v4().simple());
+    server
+        .serve(key, SERVER_NAME, move |message| {
+            let mcp_tools = mcp_tools.clone();
+            let name_map = name_map.clone();
+            let calls_tx = calls_tx.clone();
+            async move {
+                match message.get("method").and_then(Value::as_str)? {
+                    "tools/list" => Some(json!({"tools": *mcp_tools})),
+                    "tools/call" => {
+                        let params = message.get("params").cloned().unwrap_or(Value::Null);
+                        let mcp_name = params
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        let Some(original_name) = name_map.get(mcp_name).cloned() else {
+                            return Some(mcp_tool_reply(
+                                &format!("unknown tool: {mcp_name}"),
+                                true,
+                            ));
+                        };
+                        let arguments = params
+                            .get("arguments")
+                            .cloned()
+                            .filter(Value::is_object)
+                            .unwrap_or_else(|| json!({}));
+                        let (reply_tx, reply_rx) = oneshot::channel();
+                        let tool_call_id = format!("call_acp_{}", uuid::Uuid::new_v4().simple());
+                        if calls_tx
+                            .send(PendingToolCall {
+                                call_id: tool_call_id,
+                                name: original_name,
+                                arguments,
+                                reply: reply_tx,
+                            })
+                            .is_err()
+                        {
+                            return Some(mcp_tool_reply("client session ended", true));
+                        }
+                        match tokio::time::timeout(SESSION_TTL, reply_rx).await {
+                            Ok(Ok(answer)) => Some(answer),
+                            Ok(Err(_)) => Some(mcp_tool_reply("tool call cancelled", true)),
+                            Err(_) => Some(mcp_tool_reply(
+                                "timed out waiting for client tool result",
+                                true,
+                            )),
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            .boxed()
+        })
+        .await
+}
+
+fn sanitize_mcp_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "tool".into()
+    } else {
+        cleaned
+    }
+}
+
+fn mcp_tool_reply(text: &str, is_error: bool) -> Value {
+    json!({
+        "content": [{"type": "text", "text": text}],
+        "isError": is_error,
+    })
+}
+
+fn tool_result_to_mcp(result: &ToolResultContent) -> Value {
+    let mut content = Vec::new();
+    if !result.content.is_empty() {
+        content.push(json!({"type": "text", "text": result.content}));
+    }
+    for part in &result.provider_parts {
+        match part {
+            ContentPart::Text { text } if !text.is_empty() => {
+                content.push(json!({"type": "text", "text": text}));
+            }
+            ContentPart::Image { mime_type, data } => {
+                content.push(json!({
+                    "type": "image",
+                    "mimeType": mime_type,
+                    "data": STANDARD.encode(data),
+                }));
+            }
+            _ => {}
+        }
+    }
+    if content.is_empty() {
+        content.push(json!({"type": "text", "text": ""}));
+    }
+    json!({
+        "content": content,
+        "isError": result.is_error,
+    })
+}
+
+/// Renders one or more `ProjectedMessage`s into ACP `session/prompt` content
+/// blocks. Single plain user turns are sent verbatim (text + images) so they
+/// look identical to typing in the official Antigravity CLI.
+pub(crate) fn render_messages(messages: &[ProjectedMessage]) -> Result<Vec<Value>> {
+    if let [single] = messages {
+        if single.role == Role::User {
+            if let ProjectedContent::Parts(parts) = &single.content {
+                let blocks = parts_to_blocks(parts);
+                if !blocks.is_empty() {
+                    return Ok(blocks);
+                }
+            }
+        }
+    }
+    let mut blocks = Vec::new();
+    let mut text = String::new();
+    let flush = |blocks: &mut Vec<Value>, text: &mut String| {
+        if !text.is_empty() {
+            blocks.push(json!({"type": "text", "text": std::mem::take(text)}));
+        }
+    };
+    for message in messages {
+        match &message.content {
+            ProjectedContent::Parts(parts) => {
+                let label = match message.role {
+                    Role::System => "System",
+                    Role::User => "User",
+                    Role::Assistant => "Assistant",
+                    Role::Tool => "Tool",
+                };
+                if messages.len() > 1 {
+                    text.push_str(&format!("[{label}]\n"));
+                }
+                for part in parts {
+                    match part {
+                        ContentPart::Text { text: part } => {
+                            text.push_str(part);
+                            text.push('\n');
+                        }
+                        ContentPart::Image { mime_type, data } => {
+                            flush(&mut blocks, &mut text);
+                            blocks.push(json!({
+                                "type": "image",
+                                "mimeType": mime_type,
+                                "data": STANDARD.encode(data),
+                            }));
+                        }
+                    }
+                }
+            }
+            ProjectedContent::Assistant {
+                text: reply, calls, ..
+            } => {
+                text.push_str("[Assistant]\n");
+                if !reply.is_empty() {
+                    text.push_str(reply);
+                    text.push('\n');
+                }
+                for call in calls {
+                    text.push_str(&format!(
+                        "[Tool call {} ({}): {}]\n",
+                        call.name,
+                        call.call_id,
+                        serde_json::to_string(&call.arguments).unwrap_or_default()
+                    ));
+                }
+            }
+            ProjectedContent::ToolResult(result) => {
+                text.push_str(&format!(
+                    "[Tool result {} ({}) error={}]: {}\n",
+                    result.name, result.call_id, result.is_error, result.content
+                ));
+                for part in &result.provider_parts {
+                    match part {
+                        ContentPart::Text { text: part } => {
+                            text.push_str(part);
+                            text.push('\n');
+                        }
+                        ContentPart::Image { mime_type, data } => {
+                            flush(&mut blocks, &mut text);
+                            blocks.push(json!({
+                                "type": "image",
+                                "mimeType": mime_type,
+                                "data": STANDARD.encode(data),
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    flush(&mut blocks, &mut text);
+    if blocks.is_empty() {
+        return Err(Error::Protocol("ACP prompt has no content".into()));
+    }
+    Ok(blocks)
+}
+
+fn parts_to_blocks(parts: &[ContentPart]) -> Vec<Value> {
+    let mut blocks = Vec::new();
+    for part in parts {
+        match part {
+            ContentPart::Text { text } if !text.is_empty() => {
+                blocks.push(json!({"type": "text", "text": text}));
+            }
+            ContentPart::Image { mime_type, data } => {
+                blocks.push(json!({
+                    "type": "image",
+                    "mimeType": mime_type,
+                    "data": STANDARD.encode(data),
+                }));
+            }
+            _ => {}
+        }
+    }
+    blocks
+}
+
+fn trailing_tool_results(history: &[ProjectedMessage]) -> Vec<&ToolResultContent> {
+    let mut results = Vec::new();
+    for message in history.iter().rev() {
+        match &message.content {
+            ProjectedContent::ToolResult(result) => results.push(result),
+            _ => break,
+        }
+    }
+    results.reverse();
+    results
+}
+
+/// Checks whether `committed` matches the prefix of `incoming` (ignoring
+/// regenerated `message_id` / `thinking` / `replay_state` from stateless HTTP
+/// clients), and that the appended suffix is non-empty and contains only user/
+/// system messages (no unpaired `ToolResult`).
+pub(crate) fn matching_user_suffix(
+    committed: &[ProjectedMessage],
+    incoming: &[ProjectedMessage],
+) -> Option<usize> {
+    if committed.is_empty() || incoming.len() <= committed.len() {
+        return None;
+    }
+    for (left, right) in committed.iter().zip(incoming.iter()) {
+        if !same_projected_message(left, right) {
+            return None;
+        }
+    }
+    let suffix = &incoming[committed.len()..];
+    if suffix
+        .iter()
+        .all(|msg| matches!(msg.content, ProjectedContent::Parts(_)) && msg.role != Role::Assistant)
+    {
+        Some(committed.len())
+    } else {
+        None
+    }
+}
+
+fn same_projected_message(left: &ProjectedMessage, right: &ProjectedMessage) -> bool {
+    if left.role != right.role {
+        return false;
+    }
+    match (&left.content, &right.content) {
+        (ProjectedContent::Parts(a), ProjectedContent::Parts(b)) => a == b,
+        (
+            ProjectedContent::Assistant {
+                text: ta,
+                calls: ca,
+                ..
+            },
+            ProjectedContent::Assistant {
+                text: tb,
+                calls: cb,
+                ..
+            },
+        ) => ta == tb && ca == cb,
+        (ProjectedContent::ToolResult(a), ProjectedContent::ToolResult(b)) => {
+            a.call_id == b.call_id && a.content == b.content && a.is_error == b.is_error
+        }
+        _ => false,
+    }
+}
+
+fn recorded_headers(model_id: &str, session_id: &str, phase: &str) -> Value {
+    json!({
+        "x-acp-transport": "stdio-jsonrpc",
+        "x-acp-method": "session/prompt",
+        "x-acp-phase": phase,
+        "x-acp-session": session_id,
+        "x-acp-model": model_id,
+    })
+}

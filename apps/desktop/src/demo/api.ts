@@ -5,6 +5,7 @@ import type {
   ExternalApiSettings,
   LlmCall,
   MagpieCatalog,
+  AcpCatalog,
   Model,
   ModelPrice,
   ModelPriceEntry,
@@ -12,6 +13,7 @@ import type {
   Overview,
   OverviewBucket,
   ProxySettings,
+  RetentionSettings,
   StatisticsStorage,
   TabSettings,
   VisionSettings,
@@ -48,8 +50,14 @@ const magpieModels: MagpieCatalog["models"] = [
   { id: "google/gemini-2.5-pro", magpie_label: "Gemini 2.5 Pro", context_window: 1_048_576, reasoning: true, modalities: { input: ["text", "image"] } },
   { id: "deepseek/deepseek-v3.2", magpie_label: "DeepSeek V3.2", context_window: 128_000, reasoning: false, modalities: { input: ["text"] } },
 ];
+const acpModels: AcpCatalog["models"] = [
+  { id: "gemini-3-pro", name: "Gemini 3 Pro", efforts: ["low", "high"], context_window: 1_000_000, supports_images: true },
+  { id: "gemini-3-flash", name: "Gemini 3 Flash", efforts: [], context_window: 1_000_000, supports_images: true },
+  { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", efforts: ["low", "medium", "high"], context_window: 200_000, supports_images: true },
+];
 let remoteEnabled = false;
 let magpie: MagpieCatalog | null = null;
+let acp: AcpCatalog | null = null;
 let workspaceExtension: WorkspaceExtensionStatus = { state: "missing", installed_version: null, expected_version: "1.1.0", cursor_cli: true };
 const modelPriceMap = new Map<string, ModelPrice>();
 const priceKey = (providerUrl: string, modelId: string) => `${providerUrl}${modelId}`;
@@ -70,6 +78,16 @@ function magpieCursorModels(): Model[] {
   return magpie.models.filter(model => !disabled.includes(model.id)).map((model, index) => ({
     ...createModel({ hash: `magpie-${model.id}`, order: 100 + index, name: model.magpie_label ?? model.id, type: "openai", url: `http://127.0.0.1:${magpie!.port}`, modelId: model.id }),
     gateway_capabilities: { thinking: Boolean(model.reasoning), efforts: model.reasoning ? ["low", "medium", "high"] : [] },
+  }));
+}
+
+function acpCursorModels(): Model[] {
+  if (!acp) return [];
+  const disabled = acp.disabled;
+  return acp.models.filter(model => !disabled.includes(model.id)).map((model, index) => ({
+    ...createModel({ hash: `acp-${model.id}`, order: 200 + index, name: acp!.aliases[model.id] || model.name || model.id, type: "openai", url: "acp://antigravity", modelId: model.id }),
+    group_name: acp!.group_name?.trim() || "Antigravity",
+    gateway_capabilities: { thinking: model.efforts.length > 0, efforts: model.efforts },
   }));
 }
 
@@ -145,6 +163,7 @@ let tabSettings: TabSettings = { mode: "public", address: "" };
 
 let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true, language: "" };
 let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
+let retentionSettings: RetentionSettings = { policy: "90_days", custom_days: 90 };
 
 export function installDemoApi() {
   const nativeFetch = window.fetch.bind(window);
@@ -160,7 +179,7 @@ export function installDemoApi() {
 
     if (path === "/plugins/runtime" && method === "GET") return json({ state: "ready", version: "demo", target: null, phase: null, downloaded_bytes: 0, total_bytes: null, error: null });
     if (path === "/plugins" && method === "GET") return json([]);
-    if (path === "/models" && method === "GET") return json([...models, ...magpieCursorModels()]);
+    if (path === "/models" && method === "GET") return json([...models, ...magpieCursorModels(), ...acpCursorModels()]);
     if (path === "/providers/magpie" && method === "GET") return json(magpie);
     if (path === "/providers/magpie" && method === "POST") {
       magpie = { port: 18_642, models: magpieModels, disabled: magpie?.disabled ?? ["openai/gpt-5.2-mini", "deepseek/deepseek-v3.2"], aliases: magpie?.aliases ?? {}, protocols: magpie?.protocols ?? {}, group_name: magpie?.group_name ?? null, image_model: magpie?.image_model ?? null };
@@ -190,6 +209,34 @@ export function installDemoApi() {
     if (path === "/providers/magpie/selection" && method === "PUT" && magpie) {
       const enabled = body as string[];
       magpie = { ...magpie, disabled: magpie.models.map(model => model.id).filter(id => !enabled.includes(id)) };
+      return empty();
+    }
+    if (path === "/providers/acp" && method === "GET") return json(acp);
+    if (path === "/providers/acp" && method === "POST") {
+      const input = body as { binary_path?: string | null };
+      const binaryPath = input.binary_path?.trim();
+      acp = { binary_path: binaryPath || null, models: acpModels, disabled: acp?.disabled ?? ["gemini-3-flash"], aliases: acp?.aliases ?? {}, group_name: acp?.group_name ?? null, native_agent: acp?.native_agent ?? true };
+      return empty();
+    }
+    if (path === "/providers/acp/customize" && method === "PUT" && acp) {
+      const input = body as { group_name?: string | null; aliases?: Record<string, string>; binary_path?: string; native_agent?: boolean };
+      const aliases = { ...acp.aliases };
+      for (const [id, alias] of Object.entries(input.aliases ?? {})) {
+        if (alias) aliases[id] = alias;
+        else delete aliases[id];
+      }
+      const group = input.group_name?.trim();
+      const binaryPath = input.binary_path?.trim();
+      acp = { ...acp, aliases, group_name: input.group_name === undefined ? acp.group_name : (group && group !== "Antigravity" ? group : null), binary_path: input.binary_path === undefined ? acp.binary_path : (binaryPath || null), native_agent: input.native_agent === undefined ? acp.native_agent : input.native_agent };
+      return json(acp);
+    }
+    if (path === "/providers/acp" && method === "DELETE") {
+      acp = null;
+      return empty();
+    }
+    if (path === "/providers/acp/selection" && method === "PUT" && acp) {
+      const enabled = body as string[];
+      acp = { ...acp, disabled: acp.models.map(model => model.id).filter(id => !enabled.includes(id)) };
       return empty();
     }
     if (path === "/models" && method === "POST") return json(models);
@@ -289,6 +336,12 @@ export function installDemoApi() {
       storage = scope === "all" ? { call_count: 0, trace_count: 0 } : storage;
       return json(storage);
     }
+    if (path === "/settings/storage/compact") return json({ bytes_before: 143_000_000, bytes_after: 128_600_000 });
+    if (path === "/settings/storage/retention" && method === "GET") return json(retentionSettings);
+    if (path === "/settings/storage/retention") {
+      retentionSettings = body as typeof retentionSettings;
+      return json(retentionSettings);
+    }
     if (path === "/settings/proxy" && method === "GET") return json(proxySettings);
     if (path === "/settings/proxy") {
       const next = body as Partial<ProxySettings>;
@@ -364,6 +417,7 @@ function channelName(call: LlmCall): string {
   const model = models.find((candidate) => candidate.model_hash === call.model_hash);
   if (model?.group_name?.trim()) return model.group_name.trim();
   if (call.model_hash?.startsWith("magpie-")) return "Magpie";
+  if (call.model_hash?.startsWith("acp-")) return "Antigravity";
   try {
     return new URL(call.provider_url).hostname;
   } catch {

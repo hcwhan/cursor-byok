@@ -14,6 +14,7 @@ use crate::{
     },
     local_app::CursorHarness,
     plugin::{PluginRegistry, PluginRuntime},
+    provider::acp::AcpPool,
     provider::ProviderRouter,
     search::WebCache,
     store::Store,
@@ -27,6 +28,9 @@ pub struct App {
     registry: TransportRegistry,
     harness: CursorHarness,
     magpie: crate::provider::magpie::Magpie,
+    acp_pool: std::sync::Arc<AcpPool>,
+    acp_agent: std::sync::Arc<crate::provider::acp::AcpAgentManager>,
+    acp_mcp: crate::provider::acp::AcpMcpServer,
     remote: crate::remote::RemoteControl,
     default_prices: crate::pricing::DefaultPrices,
     store: Store,
@@ -73,10 +77,18 @@ impl App {
             config.app_version.clone(),
         )?;
         let clients = crate::network::NetworkClients::new(store.clone());
+        let acp_pool = std::sync::Arc::new(AcpPool::managed(store.clone(), &config.app_version)?);
+        let acp_agent = std::sync::Arc::new(crate::provider::acp::AcpAgentManager::managed(
+            store.clone(),
+            &config.app_version,
+        )?);
+        let acp_mcp = crate::provider::acp::AcpMcpServer::start(config.app_version.clone()).await?;
         let provider = std::sync::Arc::new(ProviderRouter::new(
             store.clone(),
             plugins.clone(),
             clients.clone(),
+            acp_pool.clone(),
+            Some(acp_mcp.clone()),
             config.provider_request_timeout,
             config.provider_stream_idle_timeout,
         ));
@@ -99,6 +111,8 @@ impl App {
             plugins.clone(),
             crate::config::managed_data_dir()?.join("rules"),
             config.app_version.clone(),
+            Some(acp_agent.clone()),
+            Some(acp_mcp.clone()),
         );
         let remote = crate::remote::RemoteControl::new(
             store.clone(),
@@ -109,6 +123,7 @@ impl App {
         let control = control::ControlService::new(
             store.clone(),
             provider,
+            acp_pool.clone(),
             plugin_runtime,
             plugins,
             clients.clone(),
@@ -135,6 +150,9 @@ impl App {
             registry,
             harness,
             magpie: control.magpie().clone(),
+            acp_pool,
+            acp_agent,
+            acp_mcp,
             remote,
             default_prices: control.default_prices().clone(),
             store,
@@ -225,6 +243,9 @@ impl App {
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
+                self.acp_pool.shutdown().await;
+                self.acp_agent.shutdown().await;
+                self.acp_mcp.shutdown();
                 result?;
             },
             () = shutdown.cancelled() => {
@@ -232,6 +253,9 @@ impl App {
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }
+                self.acp_pool.shutdown().await;
+                self.acp_agent.shutdown().await;
+                self.acp_mcp.shutdown();
                 registry.shutdown().await;
                 match tokio::time::timeout(Duration::from_secs(10), &mut server).await {
                     Ok(result) => { result?; }

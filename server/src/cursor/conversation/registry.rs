@@ -36,6 +36,11 @@ pub(crate) struct ConversationDependencies {
     pub semantic: crate::cursor::tools::semantic_search::SemanticPackage,
     /// 本地 rules 服务的 md 存储目录;编译请求上下文时合并其中的规则。
     pub local_rules_dir: Option<std::path::PathBuf>,
+    /// Managed `agy acp` agent sessions for native-agent turns; absent keeps
+    /// every acp- turn on the stateless engine.
+    pub acp_agent: Option<Arc<crate::provider::acp::AcpAgentManager>>,
+    /// The loopback MCP server native-agent turns reach Cursor's tools through.
+    pub acp_mcp: Option<crate::provider::acp::AcpMcpServer>,
 }
 
 struct RegistryInner {
@@ -54,6 +59,7 @@ struct ActiveRun {
 }
 
 impl ConversationRegistry {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
@@ -62,6 +68,8 @@ impl ConversationRegistry {
         semantic: crate::cursor::tools::semantic_search::SemanticPackage,
         local_rules_dir: Option<std::path::PathBuf>,
         plugins: Option<crate::plugin::PluginRegistry>,
+        acp_agent: Option<Arc<crate::provider::acp::AcpAgentManager>>,
+        acp_mcp: Option<crate::provider::acp::AcpMcpServer>,
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
@@ -79,6 +87,8 @@ impl ConversationRegistry {
                     web_cache,
                     semantic,
                     local_rules_dir,
+                    acp_agent,
+                    acp_mcp,
                 },
             }),
         }
