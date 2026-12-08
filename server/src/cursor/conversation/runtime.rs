@@ -888,42 +888,65 @@ fn spawn_run_request(
             && !context.compacting
             && !context.background_completion
         {
-            // Lossless Antigravity ACP -> BYOK handoff: when the previous turn
-            // settled on the native ACP agent, prepend a compact handoff note
-            // to the new turn's runtime message (append-only) and show a notice.
-            if let Some(acp_agent) = dependencies.acp_agent.as_ref() {
-                if let Some(last_native) = acp_agent
+            // Detect BYOK <-> Antigravity ACP transitions on both Path A
+            // (native agent) and Path B (SSH/proxy engine). Path B already
+            // forwards the full append-only canonical history; Path A also
+            // injects a compact handoff reminder on ACP -> BYOK takeover.
+            let curr_is_acp = prepared
+                .model
+                .model_id
+                .starts_with(crate::provider::acp::PREFIX);
+            let prev_model_hash = dependencies
+                .store
+                .last_model_hash(&conversation_id)
+                .await
+                .ok()
+                .flatten();
+            let prev_is_acp = prev_model_hash
+                .as_deref()
+                .is_some_and(|hash| hash.starts_with(crate::provider::acp::PREFIX));
+            let native_matches_head = match dependencies.acp_agent.as_ref() {
+                Some(acp_agent) => acp_agent
                     .last_native_checkpoint(conversation_id.as_str())
                     .await
-                {
-                    if prepared.base_checkpoint_id.0 == last_native {
-                        let reminder = crate::model::ContentPart::Text {
-                            text: crate::provider::acp::handoff::acp_to_byok_reminder().to_owned(),
-                        };
-                        if let Some(runtime_msg) = prepared
-                            .initial_messages
-                            .iter_mut()
-                            .rev()
-                            .find(|msg| msg.origin == crate::model::Origin::Runtime)
+                    .is_some_and(|last_native| prepared.base_checkpoint_id.0 == last_native),
+                None => false,
+            };
+            if curr_is_acp && prev_model_hash.is_some() && !prev_is_acp {
+                let _ = handle.emit(&crate::cursor::protocol::events::server_interaction(
+                    pb::interaction_update::Message::TextDelta(pb::TextDeltaUpdate {
+                        text: crate::provider::acp::handoff::NOTICE_TO_ACP.into(),
+                        is_server_notice: true,
+                    }),
+                ));
+            } else if !curr_is_acp && (prev_is_acp || native_matches_head) {
+                if native_matches_head {
+                    let reminder = crate::model::ContentPart::Text {
+                        text: crate::provider::acp::handoff::acp_to_byok_reminder().to_owned(),
+                    };
+                    if let Some(runtime_msg) = prepared
+                        .initial_messages
+                        .iter_mut()
+                        .rev()
+                        .find(|msg| msg.origin == crate::model::Origin::Runtime)
+                    {
+                        if let crate::model::MessageContent::Parts { parts } =
+                            &mut runtime_msg.content
                         {
-                            if let crate::model::MessageContent::Parts { parts } =
-                                &mut runtime_msg.content
-                            {
-                                // Idempotent so retrying a failed turn with the
-                                // same runtime event id keeps identical content.
-                                if parts.first() != Some(&reminder) {
-                                    parts.insert(0, reminder);
-                                }
+                            // Idempotent so retrying a failed turn with the
+                            // same runtime event id keeps identical content.
+                            if parts.first() != Some(&reminder) {
+                                parts.insert(0, reminder);
                             }
                         }
-                        let _ = handle.emit(&crate::cursor::protocol::events::server_interaction(
-                            pb::interaction_update::Message::TextDelta(pb::TextDeltaUpdate {
-                                text: crate::provider::acp::handoff::NOTICE_TO_BYOK.into(),
-                                is_server_notice: true,
-                            }),
-                        ));
                     }
                 }
+                let _ = handle.emit(&crate::cursor::protocol::events::server_interaction(
+                    pb::interaction_update::Message::TextDelta(pb::TextDeltaUpdate {
+                        text: crate::provider::acp::handoff::NOTICE_TO_BYOK.into(),
+                        is_server_notice: true,
+                    }),
+                ));
             }
             for message in generation.tools.warm_semantic_index(&context.exec).await {
                 let _ = handle.emit(&message);
