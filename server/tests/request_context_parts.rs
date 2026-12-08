@@ -136,6 +136,141 @@ async fn an_inline_context_beside_its_references_is_used_as_sent() {
     registry.shutdown().await;
 }
 
+/// When Cursor's own-request-context mode omits both inline `request_context`
+/// and `request_context_parts`, the server must load the context via
+/// `RequestContextArgs` so workspace paths and environment reach tools and model.
+#[tokio::test]
+async fn omitted_user_message_context_is_loaded_from_cursor() {
+    let (_store_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop("call-1"));
+    let registry = registry(store, &provider);
+
+    let run = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                conversation_state: Some(pb::ConversationStateStructure::default()),
+                action: Some(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::UserMessageAction(
+                        pb::UserMessageAction {
+                            user_message: Some(pb::UserMessage {
+                                text: "hello".into(),
+                                message_id: "omitted-user".into(),
+                                mode: pb::AgentMode::Agent as i32,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )),
+                    ..Default::default()
+                }),
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "fake-model".into(),
+                    ..Default::default()
+                }),
+                conversation_id: Some("omitted-context-conversation".into()),
+                run_id: Some("omitted-request".into()),
+                ..Default::default()
+            },
+        )),
+    };
+
+    let handle = registry.get_or_create("omitted-request").await.unwrap();
+    let mut output = handle.subscribe();
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(run),
+        })
+        .await
+        .unwrap();
+
+    let mut append_seqno = 1;
+    let mut context_requests = 0;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .expect("run finishes within timeout")
+            .expect("output stays open until EndStream");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break;
+        }
+        let reply = match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                if matches!(
+                    exec.message,
+                    Some(pb::exec_server_message::Message::RequestContextArgs(_))
+                ) {
+                    context_requests += 1;
+                    pb::AgentClientMessage {
+                        message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                            pb::ExecClientMessage {
+                                id: exec.id,
+                                exec_id: exec.exec_id,
+                                message: Some(
+                                    pb::exec_client_message::Message::RequestContextResult(
+                                        pb::RequestContextResult {
+                                            result: Some(
+                                                pb::request_context_result::Result::Success(
+                                                    pb::RequestContextSuccess {
+                                                        request_context: Some(pb::RequestContext {
+                                                            env: Some(pb::RequestContextEnv {
+                                                                workspace_paths: vec![
+                                                                    "/home/dev/demo-project".into(),
+                                                                ],
+                                                                ..Default::default()
+                                                            }),
+                                                            ..Default::default()
+                                                        }),
+                                                        ..Default::default()
+                                                    },
+                                                ),
+                                            ),
+                                        },
+                                    ),
+                                ),
+                                ..Default::default()
+                            },
+                        )),
+                    }
+                } else {
+                    continue;
+                }
+            }
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => kv_reply(
+                kv.id,
+                pb::kv_client_message::Message::SetBlobResult(pb::SetBlobResult { error: None }),
+            ),
+            _ => continue,
+        };
+        handle
+            .command(TransportCommand::Append {
+                seqno: append_seqno,
+                message: Box::new(reply),
+            })
+            .await
+            .unwrap();
+        append_seqno += 1;
+    }
+
+    assert_eq!(
+        context_requests, 1,
+        "omitted inline context must be fetched from Cursor via RequestContextArgs"
+    );
+    let requests = provider.requests();
+    assert!(
+        requests[0]
+            .history
+            .iter()
+            .any(|message| message.message_id.starts_with("request-context:")
+                && format!("{:?}", message.content).contains("/home/dev/demo-project")),
+        "the fetched workspace path must reach the model in request-context"
+    );
+
+    registry.shutdown().await;
+}
+
 struct Drive {
     blob_gets: usize,
 }

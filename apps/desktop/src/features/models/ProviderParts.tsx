@@ -1,5 +1,6 @@
 //! Pieces shared by the provider list and provider pages: icons, the breadcrumb title, and a model row.
 import type { ReactNode } from "react";
+import antigravityLogo from "../../shared/assets/provider-icons/antigravity.png";
 import magpieLogo from "../../shared/assets/provider-icons/magpie.png";
 import { Icon } from "../../shared/ui/Icon";
 import { checkIcon, chevronRightIcon, providerIcon } from "../../shared/ui/icons";
@@ -15,7 +16,7 @@ export function contextLabel(tokens: number) {
 
 export function ProviderIcon({ provider, size = "1.15em" }: { provider: CursorProvider | typeof MAGPIE_PROVIDER | typeof ACP_PROVIDER; size?: `${number}em` }) {
   if (provider === MAGPIE_PROVIDER) return <Icon className={`${styles.logo} ${styles.magpieLogo}`} src={magpieLogo} size={size} />;
-  if (provider === ACP_PROVIDER) return <Icon className={styles.logo} mask={brandIconUrl("google")} icon={providerIcon} size={size} />;
+  if (provider === ACP_PROVIDER) return <Icon className={styles.logo} src={antigravityLogo} size={size} />;
   if (provider.kind === "plugin") return <Icon className={styles.logo} src={provider.iconSrc} size={size} />;
   return <Icon className={provider.brand === "claude" ? styles.claudeLogo : styles.logo} mask={brandIconUrl(provider.brand)} icon={providerIcon} size={size} />;
 }

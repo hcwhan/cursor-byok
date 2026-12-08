@@ -98,6 +98,11 @@ Keep BYOK and Magpie on the desktop machine. In an SSH window run **BYOK: Check 
 - `remote.SSH.serverShutdownTimeout` defaults to 300 seconds after the last client disconnects. For a single-user host, tune it to your reconnect frequency. `remote.SSH.localServerDownload` set to `always` downloads on the desktop and transfers the archive to the remote. `off` downloads on the remote. `auto` uses the desktop when the remote download fails.
 - With Cursor 3.31.15 / Remote SSH 1.1.17, the Linux/macOS startup script keeps the five most recent entries per architecture and skips running versions. The product configuration in this release sets the default location to `~/.cursor-server`. Check previous `remote.SSH.serverInstallPath` locations too. On the remote host, use `du -sh ~/.cursor-server/bin/*/* 2>/dev/null` for build disk usage and `ps -u "$(id -un)" -o pid,ppid,rss,comm` for your processes' resident memory.
 
+## Browser DevTools extension & Ago Lite
+
+- **Grok Build DevTools Bridge (bundled companion extension):** open-sourced under [apps/browser-extension/](apps/browser-extension/README.md) and packaged with every GitHub Release as `grok-build-devtools-browser-<version>.zip`. Unzip and load it in Chrome/Edge (`chrome://extensions` with Developer mode); it connects to your local Grok BYOK automatically without pairing and isolates pages inside Chrome's blue **Grok Build** tab group.
+- **[Ago Lite (`ago-browser`)](https://github.com/zkldwxz/ago-browser) (recommended standalone browser MCP):** if you want a more general-purpose, dedicated browser extension and standalone MCP server that works across any MCP client, use our standalone open-source project **Ago Lite** — it lets multiple agents share your daily Chrome/Edge/Chromium via named tab groups with visible on-page click feedback.
+
 ## Tab completion
 
 Cursor Tab is a separate service; it does not go through your chat model channel. In **System Settings → TAB**:

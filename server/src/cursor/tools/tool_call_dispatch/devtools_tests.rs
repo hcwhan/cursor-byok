@@ -329,14 +329,51 @@ async fn the_approval_question_is_english_without_a_store() {
 }
 
 #[test]
-fn browser_cards_show_an_action_title_instead_of_the_wire_name() {
-    let call = call("browser_nav", json!({"url":"https://example.com"}));
-    let card = crate::cursor::tools::codec::render_tool_call(&call, false).unwrap();
+fn browser_cards_map_onto_native_browser_actions_or_rich_mcp_cards() {
+    let nav = call(
+        "browser_nav",
+        json!({"action": "open", "url": "https://example.com"}),
+    );
+    let card = crate::cursor::tools::codec::render_tool_call(&nav, false).unwrap();
     let Some(pb::tool_call::Tool::McpToolCall(card)) = card.tool else {
         panic!("expected browser MCP card")
     };
+    let args = card.args.unwrap();
     assert_eq!(card.description.as_deref(), Some("打开网页"));
-    assert_eq!(card.args.unwrap().tool_name, "browser_nav");
+    assert_eq!(args.tool_name, "browser_navigate");
+    assert_eq!(args.provider_identifier, "cursor-devtools");
+
+    let list_tabs = call("browser_nav", json!({"action": "list"}));
+    let Some(pb::tool_call::Tool::McpToolCall(tabs_card)) =
+        crate::cursor::tools::codec::render_tool_call(&list_tabs, false)
+            .unwrap()
+            .tool
+    else {
+        panic!("expected browser tabs card")
+    };
+    assert_eq!(tabs_card.args.unwrap().tool_name, "browser_tabs");
+
+    let read_shot = call("browser_read", json!({"action": "screenshot"}));
+    let Some(pb::tool_call::Tool::McpToolCall(shot_card)) =
+        crate::cursor::tools::codec::render_tool_call(&read_shot, false)
+            .unwrap()
+            .tool
+    else {
+        panic!("expected screenshot card")
+    };
+    assert_eq!(shot_card.args.unwrap().tool_name, "browser_take_screenshot");
+
+    let history = call("browser_history", json!({"kind": "page"}));
+    let Some(pb::tool_call::Tool::McpToolCall(history_card)) =
+        crate::cursor::tools::codec::render_tool_call(&history, false)
+            .unwrap()
+            .tool
+    else {
+        panic!("expected history MCP card")
+    };
+    let history_args = history_card.args.unwrap();
+    assert_eq!(history_args.tool_name, "查看浏览记录");
+    assert_eq!(history_args.provider_identifier, "cursor-devtools");
 }
 
 #[tokio::test]

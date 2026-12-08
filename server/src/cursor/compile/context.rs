@@ -25,19 +25,22 @@ use crate::{
 /// the parts are read there by Blob ID (once: the store keeps them under that
 /// ID). Asking Cursor to rebuild the whole context instead is a second round
 /// trip that Cursor sometimes leaves unanswered, so a turn waited with no
-/// reply. Only a background completion carries no context and is rebuilt.
+/// reply. When a Run arrives with neither inline context nor part references
+/// (background completions, or clients using own-request-context mode), ask
+/// Cursor for the context via `RequestContextArgs`.
 pub async fn hydrate(
     request: &pb::AgentRunRequest,
     blobs: &BlobSynchronizer,
     context_sync: &RequestContextSynchronizer,
 ) -> Result<pb::RequestContext> {
-    let mut context = request_context(request).cloned().unwrap_or_default();
+    let inline = request_context(request);
+    let mut context = inline.cloned().unwrap_or_default();
     let Some(parts) = request
         .action
         .as_ref()
         .and_then(|action| action.request_context_parts.as_ref())
     else {
-        if is_background_completion(request) {
+        if inline.is_none() && needs_remote_context(request) {
             return context_sync
                 .load(request.conversation_id.as_deref().unwrap_or_default())
                 .await;
@@ -99,13 +102,18 @@ pub async fn hydrate(
     Ok(context)
 }
 
-fn is_background_completion(request: &pb::AgentRunRequest) -> bool {
+fn needs_remote_context(request: &pb::AgentRunRequest) -> bool {
     matches!(
         request
             .action
             .as_ref()
             .and_then(|action| action.action.as_ref()),
-        Some(pb::conversation_action::Action::BackgroundTaskCompletionAction(_))
+        Some(
+            pb::conversation_action::Action::BackgroundTaskCompletionAction(_)
+                | pb::conversation_action::Action::UserMessageAction(_)
+                | pb::conversation_action::Action::ExecutePlanAction(_)
+                | pb::conversation_action::Action::ResumeAction(_)
+        )
     )
 }
 
@@ -191,6 +199,9 @@ pub fn request_context(request: &pb::AgentRunRequest) -> Option<&pb::RequestCont
                 action.request_context.as_ref()
             }
             pb::conversation_action::Action::ExecutePlanAction(action) => {
+                action.request_context.as_ref()
+            }
+            pb::conversation_action::Action::ResumeAction(action) => {
                 action.request_context.as_ref()
             }
             _ => None,

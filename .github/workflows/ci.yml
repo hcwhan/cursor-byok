@@ -67,6 +67,9 @@ jobs:
       - name: Check workspace symbol extension
         run: npm --prefix apps/workspace-symbols run check
 
+      - name: Check browser DevTools extension
+        run: npm --prefix apps/browser-extension run check
+
       - name: Check release workflow scripts
         run: node --test .github/scripts/*.test.mjs
 

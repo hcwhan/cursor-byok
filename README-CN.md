@@ -111,6 +111,11 @@ ssh -NT -o ExitOnForwardFailure=yes \
 - `remote.SSH.serverShutdownTimeout` 默认 300 秒，从最后一个客户端断开后开始计时。单人远端可按实际重连频率缩短。`remote.SSH.localServerDownload` 的 `always` 会让桌面下载安装包再传到服务器，`off` 让远端自行下载，`auto` 则在远端下载失败后回到桌面下载。
 - 在 Cursor 3.31.15 / Remote SSH 1.1.17 中，Linux/macOS 启动脚本每个架构目录保留最近五项，并跳过正在运行的版本。默认目录以客户端产品配置为准，该版本为 `~/.cursor-server`。如果曾设置 `remote.SSH.serverInstallPath`，也检查旧路径。远端可用 `du -sh ~/.cursor-server/bin/*/* 2>/dev/null` 查看各版本磁盘占用，用 `ps -u "$(id -un)" -o pid,ppid,rss,comm` 查看当前用户进程的 RSS。磁盘目录存在和进程仍占用内存是两项不同的观测。
 
+## 浏览器调试扩展与 Ago Lite
+
+- **Grok Build DevTools Bridge（内置配套扩展）：** 源码已开源在 [apps/browser-extension/](apps/browser-extension/README.md)，每次发版都会随 GitHub Releases 一起打包为 `grok-build-devtools-browser-<version>.zip`。解压后在 Chrome / Edge 的扩展管理页加载即可自动连接本机 Grok BYOK，无需配对，通过蓝色 **Grok Build** 标签组安全控制可见网页与 DevTools 调试。详情见 [docs/cursor-devtools.md](docs/cursor-devtools.md)。
+- **[Ago Lite (`ago-browser`)](https://github.com/zkldwxz/ago-browser)（推荐独立浏览器 MCP）：** 如果你需要更通用、更专注的浏览器扩展与独立 MCP 服务，推荐使用我们独立维护的开源项目 **Ago Lite**。它支持在日常 Chrome / Edge / Chromium 中通过**命名标签组**让多个智能体独立或协同工作，提供可视化点击反馈，并可作为标准 MCP 接入任意智能体客户端。
+
 ## TAB 补全
 
 Cursor 的 Tab 补全走独立 TAB 服务，不经过对话模型通道。在 **系统设置 → TAB 设置** 中选择：

@@ -16,6 +16,29 @@ jobs:
     permissions:
       contents: read
 
+  browser_extension:
+    name: Package browser DevTools extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check and package browser DevTools extension
+        run: |
+          npm --prefix apps/browser-extension run check
+          mkdir -p browser-ext
+          zip_path="${PWD}/browser-ext/grok-build-devtools-browser.zip"
+          (cd apps/browser-extension && zip -r "${zip_path}" manifest.json background.js group.js operations.js policy.js recording.js popup.html popup.css popup.js README.md)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grok-build-devtools-browser
+          path: browser-ext/grok-build-devtools-browser.zip
+          if-no-files-found: error
+
   build:
     name: Build (${{ matrix.platform }})
     strategy:

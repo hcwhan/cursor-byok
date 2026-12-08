@@ -2,6 +2,7 @@
 mod agent;
 mod binary;
 mod connection;
+pub(crate) mod handoff;
 mod mcp_server;
 mod pool;
 mod provider;

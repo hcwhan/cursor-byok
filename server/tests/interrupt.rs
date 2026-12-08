@@ -1633,6 +1633,7 @@ fn client_run_for_model_with_state(
                                 mode: pb::AgentMode::Agent as i32,
                                 ..Default::default()
                             }),
+                            request_context: Some(pb::RequestContext::default()),
                             ..Default::default()
                         },
                     )),
@@ -1915,7 +1916,9 @@ fn runtime_unsupported_action() -> pb::AgentClientMessage {
         message: Some(pb::agent_client_message::Message::ConversationAction(
             pb::ConversationAction {
                 action: Some(pb::conversation_action::Action::ResumeAction(
-                    pb::ResumeAction::default(),
+                    pb::ResumeAction {
+                        request_context: Some(pb::RequestContext::default()),
+                    },
                 )),
                 ..Default::default()
             },
@@ -1935,6 +1938,7 @@ fn runtime_user_message() -> pb::AgentClientMessage {
                             mode: pb::AgentMode::Agent as i32,
                             ..Default::default()
                         }),
+                        request_context: Some(pb::RequestContext::default()),
                         ..Default::default()
                     },
                 )),

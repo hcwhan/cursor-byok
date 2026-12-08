@@ -46,6 +46,148 @@ pub(crate) fn card_title(server: &str, tool: &str) -> Option<&'static str> {
     })
 }
 
+/// Presentation metadata for a `cursor-devtools` tool card. Never used for dispatch.
+pub(crate) struct CardPresentation {
+    pub(crate) tool_name: String,
+    pub(crate) display_name: String,
+    pub(crate) description: String,
+    pub(crate) args: serde_json::Map<String, Value>,
+}
+
+fn str_arg<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> &'a str {
+    map.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// Maps `cursor-devtools` calls onto Grok Build's native browser-action cards
+/// (which render localized action verbs, details, and inline screenshots) or
+/// standard MCP cards (with server icon + Chinese title, avoiding the bare
+/// `browser_*` fallback that drops details).
+pub(crate) fn card_presentation(
+    server: &str,
+    tool: &str,
+    arguments: Option<&serde_json::Map<String, Value>>,
+) -> Option<CardPresentation> {
+    let title = card_title(server, tool)?;
+    let mut args = arguments.cloned().unwrap_or_default();
+    let tool_name: &str = match tool {
+        "browser_nav" => match str_arg(&args, "action") {
+            "list" => "browser_tabs",
+            "open" => {
+                if !str_arg(&args, "url").is_empty() {
+                    "browser_navigate"
+                } else {
+                    "browser_new_tab"
+                }
+            }
+            "navigate" => "browser_navigate",
+            "select" => "browser_switch_tab",
+            "reload" => "browser_reload",
+            "back" => "browser_navigate_back",
+            "forward" => "browser_navigate_forward",
+            "close" => "browser_close_tab",
+            _ if !str_arg(&args, "url").is_empty() => "browser_navigate",
+            _ => "browser_tabs",
+        },
+        "browser_read" => match str_arg(&args, "action") {
+            "screenshot" => "browser_take_screenshot",
+            "evaluate" => "browser_evaluate",
+            _ => "browser_snapshot",
+        },
+        "browser_act" => {
+            let first_step = args
+                .get("steps")
+                .and_then(Value::as_array)
+                .and_then(|steps| steps.first())
+                .and_then(Value::as_object)
+                .cloned();
+            match first_step
+                .as_ref()
+                .and_then(|step| step.get("action"))
+                .and_then(Value::as_str)
+            {
+                Some("click") => {
+                    if let Some(selector) = first_step
+                        .as_ref()
+                        .and_then(|step| step.get("selector"))
+                        .cloned()
+                    {
+                        args.entry("element").or_insert(selector);
+                    }
+                    "browser_click"
+                }
+                Some("input") => {
+                    if let Some(step) = first_step.as_ref() {
+                        if let Some(text) = step.get("text").cloned() {
+                            args.entry("text").or_insert(text);
+                        }
+                        if let Some(selector) = step.get("selector").cloned() {
+                            args.entry("element").or_insert(selector);
+                        }
+                    }
+                    "browser_type"
+                }
+                Some("key") => {
+                    if let Some(key) = first_step
+                        .as_ref()
+                        .and_then(|step| step.get("key"))
+                        .cloned()
+                    {
+                        args.entry("key").or_insert(key);
+                    }
+                    "browser_press_key"
+                }
+                Some("scroll") => "browser_scroll",
+                Some("wait") => {
+                    if let Some(text) = first_step
+                        .as_ref()
+                        .and_then(|step| step.get("text"))
+                        .cloned()
+                    {
+                        args.entry("text").or_insert(text);
+                    }
+                    "browser_wait"
+                }
+                Some("dialog") => {
+                    if let Some(accept) = first_step
+                        .as_ref()
+                        .and_then(|step| step.get("accept"))
+                        .cloned()
+                    {
+                        args.entry("accept").or_insert(accept);
+                    }
+                    "browser_handle_dialog"
+                }
+                _ => title,
+            }
+        }
+        "browser_network" => "browser_network_requests",
+        "browser_history" => match str_arg(&args, "kind") {
+            "console" => "browser_console_messages",
+            "network" => "browser_network_requests",
+            _ => title,
+        },
+        "browser_performance" => match str_arg(&args, "action") {
+            "start" => "browser_profile_start",
+            "stop" => "browser_profile_stop",
+            _ => title,
+        },
+        "browser_emulate" => {
+            if args.contains_key("width") && args.contains_key("height") {
+                "browser_resize"
+            } else {
+                title
+            }
+        }
+        _ => title,
+    };
+    Some(CardPresentation {
+        tool_name: tool_name.into(),
+        display_name: title.into(),
+        description: title.into(),
+        args,
+    })
+}
+
 pub(crate) fn has_tool(name: &str) -> bool {
     TOOLS.iter().any(|tool| tool.name == name)
 }

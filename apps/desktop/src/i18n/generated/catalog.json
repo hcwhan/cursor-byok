@@ -1819,6 +1819,18 @@
         }
       ]
     },
+    "31a9f5e75b069b51": {
+      "source": "装好扩展就会自动连接，不用配对。Grok Build 会自己打开网页，或把你已打开的网页放进蓝色「Grok Build」标签组；拖出标签组就收回了。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 22,
+          "column": 19
+        }
+      ]
+    },
     "3260348163d03b8e": {
       "source": "留空保持不变",
       "kind": "text",
@@ -4309,18 +4321,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 120,
           "column": 25
-        }
-      ]
-    },
-    "835393b2b33bb979": {
-      "source": "装好扩展就会自动连接，不用配对。Cursor 会自己打开网页，或把你已打开的网页放进蓝色「Cursor」标签组；拖出标签组就收回了。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 22,
-          "column": 19
         }
       ]
     },

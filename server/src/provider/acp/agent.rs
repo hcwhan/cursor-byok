@@ -84,6 +84,10 @@ pub(crate) struct StoredAgentSession {
     pub cwd: String,
     #[serde(default)]
     pub touched_ms: i64,
+    #[serde(default)]
+    pub synced_checkpoint_id: Option<i64>,
+    #[serde(default)]
+    pub last_native_checkpoint_id: Option<i64>,
 }
 
 /// One `session/update` notification (or the plan/usage variants) as the
@@ -468,6 +472,44 @@ impl AcpAgentManager {
         Ok(active)
     }
 
+    /// Directory backing the agent's isolated `--gemini-dir` home.
+    pub(crate) fn gemini_dir(&self) -> &std::path::Path {
+        &self.inner.gemini_dir
+    }
+
+    /// Last Cursor checkpoint this conversation's `agy` session has already seen.
+    pub(crate) async fn synced_checkpoint(&self, conversation_id: &str) -> Option<i64> {
+        self.stored(conversation_id)
+            .await
+            .and_then(|stored| stored.synced_checkpoint_id)
+    }
+
+    /// Last Cursor checkpoint written by this conversation's native ACP agent.
+    pub(crate) async fn last_native_checkpoint(&self, conversation_id: &str) -> Option<i64> {
+        self.stored(conversation_id)
+            .await
+            .and_then(|stored| stored.last_native_checkpoint_id)
+    }
+
+    /// Records the settled checkpoint after a completed native ACP turn so
+    /// subsequent BYOK→ACP and ACP→BYOK transitions know the exact boundary.
+    pub(crate) async fn mark_synced(&self, conversation_id: &str, checkpoint_id: i64) {
+        // Ensure the persisted cache is loaded before mutating.
+        let _ = self.stored(conversation_id).await;
+        let mut persisted = self.inner.persisted.lock().await;
+        let Some(sessions) = persisted.as_mut() else {
+            return;
+        };
+        if let Some(entry) = sessions.get_mut(conversation_id) {
+            entry.synced_checkpoint_id = Some(checkpoint_id);
+            entry.last_native_checkpoint_id = Some(checkpoint_id);
+            entry.touched_ms = now_ms();
+            if let Err(error) = self.inner.store.save_acp_agent_sessions(sessions).await {
+                tracing::warn!(%error, "cannot persist ACP synced checkpoint");
+            }
+        }
+    }
+
     async fn stored(&self, conversation_id: &str) -> Option<StoredAgentSession> {
         let mut persisted = self.inner.persisted.lock().await;
         if persisted.is_none() {
@@ -490,6 +532,10 @@ impl AcpAgentManager {
         let Some(sessions) = persisted.as_mut() else {
             return;
         };
+        let previous = sessions.get(&request.conversation_id).cloned();
+        let resumed_same = previous
+            .as_ref()
+            .is_some_and(|prev| prev.session_id == agy_session_id);
         sessions.insert(
             request.conversation_id.clone(),
             StoredAgentSession {
@@ -497,6 +543,14 @@ impl AcpAgentManager {
                 session_id: agy_session_id.to_owned(),
                 cwd: request.cwd.to_string_lossy().into_owned(),
                 touched_ms: now_ms(),
+                synced_checkpoint_id: if resumed_same {
+                    previous.as_ref().and_then(|prev| prev.synced_checkpoint_id)
+                } else {
+                    None
+                },
+                last_native_checkpoint_id: previous
+                    .as_ref()
+                    .and_then(|prev| prev.last_native_checkpoint_id),
             },
         );
         if sessions.len() > MAX_STORED_SESSIONS {

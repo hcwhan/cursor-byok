@@ -174,7 +174,8 @@ pub(crate) async fn run(
             return finish(TransportFinish::Failed(error));
         }
     };
-    let mut checkpoint_id = claimed.head_checkpoint_id;
+    let prior_checkpoint_id = claimed.head_checkpoint_id;
+    let mut checkpoint_id = prior_checkpoint_id;
     for message in &prepared.initial_messages {
         match store
             .append_message_once(&conversation_id, &run_id, checkpoint_id, message)
@@ -195,7 +196,7 @@ pub(crate) async fn run(
         }
     }
 
-    let prompt = turn_prompt(&prepared, &context);
+    let mut prompt = turn_prompt(&prepared, &context);
     if prompt.is_empty() {
         let _ = store
             .finish_run(
@@ -247,6 +248,42 @@ pub(crate) async fn run(
             }
         }
     };
+
+    // Lossless BYOK -> Antigravity ACP handoff: if prior turns ran on another
+    // provider since this agy session last observed the conversation, export
+    // the full unseen branch and prepend a compact `<system-reminder>`.
+    if let Ok(prior_messages) = store.load_checkpoint_messages(prior_checkpoint_id).await {
+        let synced_cp = plan
+            .manager
+            .synced_checkpoint(conversation_id.as_str())
+            .await;
+        let synced_messages = match synced_cp {
+            Some(cp) => store
+                .load_checkpoint_messages(crate::model::CheckpointId(cp))
+                .await
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let unseen = acp::handoff::unseen_messages(&prior_messages, &synced_messages);
+        if acp::handoff::has_conversational_content(unseen) {
+            let handoff_dir = plan.manager.gemini_dir().join("handoff");
+            let transcript =
+                acp::handoff::write_transcript(&handoff_dir, conversation_id.as_str(), unseen);
+            if let Some(reminder) = acp::handoff::byok_to_acp_reminder(
+                unseen,
+                synced_cp.is_some(),
+                transcript.as_deref(),
+            ) {
+                prompt.insert(0, json!({"type": "text", "text": reminder}));
+                let _ = handle.emit(&events::server_interaction(
+                    pb::interaction_update::Message::TextDelta(pb::TextDeltaUpdate {
+                        text: acp::handoff::NOTICE_TO_ACP.into(),
+                        is_server_notice: true,
+                    }),
+                ));
+            }
+        }
+    }
 
     let provider_call_index = match store.begin_provider_call(&run_id).await {
         Ok(index) => index,
@@ -384,6 +421,9 @@ pub(crate) async fn run(
                 FinishReason::Stop
             };
             let _ = recorder.completed(reason).await;
+            plan.manager
+                .mark_synced(conversation_id.as_str(), checkpoint_id.0)
+                .await;
             let _ = store
                 .finish_run(&run_id, RunStatus::Completed, turn.turn_usage, None)
                 .await;
@@ -507,12 +547,19 @@ impl NativeTurn {
             self.text_open = false;
         }
         self.presentation.finish_model_attempt();
+        let mut assistant_text = std::mem::take(&mut self.response_text);
+        if let Some(summary) = self.native_tools_summary() {
+            if !assistant_text.is_empty() {
+                assistant_text.push_str("\n\n");
+            }
+            assistant_text.push_str(&summary);
+        }
         let assistant = CanonicalMessage {
             message_id: format!("{run_id}:assistant:acp"),
             role: Role::Assistant,
             origin: Origin::Assistant,
             content: MessageContent::Assistant {
-                text: std::mem::take(&mut self.response_text),
+                text: assistant_text,
                 thinking: std::mem::take(&mut self.response_thinking),
                 tool_round_id: None,
                 replay_state: None,
@@ -523,7 +570,10 @@ impl NativeTurn {
         *checkpoint_id = store
             .append_checkpoint(conversation_id, run_id, *checkpoint_id, &[assistant])
             .await?;
-        checkpoint.record_context_tokens(self.context_tokens);
+        checkpoint.record_context_tokens(self.context_tokens.or_else(|| {
+            self.turn_usage
+                .and_then(|usage| usage.measured_context_tokens())
+        }));
         let messages = store.load_checkpoint_messages(*checkpoint_id).await?;
         let settled = checkpoint
             .settled(&messages, mode, &self.presentation.take())
@@ -531,6 +581,31 @@ impl NativeTurn {
         self.handle.emit(&events::turn_ended(self.turn_usage))?;
         checkpoint.publish(&self.handle, &settled).await?;
         Ok(())
+    }
+
+    fn native_tools_summary(&self) -> Option<String> {
+        let mut ordered = self.cards.values().collect::<Vec<_>>();
+        ordered.sort_by_key(|card| card.call.index);
+        let rows: Vec<(&str, &str, String, String)> = ordered
+            .into_iter()
+            .map(|card| {
+                let target = card
+                    .latest
+                    .path()
+                    .or_else(|| {
+                        (!card.latest.title.trim().is_empty()).then(|| card.latest.title.clone())
+                    })
+                    .unwrap_or_default();
+                let output = card.latest.output();
+                let status = if card.latest.status.is_empty() {
+                    "completed"
+                } else {
+                    card.latest.status.as_str()
+                };
+                (card.call.name.as_str(), status, target, output)
+            })
+            .collect();
+        acp::handoff::native_tools_summary(&rows)
     }
 
     async fn agent_event(&mut self, event: AgentEvent) -> Result<()> {

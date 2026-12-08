@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     model::{
         ContentPart, ModelInvocation, ModelRequest, ProjectedContent, ProjectedMessage, Role,
-        ToolDefinition, ToolResultContent,
+        ToolDefinition, ToolResultContent, Usage,
     },
     provider::{CallRecorder, FinishReason, ModelEvent},
     Error, Result,
@@ -82,6 +82,7 @@ enum PromptSignal {
     RawNotification(Value),
     ThinkingDelta(String),
     TextDelta(String),
+    ContextUsage(u64),
     Finished(Result<Value>),
 }
 
@@ -106,6 +107,7 @@ struct SuspendedSession {
     pending_calls: HashMap<String, oneshot::Sender<Value>>,
     events_rx: mpsc::UnboundedReceiver<PromptSignal>,
     tool_calls_rx: mpsc::UnboundedReceiver<PendingToolCall>,
+    latest_context_used: Option<u64>,
     _mcp_guard: Option<McpEndpointGuard>,
     last_used: Instant,
 }
@@ -400,6 +402,7 @@ async fn run_inner(
                     history_before_reply: request.history,
                     events_rx: suspended.events_rx,
                     tool_calls_rx: suspended.tool_calls_rx,
+                    latest_context_used: suspended.latest_context_used,
                     mcp_guard: suspended._mcp_guard,
                 },
                 recorder,
@@ -491,6 +494,7 @@ async fn run_inner(
             history_before_reply: request.history,
             events_rx,
             tool_calls_rx,
+            latest_context_used: None,
             mcp_guard,
         },
         recorder,
@@ -507,6 +511,7 @@ struct ActiveTurn {
     history_before_reply: Vec<ProjectedMessage>,
     events_rx: mpsc::UnboundedReceiver<PromptSignal>,
     tool_calls_rx: mpsc::UnboundedReceiver<PendingToolCall>,
+    latest_context_used: Option<u64>,
     mcp_guard: Option<McpEndpointGuard>,
 }
 
@@ -543,6 +548,7 @@ async fn consume_turn(
                         &mut text_open,
                         &mut reply_thinking,
                         &mut reply_text,
+                        &mut active.latest_context_used,
                         output,
                     ).await? {
                         return finish_completed(
@@ -593,6 +599,7 @@ async fn consume_turn(
                     pending_calls.insert(pending.call_id, pending.reply);
                 }
 
+                let latest_context_used = active.latest_context_used;
                 sessions
                     .put_suspended(SuspendedSession {
                         connection: active.connection,
@@ -601,10 +608,23 @@ async fn consume_turn(
                         pending_calls,
                         events_rx: active.events_rx,
                         tool_calls_rx: active.tool_calls_rx,
+                        latest_context_used,
                         _mcp_guard: active.mcp_guard,
                         last_used: Instant::now(),
                     })
                     .await;
+                if let Some(used) = latest_context_used {
+                    // Report live context occupancy between suspended tool
+                    // rounds without double-counting billed prompt totals.
+                    emit(
+                        output,
+                        ModelEvent::Usage(Usage {
+                            context_input_tokens: Some(used),
+                            ..Default::default()
+                        }),
+                    )
+                    .await?;
+                }
                 emit(output, ModelEvent::Done(FinishReason::ToolUse)).await?;
                 return Ok(());
             }
@@ -620,6 +640,7 @@ async fn consume_turn(
                     &mut text_open,
                     &mut reply_thinking,
                     &mut reply_text,
+                    &mut active.latest_context_used,
                     output,
                 ).await? {
                     return finish_completed(
@@ -638,6 +659,7 @@ async fn consume_turn(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_signal(
     signal: PromptSignal,
     recorder: &Option<CallRecorder>,
@@ -645,6 +667,7 @@ async fn handle_signal(
     text_open: &mut bool,
     reply_thinking: &mut String,
     reply_text: &mut String,
+    latest_context_used: &mut Option<u64>,
     output: &mpsc::Sender<Result<ModelEvent>>,
 ) -> Result<Option<Result<Value>>> {
     match signal {
@@ -678,6 +701,10 @@ async fn handle_signal(
             emit(output, ModelEvent::TextDelta(delta)).await?;
             Ok(None)
         }
+        PromptSignal::ContextUsage(used) => {
+            *latest_context_used = Some(used);
+            Ok(None)
+        }
         PromptSignal::Finished(result) => Ok(Some(result)),
     }
 }
@@ -701,8 +728,15 @@ async fn finish_completed(
         }
     };
     close_blocks(thinking_open, text_open, output).await?;
-    if let Some(usage) = result.get("usage") {
-        emit(output, ModelEvent::Usage(acp_usage(usage))).await?;
+    let mut usage = result.get("usage").map(acp_usage);
+    if let Some(used) = active.latest_context_used {
+        let entry = usage.get_or_insert_with(Usage::default);
+        if entry.context_input_tokens.is_none() {
+            entry.context_input_tokens = Some(used);
+        }
+    }
+    if let Some(usage) = usage {
+        emit(output, ModelEvent::Usage(usage)).await?;
     }
     let stop_reason = result.get("stopReason").and_then(Value::as_str);
     let reason = if stop_reason == Some("max_tokens") {
@@ -818,19 +852,40 @@ fn forward_notification(
         return true;
     }
     let update = params.get("update").unwrap_or(&Value::Null);
-    let text = update
-        .get("content")
-        .and_then(|content| content.get("text"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if text.is_empty() {
-        return true;
-    }
     match update.get("sessionUpdate").and_then(Value::as_str) {
-        Some("agent_thought_chunk") => tx
-            .send(PromptSignal::ThinkingDelta(text.to_owned()))
-            .is_ok(),
-        Some("agent_message_chunk") => tx.send(PromptSignal::TextDelta(text.to_owned())).is_ok(),
+        Some("usage_update") => {
+            if let Some(used) = update
+                .get("used")
+                .and_then(Value::as_u64)
+                .filter(|used| *used > 0)
+            {
+                return tx.send(PromptSignal::ContextUsage(used)).is_ok();
+            }
+            true
+        }
+        Some("agent_thought_chunk") => {
+            let text = update
+                .get("content")
+                .and_then(|content| content.get("text"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if text.is_empty() {
+                return true;
+            }
+            tx.send(PromptSignal::ThinkingDelta(text.to_owned()))
+                .is_ok()
+        }
+        Some("agent_message_chunk") => {
+            let text = update
+                .get("content")
+                .and_then(|content| content.get("text"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if text.is_empty() {
+                return true;
+            }
+            tx.send(PromptSignal::TextDelta(text.to_owned())).is_ok()
+        }
         _ => true,
     }
 }
@@ -891,16 +946,13 @@ async fn setup_fresh_session(
 }
 
 fn session_system_append(instructions: &str, has_client_tools: bool) -> Option<String> {
+    const CLIENT_TOOLS_GUIDANCE: &str = "When external tools are needed, call the provided `client` MCP tools. For `client` tool calls, use paths from the user's `<user_info>` Workspace Path or relative paths within that workspace.";
     let trimmed = instructions.trim();
     match (trimmed.is_empty(), has_client_tools) {
         (true, false) => None,
         (false, false) => Some(trimmed.to_owned()),
-        (true, true) => {
-            Some("When external tools are needed, call the provided `client` MCP tools.".into())
-        }
-        (false, true) => Some(format!(
-            "{trimmed}\n\nWhen external tools are needed, call the provided `client` MCP tools."
-        )),
+        (true, true) => Some(CLIENT_TOOLS_GUIDANCE.into()),
+        (false, true) => Some(format!("{trimmed}\n\n{CLIENT_TOOLS_GUIDANCE}")),
     }
 }
 

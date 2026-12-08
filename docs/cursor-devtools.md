@@ -1,6 +1,8 @@
 # Cursor DevTools 与调用统计
 
-BYOK 会自动在 Cursor 会话中提供 `cursor-devtools` MCP。Chrome 配套扩展负责浏览器调试，安装在使用 Cursor 的桌面。扩展独立维护和分发。
+BYOK 会自动在会话中提供 `cursor-devtools` MCP。Chrome 配套扩展（**Grok Build DevTools Bridge**）已开源在 [`apps/browser-extension/`](../apps/browser-extension/)，并随 GitHub Releases 一起打包发布为 `grok-build-devtools-browser-<version>.zip`。
+
+如果你需要更通用、更专注的独立浏览器扩展和标准 MCP 服务（支持多智能体命名标签组、跨任意 MCP 客户端协作与点击视觉反馈），推荐使用 **[Ago Lite (`ago-browser`)](https://github.com/zkldwxz/ago-browser)**。
 
 ```text
 工作区输入 ──→ Cursor 会话 ──→ BYOK 会话上下文 ──→ 模型
@@ -35,7 +37,7 @@ apps/desktop/src/features/
 
 1. 打开一次 Cursor BYOK，它会向 Chrome、Edge、Brave、Arc 和 Chromium 登记自己。
 2. 在 Chrome 的 `chrome://extensions/` 里加载配套扩展。扩展会自动连接，不用配对；「系统设置 → 浏览器 DevTools」显示是否已连接。
-3. 在 Cursor 里直接让它打开网站，或让它用你已经打开的网页。它会自己把用到的网页放进 Chrome 的蓝色「Cursor」标签组，不用手动拖。拖出标签组、在扩展弹窗里移出，或在调试提示条点「取消」，这个网页就收回了，它不能自己再拿走。登录状态就是 Chrome 里的登录状态。SSH 项目可以先用 Cursor 转发应用端口，再在桌面打开转发地址。
+3. 在 Grok Build 里直接让它打开网站，或让它用你已经打开的网页。它会自己把用到的网页放进 Chrome 的蓝色「Grok Build」标签组，不用手动拖。拖出标签组、在扩展弹窗里移出，或在调试提示条点「取消」，这个网页就收回了，它不能自己再拿走。登录状态就是 Chrome 里的登录状态。SSH 项目可以先用编辑器转发应用端口，再在桌面打开转发地址。
 4. 在 Cursor 里使用浏览器工具。`local_run` 在执行前显示桌面目录和完整命令，选择「Run once」才执行。审批是一张独立的问题卡，回答后立即结束，命令结果显示在原来的 MCP 卡里。
 
 工具目录随会话上下文追加。选页和录制状态留在扩展里。

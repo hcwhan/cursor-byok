@@ -872,6 +872,7 @@ fn subagent_run(text: &str, conversation_id: &str) -> pb::AgentClientMessage {
                                 mode: pb::AgentMode::Agent as i32,
                                 ..Default::default()
                             }),
+                            request_context: Some(pb::RequestContext::default()),
                             ..Default::default()
                         },
                     )),
@@ -985,6 +986,7 @@ fn client_run() -> pb::AgentClientMessage {
                                 mode: pb::AgentMode::Agent as i32,
                                 ..Default::default()
                             }),
+                            request_context: Some(pb::RequestContext::default()),
                             ..Default::default()
                         },
                     )),
@@ -1015,6 +1017,7 @@ fn protocol_client_run(text: &str, message_id: &str) -> pb::AgentClientMessage {
                                 mode: pb::AgentMode::Agent as i32,
                                 ..Default::default()
                             }),
+                            request_context: Some(pb::RequestContext::default()),
                             ..Default::default()
                         },
                     )),

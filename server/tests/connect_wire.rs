@@ -205,6 +205,7 @@ async fn binary_bidi_run_and_heartbeat_reach_the_local_transport() {
                                 mode: pb::AgentMode::Agent as i32,
                                 ..Default::default()
                             }),
+                            request_context: Some(pb::RequestContext::default()),
                             ..Default::default()
                         },
                     )),

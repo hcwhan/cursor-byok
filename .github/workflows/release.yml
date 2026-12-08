@@ -292,11 +292,27 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: gh release upload "v${VERSION}" legacy-update/* --clobber
 
+      - name: Package browser DevTools extension
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          npm --prefix apps/browser-extension run check
+          mkdir -p browser-ext
+          zip_path="${PWD}/browser-ext/grok-build-devtools-browser-${VERSION}.zip"
+          (cd apps/browser-extension && zip -r "${zip_path}" manifest.json background.js group.js operations.js policy.js recording.js popup.html popup.css popup.js README.md)
+          (cd browser-ext && sha256sum "grok-build-devtools-browser-${VERSION}.zip" > "grok-build-devtools-browser-${VERSION}.zip.sha256")
+
       - name: Upload workspace-symbols VSIX
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: gh release upload "v${VERSION}" vsix/byok-workspace-symbols-*.vsix vsix/byok-workspace-symbols-*.vsix.sha256 --clobber
+
+      - name: Upload browser DevTools extension
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: gh release upload "v${VERSION}" browser-ext/grok-build-devtools-browser-*.zip browser-ext/grok-build-devtools-browser-*.zip.sha256 --clobber
 
       - name: Publish the completed release
         env:

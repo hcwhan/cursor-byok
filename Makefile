@@ -8,6 +8,7 @@ check:
 	cargo test --workspace --all-targets
 	npm --prefix apps/desktop run check
 	npm --prefix apps/workspace-symbols run check
+	npm --prefix apps/browser-extension run check
 
 dev-web:
 	npm --prefix apps/desktop run dev:web

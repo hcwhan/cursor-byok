@@ -241,6 +241,16 @@ async fn run_agent(mut agent: AgentSide, prompt: Prompt) {
                     agent
                         .update(&session, "agent_message_chunk", "Let me look that up. ")
                         .await;
+                    agent
+                        .write_line(json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": session,
+                                "update": {"sessionUpdate": "usage_update", "used": 4321, "size": 1048576},
+                            },
+                        }))
+                        .await;
                     if let Some((url, auth)) = mcp_endpoint.clone() {
                         // Drive the real loopback MCP endpoint just like `agy acp`:
                         // tools/call suspends until the BYOK client sends back the
@@ -1039,6 +1049,15 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].1, "lookup");
     let tool_call_id = calls[0].0.clone();
+    let mid_turn_usage = events
+        .iter()
+        .find_map(|event| match event {
+            ModelEvent::Usage(usage) => Some(usage),
+            _ => None,
+        })
+        .expect("usage_update must surface live context occupancy before ToolUse");
+    assert_eq!(mid_turn_usage.context_input_tokens, Some(4321));
+    assert_eq!(mid_turn_usage.input_tokens, None);
     assert_eq!(
         events.last(),
         Some(&ModelEvent::Done(FinishReason::ToolUse))
@@ -1113,6 +1132,18 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
             && message["params"]["configId"] == "thought_level"
             && message["params"]["value"] == "high"
     }));
+    let session_new = requests
+        .iter()
+        .find(|message| message["method"] == "session/new")
+        .expect("proxy session/new");
+    let system_append = session_new
+        .pointer("/params/_meta/antigravity/systemPrompt/append")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        system_append.contains("<user_info>") && system_append.contains("Workspace Path"),
+        "client-tool proxy prompt must guide tool paths to <user_info> Workspace Path: {system_append}"
+    );
 }
 
 #[tokio::test]

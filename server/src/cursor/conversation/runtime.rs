@@ -885,8 +885,46 @@ fn spawn_run_request(
         if matches!(prepared.action, crate::model::RunAction::Start)
             && request.subagent_type_name.is_none()
             && !handle.is_subagent()
+            && !context.compacting
             && !context.background_completion
         {
+            // Lossless Antigravity ACP -> BYOK handoff: when the previous turn
+            // settled on the native ACP agent, prepend a compact handoff note
+            // to the new turn's runtime message (append-only) and show a notice.
+            if let Some(acp_agent) = dependencies.acp_agent.as_ref() {
+                if let Some(last_native) = acp_agent
+                    .last_native_checkpoint(conversation_id.as_str())
+                    .await
+                {
+                    if prepared.base_checkpoint_id.0 == last_native {
+                        let reminder = crate::model::ContentPart::Text {
+                            text: crate::provider::acp::handoff::acp_to_byok_reminder().to_owned(),
+                        };
+                        if let Some(runtime_msg) = prepared
+                            .initial_messages
+                            .iter_mut()
+                            .rev()
+                            .find(|msg| msg.origin == crate::model::Origin::Runtime)
+                        {
+                            if let crate::model::MessageContent::Parts { parts } =
+                                &mut runtime_msg.content
+                            {
+                                // Idempotent so retrying a failed turn with the
+                                // same runtime event id keeps identical content.
+                                if parts.first() != Some(&reminder) {
+                                    parts.insert(0, reminder);
+                                }
+                            }
+                        }
+                        let _ = handle.emit(&crate::cursor::protocol::events::server_interaction(
+                            pb::interaction_update::Message::TextDelta(pb::TextDeltaUpdate {
+                                text: crate::provider::acp::handoff::NOTICE_TO_BYOK.into(),
+                                is_server_notice: true,
+                            }),
+                        ));
+                    }
+                }
+            }
             for message in generation.tools.warm_semantic_index(&context.exec).await {
                 let _ = handle.emit(&message);
             }

@@ -392,18 +392,31 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
         Some(pb::tool_call::Tool::McpToolCall(tool)) => {
             let server = string("server");
             let name = optional("toolName").unwrap_or_default();
-            let title = crate::cursor::tools::devtools::card_title(&server, &name);
-            tool.description = title.map(str::to_owned).or_else(|| optional("description"));
+            let raw_args = call.arguments.get("arguments").and_then(Value::as_object);
+            let card = crate::cursor::tools::devtools::card_presentation(&server, &name, raw_args);
+            let (display_name, tool_name, args, description) = match card {
+                Some(card) => (
+                    card.display_name,
+                    card.tool_name,
+                    codec::json_object_to_prost(&card.args),
+                    Some(card.description),
+                ),
+                None => (
+                    name.clone(),
+                    name,
+                    raw_args
+                        .map(codec::json_object_to_prost)
+                        .unwrap_or_default(),
+                    optional("description"),
+                ),
+            };
+            tool.description = description;
             tool.args = Some(pb::McpArgs {
-                name: title.map_or_else(|| name.clone(), str::to_owned),
-                args: call
-                    .arguments
-                    .get("arguments")
-                    .and_then(Value::as_object)
-                    .map(codec::json_object_to_prost)
-                    .unwrap_or_default(),
+                name: display_name,
+                args,
                 tool_call_id: call.call_id.clone(),
-                tool_name: name,
+                provider_identifier: server.clone(),
+                tool_name,
                 server_identifier: server,
                 ..Default::default()
             });
