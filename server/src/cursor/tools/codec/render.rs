@@ -266,6 +266,18 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             })),
         });
     }
+    if crate::cursor::tools::devtools::is_local_run_call(call) {
+        let timestamp = now_ms();
+        return Ok(pb::ToolCall {
+            hook_additional_contexts: Vec::new(),
+            tool_call_id: Some(call.call_id.clone()),
+            started_at_ms: Some(timestamp),
+            completed_at_ms: completed.then_some(timestamp),
+            tool: Some(pb::tool_call::Tool::ShellToolCall(
+                crate::cursor::tools::devtools::local_run_shell_call(call, None),
+            )),
+        });
+    }
     let mut output = tool_placeholder(&call.name, &call.call_id)?;
     let timestamp = now_ms();
     output.started_at_ms = Some(timestamp);

@@ -101,11 +101,12 @@ async fn start_call(
     start_with_store(runtime, results, None, call).await
 }
 
-async fn start_with_store(
+async fn start_with_context(
     runtime: &CursorToolRuntime,
     results: &ToolResultSender,
     store: Option<&crate::store::Store>,
     call: &ToolCall,
+    context: &ExecContext,
 ) -> ToolStart {
     start(
         runtime,
@@ -115,13 +116,29 @@ async fn start_with_store(
         call,
         0,
         &BTreeMap::new(),
+        context,
+    )
+    .await
+    .unwrap()
+}
+
+async fn start_with_store(
+    runtime: &CursorToolRuntime,
+    results: &ToolResultSender,
+    store: Option<&crate::store::Store>,
+    call: &ToolCall,
+) -> ToolStart {
+    start_with_context(
+        runtime,
+        results,
+        store,
+        call,
         &ExecContext {
             conversation_id: "test-conversation".into(),
             ..Default::default()
         },
     )
     .await
-    .unwrap()
 }
 
 async fn respond(
@@ -198,7 +215,7 @@ async fn local_run_approval_opens_its_own_question_card() {
 // interrupts the run to redeliver it, while the command may still be running.
 #[tokio::test]
 async fn answering_the_approval_settles_the_question_card_without_waiting_for_the_command() {
-    for option in ["run-once", "deny"] {
+    for option in ["allow-conversation", "deny"] {
         let runtime = CursorToolRuntime::default();
         let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
         let mcp_call = call("local_run", json!({"command":"printf settled"}));
@@ -226,7 +243,7 @@ async fn a_directory_removed_before_approval_fails_the_call_and_still_settles_th
     let started = start_call(&runtime, &results, &mcp_call).await;
     let (id, ask) = approval_query(&started.messages);
     directory.close().unwrap();
-    let outcome = respond(&runtime, &results, &answer(id, "run-once")).await;
+    let outcome = respond(&runtime, &results, &answer(id, "allow-conversation")).await;
     assert_eq!(
         completed_ids(&outcome.messages),
         [ask.tool_call_id.as_str()]
@@ -235,7 +252,7 @@ async fn a_directory_removed_before_approval_fails_the_call_and_still_settles_th
 }
 
 #[tokio::test]
-async fn approved_local_run_returns_desktop_output_in_an_mcp_card() {
+async fn approved_local_run_renders_as_native_shell_card_with_terminal_output() {
     let runtime = CursorToolRuntime::default();
     let (results, mut receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
     let command = if cfg!(windows) {
@@ -246,8 +263,27 @@ async fn approved_local_run_returns_desktop_output_in_an_mcp_card() {
     let mcp_call = call("local_run", json!({"command": command}));
     let started = start_call(&runtime, &results, &mcp_call).await;
     let (id, _) = approval_query(&started.messages);
-    let outcome = respond(&runtime, &results, &answer(id, "run-once")).await;
+    let outcome = respond(&runtime, &results, &answer(id, "allow-conversation")).await;
     assert!(outcome.completion.is_none());
+    let started_shell = updates(&outcome.messages).find_map(|update| match update {
+        pb::interaction_update::Message::ToolCallStarted(started)
+            if started.call_id == mcp_call.call_id =>
+        {
+            match started.tool_call.as_ref()?.tool.as_ref()? {
+                pb::tool_call::Tool::ShellToolCall(shell) => Some(shell),
+                _ => None,
+            }
+        }
+        _ => None,
+    });
+    let started_shell = started_shell.expect("local_run must render as a native ShellToolCall");
+    assert_eq!(started_shell.args.as_ref().unwrap().command, command);
+    assert!(started_shell
+        .description
+        .as_deref()
+        .unwrap_or_default()
+        .starts_with("本机"));
+
     let completion = tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv())
         .await
         .unwrap()
@@ -258,10 +294,19 @@ async fn approved_local_run_returns_desktop_output_in_an_mcp_card() {
         .result()
         .content
         .contains("cursor-devtools-local"));
-    assert!(matches!(
-        completion.tool_call().tool,
-        Some(pb::tool_call::Tool::McpToolCall(_))
-    ));
+    let Some(pb::tool_call::Tool::ShellToolCall(ref done_shell)) = completion.tool_call().tool
+    else {
+        panic!("expected native ShellToolCall completion");
+    };
+    let Some(pb::shell_result::Result::Success(success)) = done_shell
+        .result
+        .as_ref()
+        .and_then(|res| res.result.as_ref())
+    else {
+        panic!("expected ShellSuccess result");
+    };
+    assert_eq!(success.exit_code, 0);
+    assert!(success.stdout.contains("cursor-devtools-local"));
 }
 
 async fn stored_store(language: &str) -> crate::store::Store {
@@ -276,18 +321,18 @@ async fn stored_store(language: &str) -> crate::store::Store {
 // interface language rather than staying English for everyone.
 #[tokio::test]
 async fn the_approval_question_follows_the_desktop_interface_language() {
-    for (language, title, prompt_start, approve) in [
+    for (language, title, prompt_contains, approve) in [
         (
             "zh-CN",
-            "要在这台电脑上运行命令吗？",
+            "允许在当前对话执行本机命令？",
             "电脑目录：",
-            "运行一次",
+            "允许本对话执行本机命令",
         ),
         (
             "en-US",
-            "Run a command on this desktop?",
+            "Allow desktop commands in this chat?",
             "Desktop directory:",
-            "Run once",
+            "Allow desktop commands in this chat",
         ),
     ] {
         let runtime = CursorToolRuntime::default();
@@ -299,13 +344,18 @@ async fn the_approval_question_follows_the_desktop_interface_language() {
         let args = ask.args.as_ref().unwrap();
         assert_eq!(args.title, title, "{language}");
         assert!(
-            args.questions[0].prompt.starts_with(prompt_start),
+            args.questions[0].prompt.contains(prompt_contains),
             "{language}: {}",
             args.questions[0].prompt
         );
         assert_eq!(args.questions[0].options[0].label, approve, "{language}");
-        let outcome =
-            respond_with_store(&runtime, &results, Some(&store), &answer(id, "run-once")).await;
+        let outcome = respond_with_store(
+            &runtime,
+            &results,
+            Some(&store),
+            &answer(id, "allow-conversation"),
+        )
+        .await;
         assert_eq!(
             completed_ids(&outcome.messages),
             [ask.tool_call_id.as_str()],
@@ -324,7 +374,7 @@ async fn the_approval_question_is_english_without_a_store() {
     let (_, ask) = approval_query(&started.messages);
     assert_eq!(
         ask.args.as_ref().unwrap().title,
-        "Run a command on this desktop?"
+        "Allow desktop commands in this chat?"
     );
 }
 
@@ -377,21 +427,107 @@ fn browser_cards_map_onto_native_browser_actions_or_rich_mcp_cards() {
 }
 
 #[tokio::test]
-async fn always_allows_only_the_same_desktop_command_across_turns() {
+async fn approving_local_run_once_allows_all_commands_in_the_same_conversation() {
     let runtime = CursorToolRuntime::default();
     let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
-    let run = |cmd| call("local_run", json!({"command":cmd}));
-    let first = start_call(&runtime, &results, &run("printf same")).await;
+    let other_dir = tempfile::tempdir().unwrap();
+    let first = start_call(
+        &runtime,
+        &results,
+        &call("local_run", json!({"command": "printf first"})),
+    )
+    .await;
     let (id, _) = approval_query(&first.messages);
-    let approved = respond(&runtime, &results, &answer(id, "always-allow")).await;
+    let approved = respond(&runtime, &results, &answer(id, "allow-conversation")).await;
     assert!(approved.completion.is_none());
     assert_eq!(started_ids(&approved.messages), ["local-tool-1"]);
+
+    // Subsequent turns with completely different commands and directories run without asking.
     let next = runtime.next_run();
-    let same = start_call(&next, &results, &run("printf same")).await;
-    assert_eq!(started_ids(&same.messages), ["local-tool-1"]);
-    let other = start_call(&next, &results, &run("printf different")).await;
-    approval_query(&other.messages);
-    let independent = CursorToolRuntime::default();
-    let other_chat = start_call(&independent, &results, &run("printf same")).await;
+    let different_cmd = start_call(
+        &next,
+        &results,
+        &call(
+            "local_run",
+            json!({"command": "printf different", "cwd": other_dir.path()}),
+        ),
+    )
+    .await;
+    assert_eq!(started_ids(&different_cmd.messages), ["local-tool-1"]);
+
+    // A different conversation still requires its own approval.
+    let other_chat = start_with_context(
+        &next,
+        &results,
+        None,
+        &call("local_run", json!({"command": "printf first"})),
+        &ExecContext {
+            conversation_id: "other-conversation".into(),
+            ..Default::default()
+        },
+    )
+    .await;
     approval_query(&other_chat.messages);
+}
+
+#[tokio::test]
+async fn auto_allowed_ssh_host_runs_local_run_without_asking() {
+    let runtime = CursorToolRuntime::default();
+    let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
+    let store = crate::store::Store::connect("sqlite::memory:")
+        .await
+        .unwrap();
+    store
+        .set_local_run_settings(crate::store::LocalRunSettings {
+            auto_allow_ssh_hosts: vec!["linux-server".into()],
+        })
+        .await
+        .unwrap();
+
+    // Matching SSH host skips conversation approval entirely.
+    let allowed = start_with_context(
+        &runtime,
+        &results,
+        Some(&store),
+        &call("local_run", json!({"command": "printf ssh-direct"})),
+        &ExecContext {
+            conversation_id: "ssh-conv-1".into(),
+            ssh_host: Some("linux-server".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(started_ids(&allowed.messages), ["local-tool-1"]);
+
+    // Worktree path marker also resolves the SSH host without state.vscdb.
+    let worktree_allowed = start_with_context(
+        &runtime,
+        &results,
+        Some(&store),
+        &call("local_run", json!({"command": "printf ssh-worktree"})),
+        &ExecContext {
+            conversation_id: "ssh-conv-2".into(),
+            workspace_paths: vec![
+                "/home/wu/.cursor/worktrees/zker-review__SSH__linux-server_/qbqn".into(),
+            ],
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(started_ids(&worktree_allowed.messages), ["local-tool-1"]);
+
+    // A non-allowed SSH host still asks for approval.
+    let other_host = start_with_context(
+        &runtime,
+        &results,
+        Some(&store),
+        &call("local_run", json!({"command": "printf other-ssh"})),
+        &ExecContext {
+            conversation_id: "ssh-conv-3".into(),
+            ssh_host: Some("jd-server".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    approval_query(&other_host.messages);
 }

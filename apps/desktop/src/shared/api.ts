@@ -256,6 +256,11 @@ export interface TabSettings {
   address: string;
 }
 
+export interface LocalRunSettingsView {
+  auto_allow_ssh_hosts: string[];
+  known_ssh_hosts: string[];
+}
+
 export interface DesktopSettings {
   silent_start: boolean;
   show_dock_icon: boolean;
@@ -743,6 +748,8 @@ export const api = {
   setVisionSettings: (settings: VisionSettings) => request<VisionSettings>("/settings/vision", { method: "PUT", body: JSON.stringify(settings) }),
   cacheWarmupSettings: () => request<{ enabled: boolean }>("/settings/cache-warmup"),
   setCacheWarmup: (enabled: boolean) => request<{ enabled: boolean }>("/settings/cache-warmup", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  localRunSettings: () => request<LocalRunSettingsView>("/settings/local-run"),
+  setLocalRunSettings: (auto_allow_ssh_hosts: string[]) => request<LocalRunSettingsView>("/settings/local-run", { method: "PUT", body: JSON.stringify({ auto_allow_ssh_hosts }) }),
   semanticSearchSettings: () => request<SemanticSearchSettings>("/settings/semantic-search"),
   setSemanticSearchSettings: (settings: SemanticSearchSettings) => request<SemanticSearchSettings>("/settings/semantic-search", { method: "PUT", body: JSON.stringify(settings) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),

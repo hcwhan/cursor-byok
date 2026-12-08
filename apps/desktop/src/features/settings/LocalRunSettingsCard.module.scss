@@ -1,0 +1,55 @@
+@use "../../styles/typography" as type;
+
+.content {
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+
+.intro {
+  display: grid;
+  gap: 4px;
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+    line-height: 1.5;
+  }
+}
+
+.hosts {
+  display: grid;
+  border-top: 1px solid var(--vscode-sideBar-border);
+}
+
+.hostRow {
+  min-height: 36px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--vscode-sideBar-border);
+}
+
+.hostName {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: type.$font-size-xs;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+}
+
+.addRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.addInput {
+  flex: 1;
+  min-width: 0;
+}

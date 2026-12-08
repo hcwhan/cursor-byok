@@ -884,6 +884,17 @@ impl ControlService {
         self.store.set_desktop_language(language).await
     }
 
+    pub async fn local_run_settings(&self) -> Result<crate::store::LocalRunSettings> {
+        self.store.local_run_settings().await
+    }
+
+    pub async fn set_local_run_settings(
+        &self,
+        settings: crate::store::LocalRunSettings,
+    ) -> Result<crate::store::LocalRunSettings> {
+        self.store.set_local_run_settings(settings).await
+    }
+
     pub async fn cache_warmup_enabled(&self) -> Result<bool> {
         self.store.cache_warmup_enabled().await
     }

@@ -19,6 +19,7 @@ const REMOTE_DEVICES_KEY: &str = "remote_devices";
 const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
 const RETENTION_SETTINGS_KEY: &str = "retention";
+const LOCAL_RUN_SETTINGS_KEY: &str = "local_run";
 
 /// Embedded default system prompts for commit message generation.
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
@@ -184,6 +185,43 @@ pub enum TabMode {
 pub struct TabSettings {
     pub mode: TabMode,
     pub address: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub struct LocalRunSettings {
+    /// SSH host aliases whose conversations may invoke `local_run` directly
+    /// without per-conversation approval.
+    #[serde(default)]
+    pub auto_allow_ssh_hosts: Vec<String>,
+}
+
+impl LocalRunSettings {
+    pub fn normalized(self) -> Self {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut hosts = Vec::new();
+        for host in self.auto_allow_ssh_hosts {
+            let trimmed = host.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if seen.insert(trimmed.to_ascii_lowercase()) {
+                hosts.push(trimmed.to_owned());
+            }
+        }
+        hosts.sort();
+        Self {
+            auto_allow_ssh_hosts: hosts,
+        }
+    }
+
+    pub fn allows_ssh_host(&self, host: &str) -> bool {
+        let host = host.trim();
+        !host.is_empty()
+            && self
+                .auto_allow_ssh_hosts
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(host))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -613,6 +651,35 @@ impl Store {
         self.set_port_settings(settings).await
     }
 
+    pub async fn local_run_settings(&self) -> Result<LocalRunSettings> {
+        let value = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(LOCAL_RUN_SETTINGS_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(value
+            .and_then(|value| serde_json::from_str::<LocalRunSettings>(&value).ok())
+            .map(LocalRunSettings::normalized)
+            .unwrap_or_default())
+    }
+
+    pub async fn set_local_run_settings(
+        &self,
+        settings: LocalRunSettings,
+    ) -> Result<LocalRunSettings> {
+        let settings = settings.normalized();
+        let value_json = serde_json::to_string(&settings)?;
+        let _write = self.writes.lock().await;
+        sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms")
+            .bind(LOCAL_RUN_SETTINGS_KEY)
+            .bind(value_json)
+            .bind(now_ms())
+            .execute(&self.pool)
+            .await?;
+        Ok(settings)
+    }
+
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
         let value = sqlx::query_scalar::<_, String>(
             "SELECT value_json FROM service_settings WHERE setting_key = ?",
@@ -683,9 +750,9 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::{
-        read_proxy_settings, CommitPromptLocale, CommitSettings, ExternalApiSettings, ProxyMode,
-        ProxySettingsInput, ProxySettingsSecret, Store, DEFAULT_COMMIT_PROMPT_EN_US,
-        DEFAULT_COMMIT_PROMPT_ZH_CN, PROXY_SETTINGS_KEY,
+        read_proxy_settings, CommitPromptLocale, CommitSettings, ExternalApiSettings,
+        LocalRunSettings, ProxyMode, ProxySettingsInput, ProxySettingsSecret, Store,
+        DEFAULT_COMMIT_PROMPT_EN_US, DEFAULT_COMMIT_PROMPT_ZH_CN, PROXY_SETTINGS_KEY,
     };
 
     /// The `outbound_proxy` row exactly as builds before the `system` -> `default`
@@ -851,6 +918,45 @@ mod tests {
                 .await
                 .unwrap(),
             settings
+        );
+    }
+
+    #[tokio::test]
+    async fn local_run_settings_normalizes_and_persists_auto_allowed_ssh_hosts() {
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        let store = Store::connect(&url).await.unwrap();
+
+        assert_eq!(
+            store.local_run_settings().await.unwrap(),
+            LocalRunSettings::default()
+        );
+        let saved = store
+            .set_local_run_settings(LocalRunSettings {
+                auto_allow_ssh_hosts: vec![
+                    " linux-server ".into(),
+                    "".into(),
+                    "jd-server".into(),
+                    "LINUX-SERVER".into(),
+                ],
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            saved.auto_allow_ssh_hosts,
+            vec!["jd-server", "linux-server"]
+        );
+        assert!(saved.allows_ssh_host("linux-server"));
+        assert!(saved.allows_ssh_host("Linux-Server"));
+        assert!(!saved.allows_ssh_host("other-host"));
+        assert_eq!(
+            Store::connect(&url)
+                .await
+                .unwrap()
+                .local_run_settings()
+                .await
+                .unwrap(),
+            saved
         );
     }
 }

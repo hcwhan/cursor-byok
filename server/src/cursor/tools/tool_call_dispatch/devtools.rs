@@ -1,9 +1,14 @@
 //! Runs injected desktop tools and renders their results as native Cursor MCP calls.
 
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::{Duration, Instant},
+};
 
 use base64::Engine;
 use serde_json::{json, Value};
+use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Row as _};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
@@ -15,7 +20,7 @@ use crate::{
         runtime::{self, CursorToolRuntime, ExecContext, PendingInteraction},
         tool_call_result::{self as result, ToolCompletion, ToolResultSender},
     },
-    model::ToolCall,
+    model::{ToolCall, ToolResult},
     store::Store,
     Error, Result,
 };
@@ -23,8 +28,7 @@ use crate::{
 use super::{pb, ToolStart};
 
 const QUESTION: &str = "byok-desktop-command";
-const APPROVE: &str = "run-once";
-const ALWAYS: &str = "always-allow";
+const ALLOW: &str = "allow-conversation";
 
 pub(super) fn is_local_mcp(call: &ToolCall) -> bool {
     super::normalized(&call.name) == "callmcptool"
@@ -41,7 +45,7 @@ pub(super) async fn start(
     results: &ToolResultSender,
     store: Option<&Store>,
     call: &ToolCall,
-    conversation_id: &str,
+    context: &ExecContext,
 ) -> Result<ToolStart> {
     let (name, arguments) = tool_arguments(call)?;
     if !devtools::has_tool(name) {
@@ -56,17 +60,18 @@ pub(super) async fn start(
         let mut approved_call = call.clone();
         // Resolve the cwd before showing it so approval and execution share the same input.
         approved_call.arguments["arguments"]["cwd"] = json!(local.cwd);
-        let scope = (!conversation_id.is_empty()).then(|| conversation_id.to_owned());
-        let key = scope.as_ref().map(|scope| local.grant_key(scope));
-        if let Some(key) = key {
-            if runtime.local_command_grants.lock().await.contains(&key) {
-                messages.push(codec::tool_started(&approved_call, None)?);
-                execute(results, approved_call, local, runtime::now_ms());
-                return Ok(ToolStart {
-                    messages,
-                    completion: None,
-                });
-            }
+        let scope = conversation_scope(context);
+        let granted = match scope.as_deref() {
+            Some(scope) => runtime.local_command_grants.lock().await.contains(scope),
+            None => false,
+        };
+        if granted || ssh_host_auto_allowed(store, context).await {
+            messages.push(codec::tool_started(&approved_call, None)?);
+            execute(results, approved_call, local, runtime::now_ms());
+            return Ok(ToolStart {
+                messages,
+                completion: None,
+            });
         }
         let id = runtime
             .reserve_scoped_interaction(&approved_call, "", scope)
@@ -81,7 +86,7 @@ pub(super) async fn start(
         let started = runtime::now_ms();
         tokio::spawn(async move {
             let outcome = browser_bridge::BRIDGE.call(name, arguments).await;
-            send(&sender, &call, started, outcome);
+            send_mcp(&sender, &call, started, outcome);
         });
     }
     Ok(ToolStart {
@@ -98,33 +103,34 @@ pub(super) async fn resume(
     response: &pb::InteractionResponse,
 ) -> Result<ToolStart> {
     let mut messages = settle_question(&pending, response, desktop_chinese(store).await)?;
-    let failure = |message: String| -> Result<ToolStart> {
-        Ok(ToolStart {
-            messages: messages.clone(),
-            completion: Some(result::mcp_failure(&pending.call, message)?),
-        })
-    };
-    let once = selected(response, APPROVE);
-    let always = selected(response, ALWAYS) && pending.local_command_scope.is_some();
-    if !once && !always {
-        return failure("Desktop command was not approved.".into());
+    if !selected(response, ALLOW) {
+        return Ok(ToolStart {
+            messages,
+            completion: Some(local_run_rejected(
+                &pending.call,
+                "Desktop command was not approved.".into(),
+            )),
+        });
     }
     let local = match LocalCommand::new(tool_arguments(&pending.call)?.1) {
         Ok(local) => local,
-        Err(error) => return failure(error.to_string()),
+        Err(error) => {
+            return Ok(ToolStart {
+                messages,
+                completion: Some(local_run_error(
+                    &pending.call,
+                    pending.started_at_ms,
+                    error.to_string(),
+                )),
+            });
+        }
     };
-    if always {
-        let key = local.grant_key(
-            pending
-                .local_command_scope
-                .as_deref()
-                .expect("checked scope"),
-        );
+    if let Some(scope) = pending.local_command_scope {
         let mut grants = runtime.local_command_grants.lock().await;
         if grants.len() >= 256 {
             grants.clear();
         }
-        grants.insert(key);
+        grants.insert(scope);
     }
     messages.push(codec::tool_started(&pending.call, None)?);
     execute(results, pending.call, local, pending.started_at_ms);
@@ -134,10 +140,148 @@ pub(super) async fn resume(
     })
 }
 
+fn conversation_scope(context: &ExecContext) -> Option<String> {
+    let scope = if !context.root_conversation_id.is_empty() {
+        context.root_conversation_id.as_str()
+    } else {
+        context.conversation_id.as_str()
+    };
+    (!scope.is_empty()).then(|| scope.to_owned())
+}
+
+async fn ssh_host_auto_allowed(store: Option<&Store>, context: &ExecContext) -> bool {
+    let Some(store) = store else {
+        return false;
+    };
+    let Ok(settings) = store.local_run_settings().await else {
+        return false;
+    };
+    if settings.auto_allow_ssh_hosts.is_empty() {
+        return false;
+    }
+    let Some(host) = resolve_ssh_host(context).await else {
+        return false;
+    };
+    settings.allows_ssh_host(&host)
+}
+
+async fn resolve_ssh_host(context: &ExecContext) -> Option<String> {
+    if let Some(host) = context
+        .ssh_host
+        .as_deref()
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+    {
+        return Some(host.to_owned());
+    }
+    if let Some(host) = extract_ssh_host_from_workspaces(&context.workspace_paths) {
+        return Some(host);
+    }
+    if let Some(host) =
+        lookup_ssh_host_in_state_db(&context.conversation_id, &context.root_conversation_id).await
+    {
+        return Some(host);
+    }
+    lookup_ssh_host_in_agents_file(&context.workspace_paths)
+}
+
+fn extract_ssh_host_from_workspaces(workspaces: &[String]) -> Option<String> {
+    for path in workspaces {
+        if let Some((_, tail)) = path.split_once("__SSH__") {
+            let host = tail.split(['_', '/']).next().unwrap_or("").trim();
+            if !host.is_empty() {
+                return Some(host.to_owned());
+            }
+        }
+    }
+    None
+}
+
+async fn lookup_ssh_host_in_state_db(
+    conversation_id: &str,
+    root_conversation_id: &str,
+) -> Option<String> {
+    let db = crate::local_app::account::state_db_path().ok()?;
+    if !db.is_file() {
+        return None;
+    }
+    let mut connection = SqliteConnectOptions::new()
+        .filename(db)
+        .read_only(true)
+        .connect()
+        .await
+        .ok()?;
+    for id in [conversation_id, root_conversation_id] {
+        if id.is_empty() {
+            continue;
+        }
+        let row = sqlx::query(
+            "SELECT json_extract(value, '$.workspaceIdentifier.uri.authority') AS authority
+             FROM composerHeaders
+             WHERE composerId = ?
+               AND json_extract(value, '$.workspaceIdentifier.uri.scheme') = 'vscode-remote'",
+        )
+        .bind(id)
+        .fetch_optional(&mut connection)
+        .await
+        .ok()?;
+        if let Some(authority) = row.and_then(|row| row.get::<Option<String>, _>("authority")) {
+            if let Some((_, host)) = authority.split_once('+') {
+                let host = host.trim();
+                if !host.is_empty() {
+                    return Some(host.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn lookup_ssh_host_in_agents_file(workspaces: &[String]) -> Option<String> {
+    if workspaces.is_empty() {
+        return None;
+    }
+    let path = crate::config::managed_data_dir()
+        .ok()?
+        .join("ssh-agent-hosts.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let entries = serde_json::from_str::<Vec<Value>>(&text).ok()?;
+    for entry in entries {
+        let Some(host) = entry.get("host").and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        if host.is_empty() {
+            continue;
+        }
+        let Some(host_workspaces) = entry.get("workspaces").and_then(Value::as_array) else {
+            continue;
+        };
+        for workspace in workspaces {
+            let workspace_path = Path::new(workspace);
+            if host_workspaces
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|configured| workspace_path.starts_with(configured))
+            {
+                return Some(host.to_owned());
+            }
+        }
+    }
+    None
+}
+
 fn execute(results: &ToolResultSender, call: ToolCall, local: LocalCommand, started: u64) {
     let sender = results.clone();
     tokio::spawn(async move {
-        send(&sender, &call, started, local.run().await);
+        let outcome = local.run().await;
+        let completion = match outcome {
+            Ok(output) => complete_local_run(&call, started, output),
+            Err(error) => Ok(local_run_error(&call, started, error)),
+        };
+        match completion {
+            Ok(value) => sender.send(value),
+            Err(error) => sender.send_error(error),
+        }
     });
 }
 
@@ -170,16 +314,16 @@ fn approval_question(call: &ToolCall, chinese: bool) -> Result<ToolCall> {
     question.call_id = format!("{}-approval", call.call_id);
     question.name = "AskQuestion".into();
     question.arguments = if chinese {
-        json!({"title":"要在这台电脑上运行命令吗？", "questions":[{
+        json!({"title":"允许在当前对话执行本机命令？", "questions":[{
             "id": QUESTION,
-            "prompt": format!("电脑目录：{}\n命令：\n{}", text("cwd"), text("command")),
-            "options":[{"id": APPROVE,"label":"运行一次"},{"id": ALWAYS,"label":"始终允许此命令（当前对话）"},{"id":"deny","label":"拒绝"}]
+            "prompt": format!("允许后，本次对话内的后续本机命令将自动放行。\n电脑目录：{}\n命令：\n{}", text("cwd"), text("command")),
+            "options":[{"id": ALLOW,"label":"允许本对话执行本机命令"},{"id":"deny","label":"拒绝"}]
         }]})
     } else {
-        json!({"title":"Run a command on this desktop?", "questions":[{
+        json!({"title":"Allow desktop commands in this chat?", "questions":[{
             "id": QUESTION,
-            "prompt": format!("Desktop directory: {}\nCommand:\n{}", text("cwd"), text("command")),
-            "options":[{"id": APPROVE,"label":"Run once"},{"id": ALWAYS,"label":"Always allow this command in this chat"},{"id":"deny","label":"Reject"}]
+            "prompt": format!("Once allowed, Agent can run desktop commands for the rest of this chat.\nDesktop directory: {}\nCommand:\n{}", text("cwd"), text("command")),
+            "options":[{"id": ALLOW,"label":"Allow desktop commands in this chat"},{"id":"deny","label":"Reject"}]
         }]})
     };
     question.arguments_text = question.arguments.to_string();
@@ -236,14 +380,14 @@ fn tool_arguments(call: &ToolCall) -> Result<(&str, &Value)> {
     Ok((name, args))
 }
 
-fn send(
+fn send_mcp(
     sender: &ToolResultSender,
     call: &ToolCall,
     started: u64,
     outcome: std::result::Result<Value, String>,
 ) {
     let completion = match outcome {
-        Ok(value) => complete(call, started, value),
+        Ok(value) => complete_mcp(call, started, value),
         Err(error) => result::mcp_failure(call, error),
     };
     match completion {
@@ -252,7 +396,146 @@ fn send(
     }
 }
 
-fn complete(call: &ToolCall, started: u64, value: Value) -> Result<ToolCompletion> {
+fn complete_local_run(
+    call: &ToolCall,
+    started: u64,
+    output: LocalCommandOutput,
+) -> Result<ToolCompletion> {
+    let content = serde_json::to_string(&json!({
+        "exit_code": output.exit_code,
+        "stdout": output.stdout,
+        "stderr": output.stderr,
+    }))?;
+    let interleaved = interleaved_output(&output.stdout, &output.stderr);
+    let elapsed_ms = output.elapsed_ms.min(i32::MAX as u64) as i32;
+    let shell_result = if output.exit_code == Some(0) {
+        pb::shell_result::Result::Success(pb::ShellSuccess {
+            command: output.command,
+            working_directory: output.cwd,
+            exit_code: 0,
+            stdout: output.stdout,
+            stderr: output.stderr,
+            execution_time: elapsed_ms,
+            interleaved_output: interleaved,
+            local_execution_time_ms: Some(elapsed_ms),
+            ..Default::default()
+        })
+    } else {
+        pb::shell_result::Result::Failure(pb::ShellFailure {
+            command: output.command,
+            working_directory: output.cwd,
+            exit_code: output.exit_code.unwrap_or(-1),
+            stdout: output.stdout,
+            stderr: output.stderr,
+            execution_time: elapsed_ms,
+            interleaved_output: interleaved,
+            local_execution_time_ms: Some(elapsed_ms),
+            ..Default::default()
+        })
+    };
+    let tool = pb::tool_call::Tool::ShellToolCall(devtools::local_run_shell_call(
+        call,
+        Some(pb::ShellResult {
+            result: Some(shell_result),
+            ..Default::default()
+        }),
+    ));
+    Ok(ToolCompletion::new(
+        call,
+        started,
+        ToolResult {
+            call_id: call.call_id.clone(),
+            content,
+            is_error: false,
+            parts: Vec::new(),
+            image: None,
+        },
+        tool,
+    ))
+}
+
+fn local_run_rejected(call: &ToolCall, reason: String) -> ToolCompletion {
+    let shell = devtools::local_run_shell_call(call, None);
+    let (command, working_directory) = shell
+        .args
+        .as_ref()
+        .map(|args| (args.command.clone(), args.working_directory.clone()))
+        .unwrap_or_default();
+    let tool = pb::tool_call::Tool::ShellToolCall(devtools::local_run_shell_call(
+        call,
+        Some(pb::ShellResult {
+            result: Some(pb::shell_result::Result::Rejected(pb::ShellRejected {
+                command,
+                working_directory,
+                reason: reason.clone(),
+                is_readonly: false,
+            })),
+            ..Default::default()
+        }),
+    ));
+    ToolCompletion::new(
+        call,
+        runtime::now_ms(),
+        ToolResult {
+            call_id: call.call_id.clone(),
+            content: reason,
+            is_error: true,
+            parts: Vec::new(),
+            image: None,
+        },
+        tool,
+    )
+}
+
+fn local_run_error(call: &ToolCall, started: u64, error: String) -> ToolCompletion {
+    let shell = devtools::local_run_shell_call(call, None);
+    let (command, working_directory) = shell
+        .args
+        .as_ref()
+        .map(|args| (args.command.clone(), args.working_directory.clone()))
+        .unwrap_or_default();
+    let tool = pb::tool_call::Tool::ShellToolCall(devtools::local_run_shell_call(
+        call,
+        Some(pb::ShellResult {
+            result: Some(pb::shell_result::Result::Failure(pb::ShellFailure {
+                command,
+                working_directory,
+                exit_code: -1,
+                stderr: error.clone(),
+                interleaved_output: Some(error.clone()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }),
+    ));
+    ToolCompletion::new(
+        call,
+        started,
+        ToolResult {
+            call_id: call.call_id.clone(),
+            content: error,
+            is_error: true,
+            parts: Vec::new(),
+            image: None,
+        },
+        tool,
+    )
+}
+
+fn interleaved_output(stdout: &str, stderr: &str) -> Option<String> {
+    match (stdout.is_empty(), stderr.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some(stdout.to_owned()),
+        (true, false) => Some(stderr.to_owned()),
+        (false, false) => Some(if stdout.ends_with('\n') {
+            format!("{stdout}{stderr}")
+        } else {
+            format!("{stdout}\n{stderr}")
+        }),
+    }
+}
+
+fn complete_mcp(call: &ToolCall, started: u64, value: Value) -> Result<ToolCompletion> {
     use pb::mcp_tool_result_content_item::Content;
     let rendered = if let Some(image) = value.get("png").and_then(Value::as_str) {
         let data = base64::engine::general_purpose::STANDARD
@@ -295,6 +578,15 @@ struct LocalCommand {
     timeout: Duration,
 }
 
+struct LocalCommandOutput {
+    command: String,
+    cwd: String,
+    exit_code: Option<i32>,
+    stdout: String,
+    stderr: String,
+    elapsed_ms: u64,
+}
+
 impl LocalCommand {
     fn new(args: &Value) -> Result<Self> {
         let command = args
@@ -327,11 +619,8 @@ impl LocalCommand {
         })
     }
 
-    fn grant_key(&self, scope: &str) -> (String, PathBuf, String) {
-        (scope.into(), self.cwd.clone(), self.command.clone())
-    }
-
-    async fn run(self) -> std::result::Result<Value, String> {
+    async fn run(self) -> std::result::Result<LocalCommandOutput, String> {
+        let started = Instant::now();
         #[cfg(unix)]
         let mut command = {
             let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
@@ -360,7 +649,14 @@ impl LocalCommand {
         .await
         .map_err(|_| "Desktop command timed out")?
         .map_err(|error| format!("Read desktop command result: {error}"))?;
-        Ok(json!({"exit_code":status.code(),"stdout":stdout,"stderr":stderr}))
+        Ok(LocalCommandOutput {
+            command: self.command,
+            cwd: self.cwd.to_string_lossy().into_owned(),
+            exit_code: status.code(),
+            stdout,
+            stderr,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        })
     }
 }
 

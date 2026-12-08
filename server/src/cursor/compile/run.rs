@@ -704,6 +704,7 @@ fn exec_context(
         os_version: env.os_version,
         project_folder: env.project_folder,
         workspace_paths: env.workspace_paths,
+        ssh_host: None,
         admin_command_denylist: request_context.admin_command_denylist.clone(),
         mcp_routes: context::meta_mcp_routes(request_context),
     }

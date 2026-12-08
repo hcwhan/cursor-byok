@@ -5,6 +5,7 @@ import { LegacyModelImport } from "../models/LegacyModelImport";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { BrowserDevToolsCard } from "./BrowserDevToolsCard";
+import { LocalRunSettingsCard } from "./LocalRunSettingsCard";
 import { RemoteControlCard } from "./RemoteControlCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
@@ -290,6 +291,7 @@ export function SettingsPage() {
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <VisionSettingsCard />
       <BrowserDevToolsCard />
+      <LocalRunSettingsCard />
       <RemoteControlCard />
       <CommitSettingsCard />
       <AppLifecycleSettingsCard />

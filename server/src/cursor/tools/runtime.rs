@@ -16,7 +16,7 @@ use super::{
     semantic_search::{IndexWarmups, SearchStage},
 };
 
-type LocalCommandGrant = (String, std::path::PathBuf, String);
+type LocalCommandGrant = String;
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
@@ -76,6 +76,7 @@ pub struct ExecContext {
     pub os_version: String,
     pub project_folder: String,
     pub workspace_paths: Vec<String>,
+    pub ssh_host: Option<String>,
     pub admin_command_denylist: Vec<String>,
     pub mcp_routes: HashMap<(String, String), McpRoute>,
 }

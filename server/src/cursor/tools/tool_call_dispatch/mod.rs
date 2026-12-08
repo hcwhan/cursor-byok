@@ -58,7 +58,7 @@ pub(super) async fn start(
     }
 
     if devtools::is_local_mcp(call) {
-        return devtools::start(runtime, results, store, call, &context.conversation_id).await;
+        return devtools::start(runtime, results, store, call, context).await;
     }
     if is_mcp_auth(call) {
         return interaction::start(runtime, call, context).await;

@@ -188,6 +188,68 @@ pub(crate) fn card_presentation(
     })
 }
 
+pub(crate) fn is_local_run_call(call: &crate::model::ToolCall) -> bool {
+    call.name
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .eq("callmcptool".chars())
+        && call.arguments.get("server").and_then(Value::as_str) == Some(SERVER)
+        && call.arguments.get("toolName").and_then(Value::as_str) == Some("local_run")
+}
+
+/// Renders a `local_run` call as a native `ShellToolCall` so Grok Build shows
+/// the terminal icon, command header, local directory badge, and native
+/// terminal output instead of raw MCP JSON.
+pub(crate) fn local_run_shell_call(
+    call: &crate::model::ToolCall,
+    result: Option<pb::ShellResult>,
+) -> pb::ShellToolCall {
+    let args = call.arguments.get("arguments").and_then(Value::as_object);
+    let command = args
+        .and_then(|map| map.get("command"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let working_directory = args
+        .and_then(|map| map.get("cwd"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let description = Some(local_run_label(&working_directory));
+    pb::ShellToolCall {
+        description: description.clone(),
+        args: Some(pb::ShellArgs {
+            command,
+            working_directory,
+            description,
+            tool_call_id: call.call_id.clone(),
+            ..Default::default()
+        }),
+        result,
+    }
+}
+
+fn local_run_label(cwd: &str) -> String {
+    let trimmed = cwd.trim();
+    if trimmed.is_empty() {
+        return "本机终端".into();
+    }
+    let display = dirs::home_dir()
+        .and_then(|home| {
+            let home_str = home.to_string_lossy();
+            trimmed.strip_prefix(home_str.as_ref()).map(|rest| {
+                if rest.is_empty() {
+                    "~".to_owned()
+                } else {
+                    format!("~{rest}")
+                }
+            })
+        })
+        .unwrap_or_else(|| trimmed.to_owned());
+    format!("本机 · {display}")
+}
+
 pub(crate) fn has_tool(name: &str) -> bool {
     TOOLS.iter().any(|tool| tool.name == name)
 }
