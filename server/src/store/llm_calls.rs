@@ -2,7 +2,10 @@
 use sqlx::Row;
 
 use crate::{
-    model::{LlmCallRequest, LlmCallResponseChunk, LlmCallSummary, NewLlmCall, Usage},
+    model::{
+        CanonicalMessage, CheckpointId, LlmCallRequest, LlmCallResponseChunk, LlmCallSummary,
+        NewLlmCall, Usage,
+    },
     Result,
 };
 
@@ -279,39 +282,67 @@ impl Store {
         Ok(())
     }
 
-    /// Only the model about to read the history: another model's tokenizer, or
-    /// a bridge that trims what it forwards, counts the same messages differently.
+    /// Records the committed input, excluding provider-only instructions and tails.
+    pub(crate) async fn record_context_usage_checkpoint(
+        &self,
+        call_id: &str,
+        checkpoint: CheckpointId,
+        message_count: usize,
+    ) -> Result<()> {
+        let _write = self.writes.lock().await;
+        sqlx::query(
+            "UPDATE llm_calls
+             SET usage_json = json_set(usage_json, '$.context_checkpoint_id', ?,
+                                      '$.context_message_count', ?)
+             WHERE call_id = ? AND json_extract(usage_json, '$.context_input_tokens') > 0",
+        )
+        .bind(checkpoint.0)
+        .bind(message_count as i64)
+        .bind(call_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Reuse measurements only when the same route measured a committed prefix.
     pub(crate) async fn latest_context_usage(
         &self,
         conversation_id: &str,
         model_hash: &str,
+        request_url: &str,
+        current: &[CanonicalMessage],
     ) -> Result<Option<ContextUsageAnchor>> {
         let row = sqlx::query(
-            "SELECT usage_json, message_count FROM llm_calls
-             WHERE conversation_id = ? AND model_hash = ?
+            "SELECT json_extract(usage_json, '$.context_input_tokens') AS tokens,
+                    json_extract(usage_json, '$.context_message_count') AS message_count,
+                    json_extract(usage_json, '$.context_checkpoint_id') AS checkpoint_id
+             FROM llm_calls
+             WHERE conversation_id = ? AND model_hash = ? AND request_url = ?
                AND call_id NOT LIKE '%:vision'
                AND json_extract(usage_json, '$.context_input_tokens') > 0
+               AND json_extract(usage_json, '$.context_message_count') > 0
+               AND json_extract(usage_json, '$.context_checkpoint_id') IS NOT NULL
              ORDER BY created_at_ms DESC, rowid DESC
              LIMIT 1",
         )
         .bind(conversation_id)
         .bind(model_hash)
+        .bind(request_url)
         .fetch_optional(&self.pool)
         .await?;
         let Some(row) = row else {
             return Ok(None);
         };
-        let usage: Usage = serde_json::from_str(row.try_get("usage_json")?)?;
-        let Some(context_input_tokens) = usage.context_input_tokens else {
+        let prefix = self
+            .load_checkpoint_messages(CheckpointId(row.try_get("checkpoint_id")?))
+            .await?;
+        // Pruning can remove the measured checkpoint; an empty load proves nothing.
+        if prefix.is_empty() || !current.starts_with(&prefix) {
             return Ok(None);
-        };
-        let message_count = row.try_get::<i64, _>("message_count")?;
-        let Ok(message_count) = usize::try_from(message_count) else {
-            return Ok(None);
-        };
+        }
         Ok(Some(ContextUsageAnchor {
-            context_input_tokens,
-            message_count,
+            context_input_tokens: row.try_get::<i64, _>("tokens")? as u64,
+            message_count: row.try_get::<i64, _>("message_count")? as usize,
         }))
     }
 
@@ -492,7 +523,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn latest_context_usage_follows_conversation_chronology() {
+    async fn context_usage_requires_the_same_history_prefix_and_execution_path() {
+        use crate::model::{CanonicalMessage, ConversationId, Origin, Role};
         let directory = tempfile::tempdir().unwrap();
         let store = Store::connect(&format!(
             "sqlite://{}",
@@ -500,104 +532,37 @@ mod tests {
         ))
         .await
         .unwrap();
+        let conversation = ConversationId::new("conversation");
+        let message = |id: &str| CanonicalMessage::text(id, Role::User, Origin::User, id);
+        let prefix = [message("first")];
+        let checkpoint = store
+            .import_checkpoint(&conversation, &prefix)
+            .await
+            .unwrap();
 
-        for (call_id, model_id, context_input_tokens, message_count) in [
-            ("call-a-1", "model-a", 100_u64, 3_usize),
-            ("call-b", "model-b", 200_u64, 5_usize),
-            ("call-a-2", "model-a", 300_u64, 7_usize),
-            // An ACP bridge answers a queued sibling tool call without a model
-            // request and reports zero for it; that measures nothing.
-            ("call-sibling", "model-a", 0_u64, 9_usize),
-            ("call-reader:vision", "reader", 50_u64, 1_usize),
+        for (call_id, model, url, tokens) in [
+            ("proxy", "selected", "acp://test", 900_000),
+            ("native", "selected", "acp://test/agent", 374_000),
+            ("other-model", "other", "acp://test", 800_000),
+            ("sibling", "selected", "acp://test", 0),
+            ("vision:vision", "selected", "acp://test", 12_000),
         ] {
             store
                 .start_llm_call(&NewLlmCall {
                     call_id: call_id.into(),
-                    run_id: format!("run-{call_id}"),
-                    conversation_id: "conversation".into(),
-                    provider_call_index: 0,
-                    model_hash: model_id.into(),
-                    provider_type: ProviderType::Plugin,
-                    provider_url: "plugin://test".into(),
-                    request_type: ProviderType::Plugin,
-                    request_url: "plugin://test".into(),
-                    model_id: model_id.into(),
-                    display_name: model_id.into(),
-                    reasoning_effort: None,
-                    fast: false,
-                    message_count,
-                    tool_count: 0,
-                    detailed: false,
-                })
-                .await
-                .unwrap();
-            store
-                .record_llm_usage(
-                    call_id,
-                    Usage {
-                        input_tokens: Some(context_input_tokens),
-                        context_input_tokens: Some(context_input_tokens),
-                        output_tokens: Some(10),
-                        total_tokens: Some(context_input_tokens + 10),
-                        ..Default::default()
-                    },
-                )
-                .await
-                .unwrap();
-        }
-
-        assert_eq!(
-            store
-                .latest_context_usage("conversation", "model-a")
-                .await
-                .unwrap(),
-            Some(ContextUsageAnchor {
-                context_input_tokens: 300,
-                message_count: 7,
-            })
-        );
-        assert_eq!(
-            store
-                .latest_context_usage("other", "model-a")
-                .await
-                .unwrap(),
-            None
-        );
-    }
-
-    /// Each model counts the same history in its own tokens: a bridge reported
-    /// 374k for a conversation GLM counts at 1.26M. Anchored on the other
-    /// model's count, the switched-to model was sent a prompt over its window
-    /// with no compaction first.
-    #[tokio::test]
-    async fn context_usage_is_measured_by_the_model_that_will_read_it() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap();
-        for (call_id, model, context_input_tokens, message_count) in [
-            ("call-glm", "glm", 900_000_u64, 10_usize),
-            ("call-bridge", "bridge", 374_000_u64, 2_000_usize),
-        ] {
-            store
-                .start_llm_call(&NewLlmCall {
-                    call_id: call_id.into(),
-                    run_id: format!("run-{call_id}"),
-                    conversation_id: "conversation".into(),
+                    run_id: "run".into(),
+                    conversation_id: conversation.to_string(),
                     provider_call_index: 0,
                     model_hash: model.into(),
-                    provider_type: ProviderType::Plugin,
-                    provider_url: "plugin://test".into(),
-                    request_type: ProviderType::Plugin,
-                    request_url: "plugin://test".into(),
+                    provider_type: ProviderType::Acp,
+                    provider_url: url.into(),
+                    request_type: ProviderType::Acp,
+                    request_url: url.into(),
                     model_id: model.into(),
                     display_name: model.into(),
                     reasoning_effort: None,
                     fast: false,
-                    message_count,
+                    message_count: 2,
                     tool_count: 0,
                     detailed: false,
                 })
@@ -607,33 +572,41 @@ mod tests {
                 .record_llm_usage(
                     call_id,
                     Usage {
-                        input_tokens: Some(context_input_tokens),
-                        context_input_tokens: Some(context_input_tokens),
+                        context_input_tokens: Some(tokens),
                         ..Default::default()
                     },
                 )
                 .await
                 .unwrap();
+            store
+                .record_context_usage_checkpoint(call_id, checkpoint, 1)
+                .await
+                .unwrap();
         }
 
+        let extended = [message("first"), message("next")];
+        let anchor = store
+            .latest_context_usage(conversation.as_str(), "selected", "acp://test", &extended)
+            .await
+            .unwrap();
         assert_eq!(
-            store
-                .latest_context_usage("conversation", "glm")
-                .await
-                .unwrap(),
+            anchor,
             Some(ContextUsageAnchor {
                 context_input_tokens: 900_000,
-                message_count: 10,
-            }),
-            "the newer bridge count must not stand for GLM's"
+                message_count: 1,
+            })
         );
-        assert_eq!(
-            store
-                .latest_context_usage("conversation", "never-used")
-                .await
-                .unwrap(),
-            None,
-            "a model that never read the conversation has no count to reuse"
-        );
+        for (url, history) in [
+            ("acp://test", &[message("different branch")][..]),
+            ("acp://another", &extended[..]),
+        ] {
+            assert_eq!(
+                store
+                    .latest_context_usage(conversation.as_str(), "selected", url, history,)
+                    .await
+                    .unwrap(),
+                None
+            );
+        }
     }
 }

@@ -45,6 +45,8 @@ struct WindowUpdate {
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Cursor sends nothing near this; a longer length is a broken stream.
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
+// A separate frame cap bounds queue metadata even for tiny or empty replies.
+const MAX_PENDING_FRAMES: usize = 256;
 const COMPRESSED: u8 = 1;
 const END_STREAM: u8 = 2;
 
@@ -66,13 +68,19 @@ pub(super) struct Frame {
     error: String,
 }
 
-type Answers = mpsc::UnboundedSender<Result<Vec<u8>>>;
+type Reply = Result<Box<[u8]>>;
+
+struct Answers {
+    sender: mpsc::Sender<Reply>,
+    remaining_bytes: usize,
+}
 
 /// One connection at a time: Cursor replaces a connection before it drops the old one.
 #[derive(Clone)]
 pub struct Relay {
     current: Arc<Mutex<Option<Connection>>>,
     next: Arc<AtomicU64>,
+    max_pending_bytes: usize,
     connected: watch::Sender<Option<u64>>,
 }
 
@@ -83,11 +91,25 @@ struct Connection {
     flow_control: bool,
 }
 
+impl Connection {
+    fn cancel(&mut self, id: &str) {
+        if self.calls.remove(id).is_some() {
+            let _ = self.outgoing.send(Frame {
+                id: id.into(),
+                method: CANCEL.into(),
+                kind: RESPONSE,
+                ..Frame::default()
+            });
+        }
+    }
+}
+
 impl Default for Relay {
     fn default() -> Self {
         Self {
             current: Arc::default(),
             next: Arc::default(),
+            max_pending_bytes: MAX_FRAME_BYTES,
             connected: watch::channel(None).0,
         }
     }
@@ -175,7 +197,10 @@ impl Relay {
                 if flags & END_STREAM != 0 {
                     return Ok(());
                 }
-                self.hear(id, Frame::decode(decompress(flags, payload)?)?);
+                self.hear(
+                    id,
+                    Frame::decode(decompress(flags, payload, MAX_FRAME_BYTES)?)?,
+                );
             }
         }
         Ok(())
@@ -197,16 +222,47 @@ impl Relay {
                 });
             }
             kind => {
-                let Some(call) = connection.calls.get(&frame.id) else {
+                let Some(call) = connection.calls.get_mut(&frame.id) else {
                     return;
                 };
-                let answer = match kind {
-                    ERROR => Err(refusal(&frame.error)),
-                    _ => Ok(frame.data),
+                let bytes = if kind == ERROR {
+                    frame.error.len()
+                } else {
+                    frame.data.len()
                 };
-                let failed = answer.is_err();
-                if call.send(answer).is_err() || failed {
+                let overflow = if bytes > call.remaining_bytes {
+                    Some(format!(
+                        "pending response byte limit is {}",
+                        self.max_pending_bytes
+                    ))
+                } else if kind != ERROR && call.sender.capacity() <= 1 {
+                    Some(format!(
+                        "pending response frame limit is {MAX_PENDING_FRAMES}"
+                    ))
+                } else {
+                    None
+                };
+                if let Some(reason) = overflow {
+                    // The last slot is reserved for terminal errors; never wait on a consumer
+                    // while holding the multiplexed connection's receive loop.
+                    let _ = call.sender.try_send(Err(Error::Provider(format!(
+                        "Cursor remote call {}: {reason}",
+                        frame.id
+                    ))));
+                    connection.cancel(&frame.id);
+                } else if kind == ERROR {
+                    let _ = call.sender.try_send(Err(refusal(&frame.error)));
                     connection.calls.remove(&frame.id);
+                } else {
+                    call.remaining_bytes -= bytes;
+                    // A decoded Vec can retain more storage than its final payload.
+                    if call
+                        .sender
+                        .try_send(Ok(frame.data.into_boxed_slice()))
+                        .is_err()
+                    {
+                        connection.cancel(&frame.id);
+                    }
                 }
             }
         }
@@ -222,7 +278,7 @@ impl Relay {
             .await
             .map_err(|_| Error::Provider(format!("Cursor did not answer {method}")))?
             .ok_or_else(disconnected)??;
-        Ok(Response::decode(answer.as_slice())?)
+        Ok(Response::decode(answer.as_ref())?)
     }
 
     /// Ends when Cursor finishes it, the connection goes, or it is dropped.
@@ -239,7 +295,7 @@ impl Relay {
                     Ok(data) if data.is_empty() => return,
                     Ok(data) => {
                         call.credit(data.len());
-                        yield Response::decode(data.as_slice()).map_err(Error::from);
+                        yield Response::decode(data.as_ref()).map_err(Error::from);
                     },
                     Err(error) => {
                         yield Err(error);
@@ -254,7 +310,7 @@ impl Relay {
         let mut current = self.current.lock();
         let connection = current.as_mut().ok_or_else(disconnected)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed).to_string();
-        let (sender, answers) = mpsc::unbounded_channel();
+        let (sender, answers) = mpsc::channel(MAX_PENDING_FRAMES + 1);
         connection
             .outgoing
             .send(Frame {
@@ -265,7 +321,13 @@ impl Relay {
                 ..Frame::default()
             })
             .map_err(|_| disconnected())?;
-        connection.calls.insert(id.clone(), sender);
+        connection.calls.insert(
+            id.clone(),
+            Answers {
+                sender,
+                remaining_bytes: self.max_pending_bytes,
+            },
+        );
         Ok(Call {
             relay: self.clone(),
             id,
@@ -277,18 +339,22 @@ impl Relay {
 struct Call {
     relay: Relay,
     id: String,
-    answers: mpsc::UnboundedReceiver<Result<Vec<u8>>>,
+    answers: mpsc::Receiver<Reply>,
 }
 
 impl Call {
     fn credit(&self, bytes: usize) {
-        let current = self.relay.current.lock();
-        let Some(connection) = current
-            .as_ref()
-            .filter(|conn| conn.flow_control && conn.calls.contains_key(&self.id))
-        else {
+        let mut current = self.relay.current.lock();
+        let Some(connection) = current.as_mut() else {
             return;
         };
+        let Some(call) = connection.calls.get_mut(&self.id) else {
+            return;
+        };
+        call.remaining_bytes += bytes;
+        if !connection.flow_control {
+            return;
+        }
         let _ = connection.outgoing.send(Frame {
             id: self.id.clone(),
             method: WINDOW_UPDATE.into(),
@@ -309,14 +375,7 @@ impl Drop for Call {
         let Some(connection) = current.as_mut() else {
             return;
         };
-        if connection.calls.remove(&self.id).is_some() {
-            let _ = connection.outgoing.send(Frame {
-                id: self.id.clone(),
-                method: CANCEL.into(),
-                kind: RESPONSE,
-                ..Frame::default()
-            });
-        }
+        connection.cancel(&self.id);
     }
 }
 
@@ -353,14 +412,19 @@ fn take_envelope(buffer: &mut BytesMut) -> Result<Option<(u8, Bytes)>> {
     Ok(Some((flags, buffer.split_to(length).freeze())))
 }
 
-fn decompress(flags: u8, payload: Bytes) -> Result<Bytes> {
+fn decompress(flags: u8, payload: Bytes, limit: usize) -> Result<Bytes> {
     if flags & COMPRESSED == 0 {
         return Ok(payload);
     }
     let mut output = Vec::new();
-    flate2::read::GzDecoder::new(payload.as_ref())
-        .take(MAX_FRAME_BYTES as u64)
+    flate2::read::MultiGzDecoder::new(payload.as_ref())
+        .take(limit as u64 + 1)
         .read_to_end(&mut output)?;
+    if output.len() > limit {
+        return Err(Error::Protocol(format!(
+            "decompressed Cursor remote frame exceeds {limit} bytes"
+        )));
+    }
     Ok(output.into())
 }
 
@@ -581,6 +645,143 @@ mod tests {
         drop(dropped);
         let (cancelled, method, _) = cursor.next().await.unwrap();
         assert_eq!((cancelled, method.as_str()), (id, CANCEL));
+    }
+
+    #[tokio::test]
+    async fn a_paused_consumer_loses_only_its_own_call_when_its_byte_budget_is_spent() {
+        let response = session("small reply");
+        let budget = 2 * response.encoded_len();
+        let relay = Relay {
+            max_pending_bytes: budget,
+            ..Relay::default()
+        };
+        let mut cursor = FakeCursor::connect(&relay);
+        let mut paused = Box::pin(
+            relay
+                .stream::<_, pb::ListAgentHostSessionsResponse>(
+                    "ListSessions",
+                    &pb::ListAgentHostSessionsRequest::default(),
+                )
+                .unwrap(),
+        );
+        let (slow_id, _, _) = cursor.next().await.unwrap();
+        let fast = tokio::spawn(list(relay.clone()));
+        let (fast_id, _, _) = cursor.next().await.unwrap();
+
+        cursor.answer(&slow_id, &response);
+        cursor.answer(&slow_id, &response);
+        assert_eq!(paused.next().await.unwrap().unwrap(), response);
+        cursor.answer(&slow_id, &response);
+        cursor.ask("accepted", "heartbeat");
+        assert_eq!(
+            cursor.next().await.unwrap().0,
+            "accepted",
+            "consumption must free exactly one reply"
+        );
+
+        cursor.answer(&slow_id, &response);
+        cursor.answer(&slow_id, &response);
+        cursor.ask("processed", "heartbeat");
+        let (id, method, _) = cursor.next().await.unwrap();
+        assert_eq!((id, method.as_str()), (slow_id, CANCEL));
+        assert_eq!(
+            cursor.next().await.unwrap().0,
+            "processed",
+            "cancel only once"
+        );
+        cursor.answer(&fast_id, &response);
+        assert_eq!(fast.await.unwrap().unwrap(), response);
+
+        let mut buffered_bytes = 0;
+        loop {
+            match paused
+                .next()
+                .await
+                .expect("overflow must reach the consumer")
+            {
+                Ok(reply) => buffered_bytes += reply.encoded_len(),
+                Err(error) => {
+                    assert!(
+                        error.to_string().contains("pending response byte limit"),
+                        "{error}"
+                    );
+                    break;
+                }
+            }
+        }
+        assert!(buffered_bytes <= budget);
+        assert!(paused.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn queued_payloads_do_not_retain_unbudgeted_decoder_capacity() {
+        let relay = Relay {
+            max_pending_bytes: 8,
+            ..Relay::default()
+        };
+        let _cursor = FakeCursor::connect(&relay);
+        let connection = relay.connected().borrow().unwrap();
+        let mut call = relay
+            .start("ListSessions", &pb::ListAgentHostSessionsRequest::default())
+            .unwrap();
+        let mut data = Vec::with_capacity(64);
+        data.extend_from_slice(b"kept");
+        relay.hear(
+            connection,
+            Frame {
+                id: call.id.clone(),
+                data,
+                kind: RESPONSE,
+                ..Frame::default()
+            },
+        );
+        let queued: Vec<u8> = call.answers.recv().await.unwrap().unwrap().into();
+        assert_eq!(queued, b"kept");
+        assert!(
+            queued.capacity() <= relay.max_pending_bytes,
+            "queued allocation {} exceeds the {}-byte budget",
+            queued.capacity(),
+            relay.max_pending_bytes
+        );
+    }
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn decompression_accepts_the_exact_limit_but_never_a_truncated_decodable_frame() {
+        let frame = Frame {
+            id: "call".into(),
+            kind: RESPONSE,
+            ..Frame::default()
+        };
+        let prefix = frame.encode_to_vec();
+        let limit = prefix.len();
+        for allowed in [limit + 1, limit] {
+            let decoded = decompress(COMPRESSED, gzip(&prefix).into(), allowed).unwrap();
+            assert_eq!(Frame::decode(decoded).unwrap(), frame);
+        }
+        // The first complete message is valid even if the trailing protobuf field is lost.
+        let extra = Frame {
+            data: vec![7],
+            ..Frame::default()
+        }
+        .encode_to_vec();
+        for compressed in [
+            gzip(&[prefix.as_slice(), &extra].concat()),
+            [gzip(&prefix), gzip(&extra)].concat(),
+        ] {
+            let error = decompress(COMPRESSED, compressed.into(), limit).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("decompressed Cursor remote frame exceeds"),
+                "{error}"
+            );
+        }
     }
 
     #[tokio::test]

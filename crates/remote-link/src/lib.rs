@@ -1,4 +1,5 @@
 //! Carries text messages between a computer and a phone, encrypted end to end.
+pub mod proxy_tunnel;
 mod ticket;
 
 use std::{

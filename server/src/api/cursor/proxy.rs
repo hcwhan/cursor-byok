@@ -1,21 +1,29 @@
 //! Selects local handling or the configured official Cursor upstream.
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use axum::{
-    body::{to_bytes, Body, Bytes},
-    extract::Extension,
-    http::{header, Request, Response},
+    body::{Body, Bytes},
+    extract::{rejection::BytesRejection, DefaultBodyLimit, Extension, FromRequest},
+    http::{header, Request, Response, StatusCode},
+    middleware::Next,
+    response::IntoResponse,
 };
+use futures_util::StreamExt;
+use parking_lot::Mutex;
 
-use crate::Result;
+use crate::{Error, Result};
 
 const CURSOR_UPSTREAM: &str = "https://api2.cursor.sh";
+// Large contexts can include multiple inline screenshots. Match the existing 64 MiB
+// backend envelope budget, measured after HTTP decompression rather than on the wire.
+const MAX_BUFFERED_BYTES: usize = 64 * 1024 * 1024;
 pub const UPSTREAM_URL_HEADER: &str = "x-server-upstream-url";
 
 #[derive(Clone)]
 pub struct CursorProxy {
     clients: crate::network::NetworkClients,
     upstream: String,
+    pub(super) buffer_limit: usize,
 }
 
 pub struct BufferedResponse {
@@ -50,6 +58,7 @@ impl CursorProxy {
         Self {
             clients,
             upstream: CURSOR_UPSTREAM.into(),
+            buffer_limit: MAX_BUFFERED_BYTES,
         }
     }
 
@@ -57,12 +66,84 @@ impl CursorProxy {
     /// developer machine with Cursor takeover running would otherwise answer
     /// `api2.cursor.sh` from its own local backend.
     pub fn testing(clients: crate::network::NetworkClients, upstream: String) -> Self {
-        Self { clients, upstream }
+        Self {
+            upstream,
+            ..Self::cursor(clients)
+        }
     }
 
     async fn client(&self) -> Result<reqwest::Client> {
         self.clients.cursor_client().await
     }
+}
+
+#[derive(Clone, Copy)]
+enum BufferState {
+    Reading,
+    Streaming,
+    RequestTooLarge,
+    UpstreamTooLarge,
+}
+
+type SharedBufferState = Arc<Mutex<BufferState>>;
+
+fn oversized_request(limit: usize) -> BufferedResponse {
+    BufferedResponse {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        headers: axum::http::HeaderMap::new(),
+        body: Bytes::from(format!(
+            "buffered Cursor request exceeds {limit} decoded bytes"
+        )),
+    }
+}
+
+fn oversized_upstream(limit: usize) -> Error {
+    Error::Provider(format!(
+        "buffered Cursor upstream response exceeds {limit} decoded bytes"
+    ))
+}
+
+// Some services read raw bodies rather than using an extractor; some also replace ordinary
+// upstream failures with local replies. A size violation must not become a 400 or a local 200.
+pub(super) async fn guard_buffered_bodies(
+    Extension(proxy): Extension<CursorProxy>,
+    request: Request<Body>,
+    next: Next,
+) -> Response<Body> {
+    let limit = proxy.buffer_limit;
+    let (mut parts, body) = request.into_parts();
+    let state = Arc::new(Mutex::new(BufferState::Reading));
+    parts.extensions.insert(state.clone());
+    let reader = state.clone();
+    let body = Body::from_stream(async_stream::stream! {
+        // The streaming proxy selects passthrough before polling the first chunk.
+        let mut remaining = matches!(*reader.lock(), BufferState::Reading).then_some(limit);
+        let mut chunks = body.into_data_stream();
+        while let Some(chunk) = chunks.next().await {
+            if let (Some(left), Ok(data)) = (&mut remaining, &chunk) {
+                if data.len() > *left {
+                    *reader.lock() = BufferState::RequestTooLarge;
+                    yield Err(axum::Error::new("buffered Cursor request exceeds byte limit"));
+                    break;
+                }
+                *left -= data.len();
+            }
+            yield chunk;
+        }
+    });
+    let response = next.run(Request::from_parts(parts, body)).await;
+    let outcome = *state.lock();
+    match outcome {
+        BufferState::RequestTooLarge => oversized_request(limit).into_response(),
+        BufferState::UpstreamTooLarge => oversized_upstream(limit).into_response(),
+        _ => response,
+    }
+}
+
+async fn bounded_bytes(body: Body, limit: usize) -> Result<Bytes, BytesRejection> {
+    let mut request = Request::new(body);
+    DefaultBodyLimit::max(limit).apply(&mut request);
+    Bytes::from_request(request, &()).await
 }
 
 pub async fn forward(
@@ -87,6 +168,9 @@ async fn forward_request(
 ) -> Result<Response<Body>> {
     let started = Instant::now();
     let (parts, body) = request.into_parts();
+    if let Some(state) = parts.extensions.get::<SharedBufferState>() {
+        *state.lock() = BufferState::Streaming;
+    }
     let path = parts
         .uri
         .path_and_query()
@@ -163,9 +247,18 @@ pub async fn forward_buffered(
         header::ACCEPT_ENCODING,
         axum::http::HeaderValue::from_static("identity"),
     );
-    let body = to_bytes(body, usize::MAX)
-        .await
-        .map_err(|error| crate::Error::Protocol(format!("cannot read request body: {error}")))?;
+    let limit = proxy.buffer_limit;
+    let body = match bounded_bytes(body, limit).await {
+        Ok(bytes) => bytes,
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return Ok(oversized_request(limit));
+        }
+        Err(error) => {
+            return Err(Error::Protocol(format!(
+                "cannot read buffered Cursor request: {error}"
+            )))
+        }
+    };
     let upstream = proxy
         .client()
         .await?
@@ -177,7 +270,20 @@ pub async fn forward_buffered(
     let status = upstream.status();
     let mut headers = upstream.headers().clone();
     remove_hop_by_hop_headers(&mut headers);
-    let body = upstream.bytes().await?;
+    let body = bounded_bytes(Body::from_stream(upstream.bytes_stream()), limit)
+        .await
+        .map_err(|error| {
+            if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                if let Some(state) = parts.extensions.get::<SharedBufferState>() {
+                    *state.lock() = BufferState::UpstreamTooLarge;
+                }
+                oversized_upstream(limit)
+            } else {
+                Error::Provider(format!(
+                    "cannot read buffered Cursor upstream response: {error}"
+                ))
+            }
+        })?;
     Ok(BufferedResponse {
         status,
         headers,

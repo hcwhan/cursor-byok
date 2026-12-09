@@ -775,6 +775,20 @@ impl ConversationOutput {
                                 Ok(RunFinish::Transport(TransportFinish::Cancelled))
                             }
                             RunOutcome::Failed(failure) => {
+                                let message = format!("{failure:?}");
+                                for call in calls.values_mut() {
+                                    if call.arguments.is_null() {
+                                        call.arguments = serde_json::from_str(&call.arguments_text)
+                                            .unwrap_or_else(|_| serde_json::json!({}));
+                                    }
+                                    let completion = compat::failure_with_message(
+                                        call,
+                                        format!("Model attempt failed before tool completion: {message}"),
+                                    );
+                                    let _ =
+                                        self.handle.emit(&codec::tool_completed(call, &completion));
+                                    presentation.tool_completed(&completion);
+                                }
                                 worker.abort();
                                 self.abort_execs().await;
                                 Ok(RunFinish::Transport(TransportFinish::Failed(cursor_error(

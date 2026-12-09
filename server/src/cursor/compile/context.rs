@@ -395,7 +395,8 @@ fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
     };
     // Protobuf Values carry every number as a float; normalizing makes both
     // encodings render the same directory text.
-    normalize_schema_integer_constraints(&mut schema);
+    let mut remaining = MAX_SCHEMA_NODES;
+    normalize_schema(&mut schema, false, 0, &mut remaining);
     Some(schema.to_string())
 }
 
@@ -554,6 +555,8 @@ pub fn dynamic_mcp(
 }
 
 fn normalize_mcp_parameters(tool_name: &str, mut parameters: Value) -> Result<Value> {
+    let mut remaining = MAX_SCHEMA_NODES;
+    normalize_schema(&mut parameters, true, 0, &mut remaining);
     let schema = parameters
         .as_object_mut()
         .ok_or_else(|| invalid_mcp_parameters(tool_name))?;
@@ -584,14 +587,82 @@ fn normalize_mcp_parameters(tool_name: &str, mut parameters: Value) -> Result<Va
             schema.insert("type".into(), Value::String("object".into()));
         }
     }
-    normalize_schema_integer_constraints(&mut parameters);
     Ok(parameters)
 }
 
-fn normalize_schema_integer_constraints(schema: &mut Value) {
+const MAX_SCHEMA_DEPTH: usize = 32;
+const MAX_SCHEMA_NODES: usize = 2048;
+
+fn normalize_schema(schema: &mut Value, clean: bool, depth: usize, remaining: &mut usize) {
+    if depth > MAX_SCHEMA_DEPTH || *remaining == 0 {
+        return;
+    }
+    *remaining -= 1;
     let Some(object) = schema.as_object_mut() else {
         return;
     };
+    if clean {
+        strip_schema_metadata(object);
+        fold_nullable_type(object);
+    }
+    normalize_schema_integer_constraints(object);
+    if depth == MAX_SCHEMA_DEPTH {
+        return;
+    }
+    // Only these positions hold schemas. Property names and literal values
+    // (such as const/enum members) are user data, not schema keywords.
+    let children = [
+        "properties",
+        "patternProperties",
+        "$defs",
+        "definitions",
+        "dependentSchemas",
+        "dependencies",
+    ];
+    for keyword in children {
+        if let Some(children) = object.get_mut(keyword).and_then(Value::as_object_mut) {
+            for child in children.values_mut() {
+                if *remaining == 0 {
+                    return;
+                }
+                normalize_schema(child, clean, depth + 1, remaining);
+            }
+        }
+    }
+    for keyword in [
+        "anyOf",
+        "allOf",
+        "oneOf",
+        "prefixItems",
+        "additionalProperties",
+        "unevaluatedProperties",
+        "propertyNames",
+        "items",
+        "contains",
+        "additionalItems",
+        "unevaluatedItems",
+        "not",
+        "if",
+        "then",
+        "else",
+        "contentSchema",
+    ] {
+        match object.get_mut(keyword) {
+            Some(Value::Array(children)) => {
+                for child in children {
+                    if *remaining == 0 {
+                        return;
+                    }
+                    normalize_schema(child, clean, depth + 1, remaining);
+                }
+            }
+            Some(child) => normalize_schema(child, clean, depth + 1, remaining),
+            None => {}
+        }
+    }
+}
+
+fn normalize_schema_integer_constraints(object: &mut serde_json::Map<String, Value>) {
     // Protobuf represents every number as a double; count constraints must be
     // serialized as JSON integers for strict provider schema validators.
     for keyword in [
@@ -619,50 +690,143 @@ fn normalize_schema_integer_constraints(schema: &mut Value) {
             }
         }
     }
-    for keyword in [
-        "properties",
-        "patternProperties",
-        "$defs",
-        "definitions",
-        "dependentSchemas",
-        "dependencies",
-    ] {
-        if let Some(children) = object.get_mut(keyword).and_then(Value::as_object_mut) {
-            for child in children.values_mut() {
-                normalize_schema_integer_constraints(child);
+}
+
+fn discardable_schema_metadata(key: &str) -> bool {
+    matches!(key, "$schema" | "$id" | "$comment") || key.starts_with("x-")
+}
+
+fn strip_schema_metadata(schema: &mut serde_json::Map<String, Value>) {
+    schema.retain(|key, _| !discardable_schema_metadata(key));
+    if let Some(hint) = schema.remove("default").as_ref().and_then(scalar_hint) {
+        append_schema_description(schema, &format!("[schema-constraint: default = {hint}]"));
+    }
+    if let Some(Value::Array(examples)) = schema.remove("examples") {
+        // Hints are optional; copying arbitrarily large literals into the prompt
+        // would undo the resource bound on schema traversal.
+        if (1..=8).contains(&examples.len()) {
+            if let Some(hints) = examples.iter().map(scalar_hint).collect::<Option<Vec<_>>>() {
+                let hint = hints.join(",");
+                append_schema_description(
+                    schema,
+                    &format!("[schema-constraint: examples = [{hint}]]"),
+                );
             }
         }
     }
-    for keyword in ["anyOf", "allOf", "oneOf", "prefixItems"] {
-        if let Some(children) = object.get_mut(keyword).and_then(Value::as_array_mut) {
-            for child in children {
-                normalize_schema_integer_constraints(child);
+}
+
+fn scalar_hint(value: &Value) -> Option<String> {
+    match value {
+        // Normalize small integral floats so protobuf and JSON descriptions agree.
+        Value::Number(number) => Some(if number.is_f64() {
+            number.as_f64()?.to_string()
+        } else {
+            number.to_string()
+        }),
+        Value::String(text) if text.len() <= 128 => Some(value.to_string()),
+        Value::Null | Value::Bool(_) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
+fn append_schema_description(schema: &mut serde_json::Map<String, Value>, text: &str) {
+    let description = schema
+        .entry("description")
+        .or_insert_with(|| Value::String(String::new()));
+    if let Value::String(description) = description {
+        if !description.lines().any(|line| line == text) {
+            if !description.is_empty() {
+                description.push('\n');
             }
+            description.push_str(text);
         }
     }
-    for keyword in [
-        "additionalProperties",
-        "unevaluatedProperties",
-        "propertyNames",
-        "items",
-        "contains",
-        "additionalItems",
-        "unevaluatedItems",
-        "not",
-        "if",
-        "then",
-        "else",
-        "contentSchema",
-    ] {
-        if let Some(child) = object.get_mut(keyword) {
-            if let Some(children) = child.as_array_mut() {
-                for child in children {
-                    normalize_schema_integer_constraints(child);
+}
+
+fn concrete_type(value: &Value) -> Option<&str> {
+    let kind = value.as_str()?;
+    matches!(
+        kind,
+        "object" | "array" | "string" | "integer" | "number" | "boolean"
+    )
+    .then_some(kind)
+}
+
+fn fold_nullable_type(schema: &mut serde_json::Map<String, Value>) {
+    const NULL_HINT: &str = "[schema-constraint: accepts null]";
+    if let Some([left, right]) = schema
+        .get("type")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    {
+        if let Some(kind) = if left == "null" {
+            concrete_type(right)
+        } else if right == "null" {
+            concrete_type(left)
+        } else {
+            None
+        } {
+            schema.insert("type".into(), Value::String(kind.into()));
+            append_schema_description(schema, NULL_HINT);
+        }
+        return;
+    }
+
+    for keyword in ["anyOf", "oneOf"] {
+        let Some([first, second]) = schema
+            .get(keyword)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+        else {
+            continue;
+        };
+        let is_null = |value: &Value| {
+            value.as_object().is_some_and(|branch| {
+                branch.get("type").is_some_and(|kind| kind == "null")
+                    && branch
+                        .keys()
+                        .all(|key| key == "type" || discardable_schema_metadata(key))
+            })
+        };
+        let (non_null, index) = if is_null(second) {
+            (first, 0)
+        } else if is_null(first) {
+            (second, 1)
+        } else {
+            continue;
+        };
+        let Some(branch) = non_null.as_object() else {
+            continue;
+        };
+        let Some(kind) = branch.get("type").and_then(concrete_type) else {
+            continue;
+        };
+        // Combining assertions from two levels can change semantics (e.g. how
+        // additionalProperties sees a sibling properties). Leave such unions intact.
+        if !schema
+            .keys()
+            .all(|key| matches!(key.as_str(), "type" | "description") || key == keyword)
+            || schema.get("type").is_some_and(|outer| outer != kind)
+            || branch.contains_key("anyOf")
+            || branch.contains_key("oneOf")
+        {
+            continue;
+        }
+        if let Some(Value::Array(mut branches)) = schema.remove(keyword) {
+            if let Value::Object(mut branch) = branches.swap_remove(index) {
+                if let Some(Value::String(description)) = branch.remove("description") {
+                    if !description.is_empty() {
+                        append_schema_description(schema, &description);
+                    }
                 }
-            } else {
-                normalize_schema_integer_constraints(child);
+                schema.extend(branch);
+                // The branch is now at this level and will not be visited separately.
+                strip_schema_metadata(schema);
+                append_schema_description(schema, NULL_HINT);
             }
         }
+        return;
     }
 }
 
@@ -764,6 +928,125 @@ mod schema_tests {
         assert_eq!(
             normalized["additionalProperties"]["maxItems"].as_u64(),
             Some(4)
+        );
+    }
+
+    #[test]
+    fn mcp_schema_removes_metadata_without_rewriting_property_names_or_assertions() {
+        let schema = json!({
+            "type": "object",
+            "$schema": "dialect",
+            "required": ["default"],
+            "properties": {
+                "default": {"type": "string", "$id": "nested", "$comment": "private note",
+                    "description": "Port name", "examples": ["http", "https"], "default": "https",
+                    "format": "hostname", "pattern": "^[a-z]+$", "x-ui": true},
+                "literal": {"const": {"default": "keep", "$id": "also keep"}}
+            }
+        });
+        let compile = |input| normalize_mcp_parameters("mcp", input).unwrap();
+        let cleaned = compile(schema.clone());
+        assert!(cleaned.get("$schema").is_none());
+        assert_eq!(cleaned["required"], json!(["default"]));
+        let field = &cleaned["properties"]["default"];
+        for key in ["$id", "$comment", "examples", "default", "x-ui"] {
+            assert!(field.get(key).is_none(), "retained {key}");
+        }
+        assert_eq!(field["format"], "hostname");
+        assert_eq!(field["pattern"], "^[a-z]+$");
+        assert_eq!(
+            field["description"],
+            "Port name\n[schema-constraint: default = \"https\"]\n[schema-constraint: examples = [\"http\",\"https\"]]"
+        );
+        assert_eq!(
+            cleaned["properties"]["literal"],
+            schema["properties"]["literal"]
+        );
+        assert_eq!(compile(schema).to_string(), cleaned.to_string());
+        assert_eq!(compile(cleaned.clone()).to_string(), cleaned.to_string());
+    }
+
+    #[test]
+    fn mcp_schema_folds_only_simple_nullable_unions_and_retains_branch_constraints() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "count": {"type": ["null", "integer"]},
+                "name": {"description": "Display name", "anyOf": [
+                    {"type": "string", "minLength": 1.0, "description": "Visible text"},
+                    {"type": "null"}
+                ]},
+                "active": {"oneOf": [{"type": "null", "$comment": "unset"}, {"type": "boolean"}]},
+                "mixed": {"type": ["string", "integer", "null"]},
+                "ambiguous": {"oneOf": [{"type": "null"}, {"enum": [null, 1]}]}
+            }
+        });
+        let original = &schema["properties"];
+        let cleaned = normalize_mcp_parameters("mcp", schema.clone()).unwrap();
+        let fields = &cleaned["properties"];
+        assert_eq!(fields["count"]["type"], "integer");
+        assert!(fields["name"].get("anyOf").is_none());
+        assert_eq!(fields["name"]["type"], "string");
+        assert_eq!(fields["name"]["minLength"].as_u64(), Some(1));
+        assert_eq!(
+            fields["name"]["description"],
+            "Display name\nVisible text\n[schema-constraint: accepts null]"
+        );
+        assert_eq!(fields["active"]["type"], "boolean");
+        assert!(fields["active"].get("oneOf").is_none());
+        for name in ["count", "active"] {
+            assert_eq!(
+                fields[name]["description"],
+                "[schema-constraint: accepts null]"
+            );
+        }
+        for name in ["mixed", "ambiguous"] {
+            assert_eq!(fields[name], original[name]);
+        }
+        let nullable_root = json!({"anyOf": [
+            {"type": "object", "properties": {"a": {"type": "number"}}, "required": ["a"]},
+            {"type": "null"}
+        ]});
+        let root = normalize_mcp_parameters("mcp", nullable_root).unwrap();
+        assert_eq!(root["type"], "object");
+        assert_eq!(root["required"], json!(["a"]));
+        assert!(normalize_mcp_parameters("mcp", json!({"type": ["string", "null"]})).is_err());
+    }
+
+    #[test]
+    fn mcp_schema_keeps_unvisited_subtrees_after_depth_or_node_limits() {
+        let leaf = json!({"type": "string", "$comment": "leave unvisited", "minLength": 1.0});
+        let mut deep = leaf.clone();
+        for _ in 0..40 {
+            deep = json!({"type": "array", "$comment": "strip on visit", "items": deep});
+        }
+        let original = json!({"type":"object", "properties": {"deep": deep}});
+        let cleaned = normalize_mcp_parameters("mcp", original.clone()).unwrap();
+        let mut boundary = &cleaned["properties"]["deep"];
+        let mut untouched = &original["properties"]["deep"];
+        for _ in 0..32 {
+            assert!(boundary.get("$comment").is_none());
+            boundary = &boundary["items"];
+            untouched = &untouched["items"];
+        }
+        assert_eq!(boundary, untouched);
+
+        let properties: serde_json::Map<String, Value> = (0..2050)
+            .map(|index| (format!("field{index:04}"), leaf.clone()))
+            .collect();
+        let original = json!({"type": "object", "properties": properties});
+        let cleaned = normalize_mcp_parameters("mcp", original.clone()).unwrap();
+        assert!(cleaned["properties"]["field0000"].get("$comment").is_none());
+        assert_eq!(
+            cleaned["properties"]["field2046"]["minLength"].as_u64(),
+            Some(1)
+        );
+        assert_eq!(cleaned["properties"]["field2047"], leaf);
+        assert_eq!(
+            normalize_mcp_parameters("mcp", original)
+                .unwrap()
+                .to_string(),
+            cleaned.to_string()
         );
     }
 
@@ -884,8 +1167,12 @@ mod schema_tests {
                 properties["values"]["items"]["properties"]["amount"]["minimum"],
                 json!(1.5)
             );
-            assert_eq!(properties["minLength"]["default"], json!(1.0));
-            assert_eq!(parameters["default"], json!({"minLength": 1.0}));
+            assert!(properties["minLength"].get("default").is_none());
+            assert_eq!(
+                properties["minLength"]["description"],
+                "[schema-constraint: default = 1]"
+            );
+            assert!(parameters.get("default").is_none());
             assert_eq!(captured.input_schema_json, wire.input_schema_json);
             assert_eq!(captured.input_schema, wire.input_schema);
         }

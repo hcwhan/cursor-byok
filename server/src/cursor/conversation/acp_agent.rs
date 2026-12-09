@@ -12,7 +12,7 @@ use crate::{
         checkpoint::{CheckpointBuilder, StepBuffer},
         compile::CursorRunContext,
         protocol::{events, proto::agent::v1 as pb},
-        tools::{codec, tool_call_result::ToolCompletion},
+        tools::{codec, runtime::WorkspaceLocation, tool_call_result::ToolCompletion},
         transport::TransportHandle,
     },
     model::{
@@ -66,27 +66,6 @@ impl BridgeEndpoint {
 /// workspace and the channel's `native_agent` flag is on. Anything else —
 /// subagents, compaction, background completion, remote workspaces — stays on
 /// the stateless engine, which reaches the same models through the proxy.
-/// Whether [`native_plan`] can even apply, minus the catalog read: it decides
-/// up front whether the result stream belongs to the native path.
-pub(crate) fn may_plan_natively(
-    request: &pb::AgentRunRequest,
-    prepared: &PreparedRun,
-    context: &CursorRunContext,
-    is_subagent: bool,
-) -> bool {
-    prepared.model.model_id.starts_with(acp::PREFIX)
-        && request.subagent_type_name.is_none()
-        && !is_subagent
-        && prepared.action == RunAction::Start
-        && !context.compacting
-        && !context.background_completion
-        && context
-            .exec
-            .workspace_paths
-            .iter()
-            .any(|path| PathBuf::from(path).is_absolute() && PathBuf::from(path).is_dir())
-}
-
 pub(crate) async fn native_plan(
     request: &pb::AgentRunRequest,
     prepared: &PreparedRun,
@@ -97,7 +76,14 @@ pub(crate) async fn native_plan(
     bridge: Option<BridgeEndpoint>,
 ) -> Option<NativeRun> {
     let manager = agent_manager?.clone();
-    if !may_plan_natively(request, prepared, context, is_subagent) {
+    if context.exec.workspace_location != WorkspaceLocation::Local
+        || !prepared.model.model_id.starts_with(acp::PREFIX)
+        || request.subagent_type_name.is_some()
+        || is_subagent
+        || prepared.action != RunAction::Start
+        || context.compacting
+        || context.background_completion
+    {
         return None;
     }
     let catalog = store.acp_catalog().await.ok().flatten()?;
@@ -107,8 +93,6 @@ pub(crate) async fn native_plan(
     let model = catalog
         .configurations()
         .find(|model| model.model_hash == prepared.model.model_id)?;
-    // Only real directories the agent can run inside qualify: a remote
-    // workspace (SSH) has no local path and the engine proxies that turn.
     let mut workspace_dirs = context
         .exec
         .workspace_paths
@@ -175,6 +159,39 @@ pub(crate) async fn run(
         }
     };
     let prior_checkpoint_id = claimed.head_checkpoint_id;
+    let mut prompt = turn_prompt(&prepared, &context);
+    let lease = async {
+        if prompt.is_empty() {
+            return Err(Error::Protocol(
+                "Cursor native-agent turn has no user input".into(),
+            ));
+        }
+        let request = AgentSessionRequest {
+            conversation_id: conversation_id.to_string(),
+            cwd: plan.cwd.clone(),
+            additional_dirs: plan.additional_dirs.clone(),
+            model_id: plan.model_id.clone(),
+            effort: plan.effort.clone(),
+            mode: plan.mode,
+            binary_request: plan.binary_request.clone(),
+            mcp_servers: plan
+                .bridge
+                .as_ref()
+                .map(|endpoint| vec![endpoint.config.clone()])
+                .unwrap_or_default(),
+        };
+        plan.manager
+            .lease(request)
+            .await?
+            .begin_turn(prior_checkpoint_id)
+            .await
+    };
+    let lease = tokio::select! {
+        biased;
+        _ = superseded.cancelled() => Err(Error::Cancelled),
+        _ = cancellation.cancelled() => Err(Error::Cancelled),
+        session = lease => session,
+    };
     let mut checkpoint_id = prior_checkpoint_id;
     for message in &prepared.initial_messages {
         match store
@@ -196,84 +213,36 @@ pub(crate) async fn run(
         }
     }
 
-    let mut prompt = turn_prompt(&prepared, &context);
-    if prompt.is_empty() {
-        let _ = store
-            .finish_run(
-                &run_id,
-                RunStatus::Failed,
-                None,
-                Some(("protocol", "turn has no user input")),
-            )
-            .await;
-        return finish(TransportFinish::Failed(Error::Protocol(
-            "Cursor native-agent turn has no user input".into(),
-        )));
-    }
-    let session = {
-        // The endpoint is per conversation and already registered, so a reused
-        // session picks the new turn's handler up without a new `session/new`;
-        // only a fresh or resumed session is told about it.
-        let request = AgentSessionRequest {
-            conversation_id: conversation_id.to_string(),
-            cwd: plan.cwd.clone(),
-            additional_dirs: plan.additional_dirs.clone(),
-            model_id: plan.model_id.clone(),
-            effort: plan.effort.clone(),
-            mode: plan.mode,
-            binary_request: plan.binary_request.clone(),
-            mcp_servers: plan
-                .bridge
-                .as_ref()
-                .map(|endpoint| vec![endpoint.config.clone()])
-                .unwrap_or_default(),
-        };
-        tokio::select! {
-            biased;
-            _ = superseded.cancelled() => return finish(TransportFinish::Cancelled),
-            _ = cancellation.cancelled() => return finish(TransportFinish::Cancelled),
-            session = plan.manager.lease(request) => match session {
-                Ok(session) => session,
-                Err(error) => {
-                    let _ = store
-                        .finish_run(
-                            &run_id,
-                            RunStatus::Failed,
-                            None,
-                            Some(("provider", &error.to_string())),
-                        )
-                        .await;
-                    return finish(TransportFinish::Failed(error));
-                }
-            }
+    let session = match lease {
+        Ok(session) => session,
+        Err(Error::Cancelled) => {
+            let _ = store
+                .finish_run(&run_id, RunStatus::Cancelled, None, None)
+                .await;
+            return finish(TransportFinish::Cancelled);
+        }
+        Err(error) => {
+            let _ = store
+                .finish_run(
+                    &run_id,
+                    RunStatus::Failed,
+                    None,
+                    Some((error_category(&error), &error.to_string())),
+                )
+                .await;
+            return finish(TransportFinish::Failed(error));
         }
     };
 
-    // Lossless BYOK -> Antigravity ACP handoff: if prior turns ran on another
-    // provider since this agy session last observed the conversation, export
-    // the full unseen branch and prepend a compact `<system-reminder>`.
-    if let Ok(prior_messages) = store.load_checkpoint_messages(prior_checkpoint_id).await {
-        let synced_cp = plan
-            .manager
-            .synced_checkpoint(conversation_id.as_str())
-            .await;
-        let synced_messages = match synced_cp {
-            Some(cp) => store
-                .load_checkpoint_messages(crate::model::CheckpointId(cp))
-                .await
-                .unwrap_or_default(),
-            None => Vec::new(),
-        };
-        let unseen = acp::handoff::unseen_messages(&prior_messages, &synced_messages);
+    {
+        let (unseen, returning) = session.handoff();
         if acp::handoff::has_conversational_content(unseen) {
             let handoff_dir = plan.manager.gemini_dir().join("handoff");
             let transcript =
                 acp::handoff::write_transcript(&handoff_dir, conversation_id.as_str(), unseen);
-            if let Some(reminder) = acp::handoff::byok_to_acp_reminder(
-                unseen,
-                synced_cp.is_some(),
-                transcript.as_deref(),
-            ) {
+            if let Some(reminder) =
+                acp::handoff::byok_to_acp_reminder(unseen, returning, transcript.as_deref())
+            {
                 prompt.insert(0, json!({"type": "text", "text": reminder}));
                 let _ = handle.emit(&events::server_interaction(
                     pb::interaction_update::Message::TextDelta(pb::TextDeltaUpdate {
@@ -349,25 +318,49 @@ pub(crate) async fn run(
         next_card: 0,
         plan_step_recorded: false,
     };
-    let outcome = turn
-        .drive(&session, prompt, &cancellation, &superseded)
-        .await;
-
+    // The agent can finish before Cursor acknowledges the checkpoint. The lease
+    // remains dirty and cancellable until both sides have settled the same turn.
+    let execute = async {
+        let (stop_reason, usage) = turn.drive(&session, prompt).await?;
+        if let Some(usage) = usage {
+            match turn.turn_usage.as_mut() {
+                Some(total) => *total += usage,
+                None => turn.turn_usage = Some(usage),
+            }
+            let _ = recorder.usage(usage).await;
+        }
+        drop(plan.bridge.take());
+        turn.settle(
+            &mut checkpoint,
+            &store,
+            &conversation_id,
+            &run_id,
+            &mut checkpoint_id,
+            context.mode,
+        )
+        .await?;
+        Ok(stop_reason)
+    };
+    let outcome = tokio::select! {
+        biased;
+        _ = superseded.cancelled() => {
+            cancellation.cancel();
+            Err(Error::Cancelled)
+        }
+        _ = cancellation.cancelled() => Err(Error::Cancelled),
+        outcome = execute => outcome,
+    };
     match outcome {
-        NativeOutcome::Cancelled => {
-            plan.manager.cancel(conversation_id.as_str()).await;
+        Err(Error::Cancelled) => {
+            session.cancel().await;
             let _ = recorder.cancelled().await;
             let _ = store
                 .finish_run(&run_id, RunStatus::Cancelled, turn.turn_usage, None)
                 .await;
             finish(TransportFinish::Cancelled)
         }
-        NativeOutcome::Failed(error) => {
-            // A dead process cannot be reused; a live session keeps its agy
-            // transcript and the next turn resumes it.
-            if !session.is_alive() {
-                plan.manager.cancel(conversation_id.as_str()).await;
-            }
+        Err(error) => {
+            session.cancel().await;
             let _ = recorder.failed(&error).await;
             let _ = store
                 .finish_run(
@@ -379,40 +372,7 @@ pub(crate) async fn run(
                 .await;
             finish(TransportFinish::Failed(error))
         }
-        NativeOutcome::Completed { stop_reason, usage } => {
-            if let Some(usage) = usage {
-                match turn.turn_usage.as_mut() {
-                    Some(total) => *total += usage,
-                    None => turn.turn_usage = Some(usage),
-                }
-                let _ = recorder.usage(usage).await;
-            }
-            drop(session);
-            // Unregisters the turn's MCP endpoint; any suspended call answers
-            // "cancelled" as its waiter drops.
-            drop(plan.bridge.take());
-            if let Err(error) = turn
-                .settle(
-                    &mut checkpoint,
-                    &store,
-                    &conversation_id,
-                    &run_id,
-                    &mut checkpoint_id,
-                    context.mode,
-                )
-                .await
-            {
-                let _ = recorder.failed(&error).await;
-                let _ = store
-                    .finish_run(
-                        &run_id,
-                        RunStatus::Failed,
-                        turn.turn_usage,
-                        Some((error_category(&error), &error.to_string())),
-                    )
-                    .await;
-                return finish(TransportFinish::Failed(error));
-            }
+        Ok(stop_reason) => {
             let reason = if stop_reason.as_deref() == Some("max_tokens") {
                 FinishReason::Length
             } else if turn.saw_tool {
@@ -421,13 +381,17 @@ pub(crate) async fn run(
                 FinishReason::Stop
             };
             let _ = recorder.completed(reason).await;
-            plan.manager
-                .mark_synced(conversation_id.as_str(), checkpoint_id.0)
-                .await;
-            let _ = store
+            match store
                 .finish_run(&run_id, RunStatus::Completed, turn.turn_usage, None)
-                .await;
-            finish(TransportFinish::Success)
+                .await
+            {
+                Ok(true) => match session.mark_synced(checkpoint_id).await {
+                    Ok(()) => finish(TransportFinish::Success),
+                    Err(error) => finish(TransportFinish::Failed(error)),
+                },
+                Ok(false) => finish(TransportFinish::Cancelled),
+                Err(error) => finish(TransportFinish::Failed(error)),
+            }
         }
     }
 }
@@ -462,15 +426,6 @@ struct NativeCard {
     latest: AgentToolCall,
 }
 
-enum NativeOutcome {
-    Completed {
-        stop_reason: Option<String>,
-        usage: Option<Usage>,
-    },
-    Cancelled,
-    Failed(Error),
-}
-
 const PLAN_CALL_ID: &str = "acp-plan";
 
 impl NativeTurn {
@@ -478,27 +433,16 @@ impl NativeTurn {
         &mut self,
         session: &acp::AgentSession,
         prompt: Vec<Value>,
-        cancellation: &CancellationToken,
-        superseded: &CancellationToken,
-    ) -> NativeOutcome {
+    ) -> Result<(Option<String>, Option<Usage>)> {
         let (events, mut incoming) = mpsc::unbounded_channel::<AgentEvent>();
-        let mut turn = std::pin::pin!(session.run_turn(prompt, cancellation, &events));
+        let mut turn = std::pin::pin!(session.run_turn(prompt, &events));
         let result = loop {
             tokio::select! {
                 biased;
-                _ = superseded.cancelled() => {
-                    cancellation.cancel();
-                    return NativeOutcome::Cancelled;
-                }
-                _ = cancellation.cancelled() => {
-                    return NativeOutcome::Cancelled;
-                }
                 result = &mut turn => break result,
                 event = incoming.recv() => {
                     let Some(event) = event else { continue };
-                    if let Err(error) = self.agent_event(event).await {
-                        return NativeOutcome::Failed(error);
-                    }
+                    self.agent_event(event).await?;
                 }
             }
         };
@@ -506,26 +450,22 @@ impl NativeTurn {
         // returning; biased select above can observe `turn` ready first, so
         // finish draining `incoming` before closing open cards.
         while let Ok(event) = incoming.try_recv() {
-            if let Err(error) = self.agent_event(event).await {
-                return NativeOutcome::Failed(error);
-            }
+            self.agent_event(event).await?;
         }
         match result {
+            Ok(result) if result["stopReason"] == "cancelled" => Err(Error::Cancelled),
             Ok(result) => {
                 let usage = result.get("usage").map(acp::acp_usage);
                 let stop_reason = result
                     .get("stopReason")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                if let Err(error) = self.finish_open_cards("the turn ended").await {
-                    return NativeOutcome::Failed(error);
-                }
-                NativeOutcome::Completed { stop_reason, usage }
+                self.finish_open_cards("the turn ended").await?;
+                Ok((stop_reason, usage))
             }
-            Err(Error::Cancelled) => NativeOutcome::Cancelled,
             Err(error) => {
                 let _ = self.finish_open_cards("the turn ended with an error").await;
-                NativeOutcome::Failed(error)
+                Err(error)
             }
         }
     }
@@ -1268,7 +1208,7 @@ fn turn_prompt(prepared: &PreparedRun, context: &CursorRunContext) -> Vec<Value>
         .initial_messages
         .iter()
         .rev()
-        .find(|message| message.role == Role::User);
+        .find(|message| message.role == Role::User && message.origin != Origin::Prompt);
     let mut blocks = Vec::new();
     if let Some(user) = user {
         if let MessageContent::Parts { parts } = &user.content {
@@ -1303,6 +1243,22 @@ fn turn_prompt(prepared: &PreparedRun, context: &CursorRunContext) -> Vec<Value>
             .filter(|text| !text.is_empty())
         {
             blocks.push(json!({"type": "text", "text": text}));
+        }
+    }
+    if !blocks.is_empty() {
+        if let Some(MessageContent::Parts { parts }) = prepared
+            .initial_messages
+            .iter()
+            .rfind(|m| acp::handoff::is_project_context(m))
+            .map(|m| &m.content)
+        {
+            blocks.splice(
+                0..0,
+                parts.iter().filter_map(|p| match p {
+                    ContentPart::Text { text } => Some(json!({"type":"text","text":text})),
+                    _ => None,
+                }),
+            );
         }
     }
     blocks
@@ -1370,6 +1326,7 @@ mod tests {
             mode,
             turn_user: None,
             exec: ExecContext {
+                workspace_location: WorkspaceLocation::Local,
                 workspace_paths: workspace
                     .map(|dir| vec![dir.to_string_lossy().into_owned()])
                     .unwrap_or_default(),
@@ -1383,6 +1340,39 @@ mod tests {
             compacting: false,
             background_completion: false,
             finished_subagents: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn native_turn_sends_only_changed_project_rules_before_input() {
+        for update in [Some("first rules"), None, Some("updated rules")] {
+            let mut run = prepared("agy");
+            run.initial_messages.push(CanonicalMessage::text(
+                "system",
+                Role::User,
+                Origin::Prompt,
+                "generic",
+            ));
+            if let Some(rule) = update {
+                run.initial_messages.push(CanonicalMessage::text(
+                    "request-context:event",
+                    Role::User,
+                    Origin::Prompt,
+                    rule,
+                ));
+            }
+            run.initial_messages.push(CanonicalMessage::text(
+                "turn",
+                Role::User,
+                Origin::User,
+                "question",
+            ));
+            let blocks = turn_prompt(&run, &context(0, None));
+            let texts: Vec<_> = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+            assert_eq!(
+                texts,
+                update.into_iter().chain(["question"]).collect::<Vec<_>>()
+            );
         }
     }
 
@@ -1411,6 +1401,44 @@ mod tests {
                 async move { Err(Error::Provider("no spawner in gate tests".into())) }.boxed()
             }),
         ))
+    }
+
+    #[tokio::test]
+    async fn ssh_workspace_never_leases_a_native_agent_even_when_desktop_paths_collide() {
+        let (dir, store) = test_store().await;
+        let remote = tempfile::tempdir().unwrap();
+        let desktop = dir.path().join("project");
+        let remote_only = remote.path().join("remote-only");
+        std::fs::create_dir(&desktop).unwrap();
+        let manager = agent_manager(&store);
+        let catalog = acp_catalog();
+        let model = prepared(&catalog.configurations().next().unwrap().model_hash);
+        store.save_acp_catalog(Some(&catalog)).await.unwrap();
+
+        for roots in [vec![&desktop], vec![&remote_only, &desktop]] {
+            let mut run = context(pb::AgentMode::Agent as i32, None);
+            run.exec.workspace_paths = roots.iter().map(|p| p.display().to_string()).collect();
+            for location in [
+                WorkspaceLocation::Ssh("remote".into()),
+                WorkspaceLocation::Unknown,
+            ] {
+                run.exec.workspace_location = location;
+                assert!(
+                    native_plan(
+                        &Default::default(),
+                        &model,
+                        &run,
+                        &store,
+                        Some(&manager),
+                        false,
+                        None
+                    )
+                    .await
+                    .is_none(),
+                    "unverified desktop roots {roots:?} must stay on the proxy"
+                );
+            }
+        }
     }
 
     /// Native mode gates on: acp- model + catalog flag + local workspace dir.
@@ -1523,6 +1551,316 @@ mod tests {
         )
         .await
         .is_none());
+    }
+
+    struct NativeChat {
+        dir: tempfile::TempDir,
+        store: Store,
+        manager: Arc<acp::AcpAgentManager>,
+        wire: Arc<parking_lot::Mutex<Vec<Value>>>,
+        held: CancellationToken,
+    }
+
+    impl NativeChat {
+        async fn new() -> Self {
+            let (dir, store) = test_store().await;
+            let wire = Arc::new(parking_lot::Mutex::new(Vec::new()));
+            let held = CancellationToken::new();
+            let manager = Self::peer(&store, dir.path(), &wire, &held);
+            Self {
+                dir,
+                store,
+                manager,
+                wire,
+                held,
+            }
+        }
+
+        fn peer(
+            store: &Store,
+            dir: &std::path::Path,
+            wire: &Arc<parking_lot::Mutex<Vec<Value>>>,
+            held: &CancellationToken,
+        ) -> Arc<acp::AcpAgentManager> {
+            let (wire, held) = (wire.clone(), held.clone());
+            Arc::new(acp::AcpAgentManager::with_test_peer(
+                store.clone(),
+                dir.join("gemini"),
+                move |msg| {
+                    wire.lock().push(msg.clone());
+                    if msg["method"] == "session/prompt"
+                        && msg["params"]["prompt"].as_array().unwrap().last().unwrap()["text"]
+                            == "hold this prompt"
+                    {
+                        held.cancel();
+                    }
+                },
+            ))
+        }
+
+        async fn restart(&mut self) {
+            self.manager.shutdown().await;
+            self.manager = Self::peer(&self.store, self.dir.path(), &self.wire, &self.held);
+        }
+
+        async fn head(&self) -> CheckpointId {
+            self.store
+                .ensure_conversation(&ConversationId::from("c-1"))
+                .await
+                .unwrap()
+        }
+
+        async fn turn(
+            &self,
+            base: CheckpointId,
+            text: &str,
+            cancel: CancellationToken,
+        ) -> RunFinish {
+            use crate::cursor::{
+                protocol::connect,
+                services::{blob_sync::BlobSynchronizer, observability::CursorTraceService},
+                transport::OutputHub,
+            };
+            use prost::Message;
+
+            let mut input = prepared("acp-test");
+            let id = uuid::Uuid::new_v4().to_string();
+            input.run_id = RunId::from(id.as_str());
+            input.base_checkpoint_id = base;
+            input.initial_messages = vec![CanonicalMessage::text(
+                id.clone(),
+                Role::User,
+                Origin::User,
+                text,
+            )];
+            let (port, _session, _handle) = crate::run::channel(input.run_id.clone(), 8);
+            let (tx, _rx) = mpsc::channel(8);
+            let handle = TransportHandle::new(
+                id.clone(),
+                tx,
+                Arc::new(OutputHub::default()),
+                CursorTraceService::new(self.store.clone()).recorder(&id),
+            );
+            let mut output = handle.subscribe();
+            let checkpoint_cancel = cancel.clone();
+            let sync = BlobSynchronizer::new(id, self.store.clone(), handle.clone());
+            let checkpoint = CheckpointBuilder::new(self.store.clone(), sync.clone(), None, None);
+            let plan = NativeRun {
+                manager: self.manager.clone(),
+                cwd: self.dir.path().into(),
+                additional_dirs: Vec::new(),
+                model_hash: input.model.model_id.clone(),
+                model_id: "test".into(),
+                display_name: "test".into(),
+                effort: None,
+                mode: "auto",
+                binary_request: None,
+                bridge: None,
+            };
+            let client = async {
+                while let Some(frame) = output.recv().await {
+                    for (_, bytes) in connect::decode_frames(&frame).unwrap() {
+                        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+                            pb::AgentServerMessage::decode(bytes).unwrap().message
+                        {
+                            if text == "cancel while publishing" {
+                                checkpoint_cancel.cancel();
+                            }
+                            sync.handle_client(pb::KvClientMessage {
+                                id: kv.id,
+                                message: Some(pb::kv_client_message::Message::SetBlobResult(
+                                    Default::default(),
+                                )),
+                            })
+                            .await
+                            .unwrap();
+                        }
+                    }
+                }
+            };
+            tokio::select! {
+                result = run(plan, handle, input, context(0, Some(self.dir.path())), self.store.clone(), checkpoint, port, cancel, CancellationToken::new()) => result,
+                _ = client => panic!("Cursor client closed before the native turn finished"),
+                _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("native turn timed out"),
+            }
+        }
+
+        async fn complete(&self, base: CheckpointId, text: &str) -> CheckpointId {
+            let outcome = self.turn(base, text, CancellationToken::new()).await;
+            assert!(
+                matches!(outcome, RunFinish::Transport(TransportFinish::Success)),
+                "{outcome:?}"
+            );
+            self.head().await
+        }
+
+        fn exchange(&self) -> (Vec<String>, Value) {
+            let wire = std::mem::take(&mut *self.wire.lock());
+            let opens = wire
+                .iter()
+                .filter_map(|m| m["method"].as_str())
+                .filter(|method| matches!(*method, "session/new" | "session/resume"))
+                .map(str::to_owned)
+                .collect();
+            let prompts: Vec<_> = wire
+                .iter()
+                .filter(|m| m["method"] == "session/prompt")
+                .collect();
+            assert_eq!(prompts.len(), 1);
+            (opens, prompts[0]["params"].clone())
+        }
+    }
+
+    fn byok_message(id: &str) -> CanonicalMessage {
+        CanonicalMessage::text(id, Role::User, Origin::User, id)
+    }
+
+    #[tokio::test]
+    async fn settled_native_sessions_send_only_the_unseen_suffix_warm_or_after_restart() {
+        for cold in [false, true] {
+            let mut chat = NativeChat::new().await;
+            let head = chat.complete(chat.head().await, "settled topic").await;
+            let (opens, first) = chat.exchange();
+            assert_eq!(opens, ["session/new"]);
+            let mut branch = chat.store.load_checkpoint_messages(head).await.unwrap();
+            branch.push(byok_message("new BYOK turn"));
+            let byok = chat
+                .store
+                .import_checkpoint(&ConversationId::from("c-1"), &branch)
+                .await
+                .unwrap();
+            if cold {
+                chat.restart().await;
+            }
+            chat.complete(byok, "next native turn").await;
+            let (opens, next) = chat.exchange();
+            assert_eq!(opens, if cold { vec!["session/resume"] } else { vec![] });
+            assert_eq!(first["sessionId"], next["sessionId"]);
+            let prompt = next["prompt"].to_string();
+            assert!(prompt.contains("new BYOK turn") && prompt.contains("next native turn"));
+            assert!(!prompt.contains("settled topic"));
+        }
+    }
+
+    #[tokio::test]
+    async fn rewind_and_checkpoint_replacement_open_a_new_native_session_with_only_the_active_branch(
+    ) {
+        for cold in [false, true] {
+            for replace in [false, true] {
+                let mut chat = NativeChat::new().await;
+                let conversation = ConversationId::from("c-1");
+                let kept = chat
+                    .store
+                    .import_checkpoint(&conversation, &[byok_message("retained before rewind")])
+                    .await
+                    .unwrap();
+                let last = chat.complete(kept, "obsolete native turn").await;
+                let (_, old) = chat.exchange();
+                let active = if replace {
+                    let mut compact = prepared("compressor");
+                    compact.run_id = RunId::from("summarize");
+                    compact.base_checkpoint_id = last;
+                    chat.store.claim_run(&compact).await.unwrap();
+                    let base = chat
+                        .store
+                        .replace_checkpoint(
+                            &conversation,
+                            &compact.run_id,
+                            last,
+                            &[byok_message("replacement summary")],
+                        )
+                        .await
+                        .unwrap();
+                    chat.store
+                        .finish_run(&compact.run_id, RunStatus::Completed, None, None)
+                        .await
+                        .unwrap();
+                    base
+                } else {
+                    kept
+                };
+                if cold {
+                    chat.restart().await;
+                }
+                chat.complete(active, "continue current branch").await;
+                let (opens, next) = chat.exchange();
+                assert_eq!(opens, ["session/new"], "cold={cold}, replacement={replace}");
+                assert_ne!(old["sessionId"], next["sessionId"]);
+                let prompt = next["prompt"].to_string();
+                assert!(prompt.contains("continue current branch"));
+                assert_eq!(prompt.contains("replacement summary"), replace);
+                assert_eq!(prompt.contains("retained before rewind"), !replace);
+                assert!(!prompt.contains("obsolete native turn"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelled_or_unsettled_native_turn_is_never_resumed_on_retry() {
+        for crash in [false, true] {
+            let mut chat = NativeChat::new().await;
+            let base = chat
+                .complete(chat.head().await, "settled before interruption")
+                .await;
+            chat.exchange();
+            let cancel = CancellationToken::new();
+            {
+                let pending = chat.turn(base, "hold this prompt", cancel.clone());
+                tokio::pin!(pending);
+                tokio::select! {
+                    _ = chat.held.cancelled() => (),
+                    outcome = &mut pending => panic!("pending prompt ended early: {outcome:?}"),
+                }
+                if !crash {
+                    cancel.cancel();
+                    assert!(matches!(
+                        pending.await,
+                        RunFinish::Transport(TransportFinish::Cancelled)
+                    ));
+                }
+            }
+            let (_, dirty) = chat.exchange();
+            if crash {
+                chat.restart().await;
+            }
+            chat.complete(base, "retry without abandoned input").await;
+            let (opens, next) = chat.exchange();
+            assert_eq!(opens, ["session/new"], "crash={crash}");
+            assert_ne!(dirty["sessionId"], next["sessionId"]);
+            let prompt = next["prompt"].to_string();
+            assert!(prompt.contains("settled before interruption"));
+            assert!(!prompt.contains("hold this prompt"));
+        }
+    }
+
+    async fn check_cancelled_checkpoint(prompt: &str) {
+        let mut chat = NativeChat::new().await;
+        let base = chat.complete(chat.head().await, "settled").await;
+        chat.exchange();
+        let outcome = chat.turn(base, prompt, CancellationToken::new()).await;
+        assert!(
+            matches!(outcome, RunFinish::Transport(TransportFinish::Cancelled)),
+            "{outcome:?}"
+        );
+        let (_, abandoned) = chat.exchange();
+        chat.restart().await;
+        chat.complete(base, "retry").await;
+        let (opens, next) = chat.exchange();
+        assert_eq!(opens, ["session/new"]);
+        assert_ne!(next["sessionId"], abandoned["sessionId"]);
+        let replay = next["prompt"].to_string();
+        assert!(replay.contains("settled"));
+        assert!(!replay.contains(prompt));
+    }
+
+    #[tokio::test]
+    async fn agent_reported_cancellation_does_not_settle_the_session() {
+        check_cancelled_checkpoint("agent cancelled").await;
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_checkpoint_publication_does_not_settle_the_session() {
+        check_cancelled_checkpoint("cancel while publishing").await;
     }
 
     /// Agent tool calls render as the Cursor card matching their `kind`, with

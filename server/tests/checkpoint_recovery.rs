@@ -18,6 +18,30 @@ use cursor_server::{
 };
 use prost::Message;
 
+#[test]
+fn checkpoint_with_varint_field_seven_keeps_turns_mode_and_plans() {
+    let expected = pb::ConversationStateStructure {
+        turns: vec![b"turn".to_vec()],
+        mode: Some(pb::AgentMode::Plan as i32),
+        plans: [(
+            "p".into(),
+            pb::PlanRegistryEntry {
+                id: "p".into(),
+                path: "plan.md".into(),
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    // Tag 7, wire type 0 (varint), value 150, followed by the live checkpoint fields.
+    let mut wire = vec![0x38, 0x96, 0x01];
+    expected.encode(&mut wire).unwrap();
+    assert_eq!(
+        pb::ConversationStateStructure::decode(&wire[..]).unwrap(),
+        expected
+    );
+}
+
 #[tokio::test]
 async fn v0_1_5_beta_1_schema_upgrades_to_checkpoints_without_losing_rows() {
     use std::borrow::Cow;

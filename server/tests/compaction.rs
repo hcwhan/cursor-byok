@@ -22,6 +22,32 @@ use prost::Message;
 
 #[tokio::test]
 async fn summarize_replaces_model_history_and_preserves_cursor_history() {
+    assert_manual_summary(None, false).await;
+}
+
+#[tokio::test]
+async fn manual_compaction_retries_without_tools_after_unusable_shared_responses() {
+    for response in [
+        Err(cursor_server::Error::Provider(
+            "context_length_exceeded".into(),
+        )),
+        Ok(tool_call_response()),
+        Ok(text_response(" ", 10, 1)),
+    ] {
+        assert_manual_summary(Some(response), false).await;
+    }
+}
+
+#[tokio::test]
+async fn manual_compaction_preserves_history_when_neither_attempt_summarizes() {
+    assert_manual_summary(Some(Ok(tool_call_response())), true).await;
+}
+
+async fn assert_manual_summary(
+    rejected: Option<Result<Vec<ModelEvent>, cursor_server::Error>>,
+    all_fail: bool,
+) {
+    let retry = rejected.is_some();
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&ModelConfigInput {
@@ -53,24 +79,33 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
         .unwrap();
     let provider = fake_provider::FakeProvider::default();
     provider.push(text_response("old answer", 4_000, 12));
-    provider.push(vec![
-        ModelEvent::Start {
-            model_call_id: "summary-call".into(),
-        },
-        ModelEvent::TextStart,
-        ModelEvent::TextDelta("Durable ".into()),
-        ModelEvent::TextDelta("summary".into()),
-        ModelEvent::TextEnd,
-        ModelEvent::Usage(Usage {
-            input_tokens: Some(4_012),
-            context_input_tokens: Some(4_012),
-            output_tokens: Some(9),
-            total_tokens: Some(4_021),
-            ..Default::default()
-        }),
-        ModelEvent::Done(FinishReason::Stop),
-    ]);
-    provider.push(text_response("new answer", 900, 5));
+    match rejected {
+        Some(Ok(events)) => provider.push(events),
+        Some(Err(error)) => provider.push_error(error),
+        None => {}
+    }
+    if all_fail {
+        provider.push(text_response(" ", 1, 1));
+    } else {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "summary-call".into(),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("Durable ".into()),
+            ModelEvent::TextDelta("summary".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Usage(Usage {
+                input_tokens: Some(4_012),
+                context_input_tokens: Some(4_012),
+                output_tokens: Some(9),
+                total_tokens: Some(4_021),
+                ..Default::default()
+            }),
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        provider.push(text_response("new answer", 900, 5));
+    }
     let assets = PromptAssets::load(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("prompt/cursor")
@@ -100,12 +135,30 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
     let old_roots = first_state.root_prompt_messages_json.clone();
     assert!(old_roots.len() >= 3);
 
+    let prior_messages = store
+        .load_current_messages(&ConversationId::new("conversation"))
+        .await
+        .unwrap();
+
     let compacted = run(
         &registry,
         "compact",
         summary_request("conversation", &model.model_hash, first_state),
     )
     .await;
+    if all_fail {
+        assert_eq!(compacted.summary_completed, 0);
+        assert_eq!(provider.requests().len(), 3);
+        assert!(provider.requests()[2].prompt.tools.is_empty());
+        assert_eq!(
+            store
+                .load_current_messages(&ConversationId::new("conversation"))
+                .await
+                .unwrap(),
+            prior_messages,
+        );
+        return;
+    }
     assert_eq!(compacted.summary_started, 1);
     assert_eq!(compacted.summary, "Durable summary");
     assert_eq!(compacted.summary_completed, 1);
@@ -168,7 +221,16 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
         .unwrap()
         .root_prompt_messages_json
         .starts_with(&compacted_state.root_prompt_messages_json));
-    let requests = provider.requests();
+    let mut requests = provider.requests();
+    if retry {
+        assert_eq!(requests.len(), 4);
+        let isolated = requests.remove(2);
+        assert!(isolated.prompt.tools.is_empty());
+        assert!(isolated
+            .prompt
+            .instructions
+            .contains("summarize this conversation"));
+    }
     assert_eq!(requests.len(), 3);
     assert_shares_prefix(&requests[0], &requests[1]);
     assert_eq!(requests[1].history.len(), 4);

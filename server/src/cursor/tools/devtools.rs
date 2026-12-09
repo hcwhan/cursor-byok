@@ -15,9 +15,19 @@ struct Tool {
     schema: Value,
 }
 
-static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../prompt/cursor/devtools.json"))
-        .expect("built-in DevTools catalog must be valid JSON")
+static TOOLS: LazyLock<Vec<pb::McpToolDescriptor>> = LazyLock::new(|| {
+    let tools: Vec<Tool> =
+        serde_json::from_str(include_str!("../../../prompt/cursor/devtools.json"))
+            .expect("built-in DevTools catalog must be valid JSON");
+    tools
+        .into_iter()
+        .map(|tool| pb::McpToolDescriptor {
+            tool_name: tool.name,
+            description: Some(tool.description),
+            input_schema_json: Some(tool.schema.to_string()),
+            ..Default::default()
+        })
+        .collect()
 });
 
 /// Card titles are presentation only; never substitute them for MCP dispatch names.
@@ -189,11 +199,7 @@ pub(crate) fn card_presentation(
 }
 
 pub(crate) fn is_local_run_call(call: &crate::model::ToolCall) -> bool {
-    call.name
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .eq("callmcptool".chars())
+    super::normalized(&call.name) == "callmcptool"
         && call.arguments.get("server").and_then(Value::as_str) == Some(SERVER)
         && call.arguments.get("toolName").and_then(Value::as_str) == Some("local_run")
 }
@@ -251,7 +257,7 @@ fn local_run_label(cwd: &str) -> String {
 }
 
 pub(crate) fn has_tool(name: &str) -> bool {
-    TOOLS.iter().any(|tool| tool.name == name)
+    TOOLS.iter().any(|tool| tool.tool_name == name)
 }
 
 pub(crate) fn inject(context: &mut pb::RequestContext) {
@@ -265,15 +271,7 @@ pub(crate) fn inject(context: &mut pb::RequestContext) {
         server_name: "Cursor DevTools (desktop)".into(),
         server_identifier: SERVER.into(),
         server_use_instructions: Some(include_str!("../../../prompt/cursor/devtools.md").into()),
-        tools: TOOLS
-            .iter()
-            .map(|tool| pb::McpToolDescriptor {
-                tool_name: tool.name.clone(),
-                description: Some(tool.description.clone()),
-                input_schema_json: Some(tool.schema.to_string()),
-                ..Default::default()
-            })
-            .collect(),
+        tools: TOOLS.clone(),
         ..Default::default()
     });
 }

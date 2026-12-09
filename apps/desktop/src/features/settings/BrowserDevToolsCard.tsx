@@ -2,18 +2,14 @@
 import { useEffect, useState } from "react";
 import { api } from "../../shared/api";
 import { TitledCard } from "../../shared/ui/TitledCard";
+import { watchBrowserConnection } from "./browserConnection";
 import styles from "./CommitSettingsCard.module.scss";
 
 const REFRESH_INTERVAL_MS = 3_000;
 
 export function BrowserDevToolsCard() {
   const [connected, setConnected] = useState<boolean | null>(null);
-  useEffect(() => {
-    const refresh = () => void api.browserDevTools().then((status) => setConnected(status.connected), () => setConnected(null));
-    refresh();
-    const timer = window.setInterval(refresh, REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, []);
+  useEffect(() => watchBrowserConnection(api.browserDevTools, setConnected, REFRESH_INTERVAL_MS), []);
   return <TitledCard title={t("浏览器 DevTools")}>
     <div className={styles.content}>
       <div className={styles.row}>

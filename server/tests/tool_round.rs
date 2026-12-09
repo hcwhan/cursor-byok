@@ -53,7 +53,7 @@ fn exec_context() -> ExecContext {
         os_version: "linux 6.8".into(),
         project_folder: "/home/dev/.cursor/projects/repo".into(),
         workspace_paths: vec!["/repo".into()],
-        ssh_host: None,
+        workspace_location: Default::default(),
         admin_command_denylist: Vec::new(),
         allow_subagents: true,
         subagents_disabled: false,

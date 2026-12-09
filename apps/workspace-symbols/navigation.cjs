@@ -310,10 +310,14 @@ function createHandler(vscode, { rootUri, workspaceName }) {
 // handler. The socket grants full tool access to the workspace without
 // credentials, so callers keep it inside an owner-only directory.
 function startServer(socketPath, handler) {
+  const connections = new Set();
   const server = net.createServer(connection => {
+    connections.add(connection);
+    connection.once('close', () => connections.delete(connection));
+    connection.setEncoding('utf8');
     let buffer = '';
     connection.on('data', chunk => {
-      buffer += chunk.toString('utf8');
+      buffer += chunk;
       let index;
       while ((index = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, index);
@@ -327,7 +331,9 @@ function startServer(socketPath, handler) {
           continue;
         }
         Promise.resolve(handler(message))
-          .then(response => { if (response !== undefined) connection.write(`${JSON.stringify(response)}\n`); })
+          .then(response => {
+            if (response !== undefined && !connection.destroyed) connection.write(`${JSON.stringify(response)}\n`);
+          })
           .catch(() => {});
       }
     });
@@ -336,7 +342,13 @@ function startServer(socketPath, handler) {
     server.once('error', reject);
     server.listen(socketPath, () => {
       server.removeListener('error', reject);
-      resolve(server);
+      resolve({
+        close() {
+          server.close();
+          // A removed workspace must also release relays already attached to it.
+          for (const connection of connections) connection.destroy();
+        },
+      });
     });
   });
 }

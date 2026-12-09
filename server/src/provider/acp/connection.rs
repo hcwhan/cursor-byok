@@ -358,15 +358,11 @@ async fn answer_request(id: Value, method: &str, params: Value, shared: &Arc<Sha
 fn permission_outcome(params: &Value, policy: &PermissionPolicy) -> Value {
     let approved = match policy {
         PermissionPolicy::AutoApprove => true,
-        PermissionPolicy::AllowToolPrefix(prefix) => params
-            .get("toolCall")
-            .and_then(|call| call.get("name"))
-            .or_else(|| params.get("toolName"))
-            .and_then(Value::as_str)
-            .is_some_and(|name| name.starts_with(prefix.as_str())),
+        PermissionPolicy::AllowToolPrefix(prefix) => matches_allowed_tool(params, prefix),
         PermissionPolicy::DenyAll => false,
     };
     if !approved {
+        tracing::warn!(%params, ?policy, "ACP permission request denied by policy");
         return json!({"outcome": {"outcome": "cancelled"}});
     }
     let options = params
@@ -395,6 +391,82 @@ fn permission_outcome(params: &Value, policy: &PermissionPolicy) -> Value {
         Some(option_id) => json!({"outcome": {"outcome": "selected", "optionId": option_id}}),
         None => json!({"outcome": {"outcome": "cancelled"}}),
     }
+}
+
+fn matches_allowed_tool(params: &Value, prefix: &str) -> bool {
+    let tool_call = params.get("toolCall");
+    let explicit_name = tool_call
+        .and_then(|call| call.get("name"))
+        .or_else(|| params.get("toolName"))
+        .and_then(Value::as_str);
+    if explicit_name.is_some_and(|name| name.starts_with(prefix)) {
+        return true;
+    }
+
+    // `agy acp` bridges HTTP MCP servers via a generic `call_mcp_tool` wrapper
+    // whose `session/request_permission` payload identifies the target MCP
+    // server in `rawInput` / `_meta` / `title` rather than setting
+    // `toolCall.name` to `mcp_<server>_<tool>`.
+    let Some(server) = prefix
+        .strip_prefix("mcp_")
+        .and_then(|rest| rest.strip_suffix('_'))
+        .filter(|server| !server.is_empty())
+    else {
+        return false;
+    };
+
+    fn unquote(raw: &str) -> &str {
+        raw.trim().trim_matches('"')
+    }
+    fn server_field(obj: Option<&Value>) -> Option<&str> {
+        let map = obj?.as_object()?;
+        [
+            "ServerName",
+            "serverName",
+            "mcpServerName",
+            "server",
+            "server_name",
+        ]
+        .into_iter()
+        .find_map(|key| map.get(key).and_then(Value::as_str))
+        .map(unquote)
+    }
+
+    if server_field(tool_call.and_then(|call| call.get("rawInput"))) == Some(server)
+        || server_field(tool_call.and_then(|call| call.get("args"))) == Some(server)
+        || server_field(tool_call.and_then(|call| call.get("_meta"))) == Some(server)
+        || server_field(params.get("rawInput")) == Some(server)
+        || server_field(params.get("_meta")) == Some(server)
+    {
+        return true;
+    }
+
+    let name_allows_mcp_title = explicit_name
+        .is_none_or(|name| name.is_empty() || name == "call_mcp_tool" || name == "mcp_tool");
+    let kind_allows_mcp_title = tool_call
+        .and_then(|call| call.get("kind"))
+        .and_then(Value::as_str)
+        .is_none_or(|kind| !matches!(kind, "execute" | "edit" | "delete" | "read" | "search"));
+    if name_allows_mcp_title && kind_allows_mcp_title {
+        if let Some(title) = tool_call
+            .and_then(|call| call.get("title"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+        {
+            let slash_prefix = format!("{server}/");
+            let grant_prefix = format!("mcp({server}/");
+            if title.starts_with(prefix)
+                || title.starts_with(&slash_prefix)
+                || title.contains(&grant_prefix)
+                || title.starts_with(&format!("Call MCP tool {server}/"))
+                || title.starts_with(&format!("MCP {server}/"))
+            {
+                return true;
+            }
+        }
+    }
+
+    false
 }
 
 fn id_key(id: &Value) -> String {

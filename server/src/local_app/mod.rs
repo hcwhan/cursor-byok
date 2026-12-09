@@ -80,6 +80,13 @@ pub struct CursorHarness {
     inner: Arc<Inner>,
 }
 
+#[derive(Default)]
+struct SshProxyState {
+    proxy: ProxyRuntime,
+    secret: Option<String>,
+    quic_tunnel: Option<remote_link::proxy_tunnel::ProxyTunnelHost>,
+}
+
 struct Inner {
     store: Store,
     ca: CaManager,
@@ -87,7 +94,7 @@ struct Inner {
     backend_addr: RwLock<Option<SocketAddr>>,
     tab_mode: Arc<RwLock<TabMode>>,
     proxy: Mutex<ProxyRuntime>,
-    ssh_proxy: Mutex<(ProxyRuntime, Option<String>)>,
+    ssh_proxy: Mutex<SshProxyState>,
     #[cfg(target_os = "macos")]
     guard_started: std::sync::atomic::AtomicBool,
     workspace_extensions: workspace_extension::WorkspaceExtensions,
@@ -218,8 +225,9 @@ impl CursorHarness {
         }
         let ca_pem = std::fs::read_to_string(self.inner.ca.cert_path())?;
         let mut ssh = self.inner.ssh_proxy.lock().await;
-        if let (Some(port), Some(secret)) = (ssh.0.port(), ssh.1.as_ref()) {
-            return Ok(ssh_agent::setup(port, secret, ca_pem));
+        if let (Some(port), Some(secret)) = (ssh.proxy.port(), ssh.secret.as_ref()) {
+            let ticket = ssh.quic_tunnel.as_ref().map(|host| host.ticket().encode());
+            return Ok(ssh_agent::setup(port, secret, ca_pem, ticket));
         }
         let backend_addr =
             self.inner.backend_addr.read().ok_or_else(|| {
@@ -229,24 +237,82 @@ impl CursorHarness {
         let mut binding = ssh_agent::Binding::load(&file)?.unwrap_or_else(|| ssh_agent::Binding {
             port: 0,
             secret: uuid::Uuid::new_v4().simple().to_string(),
+            quic_key: None,
+            quic_port: 0,
         });
+        let auth_header = ssh_agent::authorization(&binding.secret);
         let (_, port) = ssh
-            .0
+            .proxy
             .start_ssh(
                 backend_addr,
                 self.inner.ca.load()?,
                 self.inner.tab_mode.clone(),
-                ssh_agent::authorization(&binding.secret),
+                auth_header.clone(),
                 binding.port,
             )
             .await?;
         binding.port = port;
+
+        let identity = match binding.quic_key {
+            Some(key) => remote_link::Identity {
+                key,
+                port: binding.quic_port,
+            },
+            None => {
+                let generated = remote_link::Identity::generate();
+                binding.quic_key = Some(generated.key);
+                generated
+            }
+        };
+        let relay = self
+            .inner
+            .store
+            .relay_settings()
+            .await
+            .ok()
+            .and_then(|settings| {
+                let trimmed = settings.trimmed();
+                (!trimmed.address.is_empty()).then(|| remote_link::Relay {
+                    address: trimmed.address,
+                    token: (!trimmed.token.is_empty()).then_some(trimmed.token),
+                })
+            });
+        let local_proxy_addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let auth_str = auth_header.to_str().unwrap_or_default().to_owned();
+        let quic_ticket = match remote_link::proxy_tunnel::ProxyTunnelHost::start(
+            relay,
+            &identity,
+            binding.secret.clone(),
+            local_proxy_addr,
+            auth_str,
+        )
+        .await
+        {
+            Ok(host) => {
+                binding.quic_port = host.port().unwrap_or(0);
+                let ticket = host.ticket().encode();
+                tracing::info!(
+                    quic_port = binding.quic_port,
+                    "SSH agent iroh QUIC proxy tunnel ready"
+                );
+                ssh.quic_tunnel = Some(host);
+                Some(ticket)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "failed to start SSH agent iroh QUIC proxy tunnel");
+                None
+            }
+        };
+
         if let Err(error) = binding.save(&file) {
-            ssh.0.stop().await;
+            if let Some(tunnel) = ssh.quic_tunnel.take() {
+                tunnel.stop().await;
+            }
+            ssh.proxy.stop().await;
             return Err(error);
         }
-        let setup = ssh_agent::setup(port, &binding.secret, ca_pem);
-        ssh.1 = Some(binding.secret);
+        let setup = ssh_agent::setup(port, &binding.secret, ca_pem, quic_ticket);
+        ssh.secret = Some(binding.secret);
         Ok(setup)
     }
 
@@ -404,8 +470,11 @@ impl CursorHarness {
             settings::clear_stale_managed_settings(port)?;
         }
         let mut ssh = self.inner.ssh_proxy.lock().await;
-        ssh.0.stop().await;
-        ssh.1 = None;
+        if let Some(tunnel) = ssh.quic_tunnel.take() {
+            tunnel.stop().await;
+        }
+        ssh.proxy.stop().await;
+        ssh.secret = None;
         proxy.stop().await;
         Ok(())
     }

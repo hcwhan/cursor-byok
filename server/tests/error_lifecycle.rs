@@ -51,7 +51,7 @@ async fn abort_command_cancels_the_run_and_closes_output() {
 }
 
 #[tokio::test]
-async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_partial_output() {
+async fn mid_stream_provider_failure_closes_partial_tool_card_without_replaying() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     provider.push_results(vec![
@@ -68,6 +68,109 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
         Ok(ModelEvent::ToolCallArgumentsDelta {
             index: 0,
             delta: "{\"path\":".into(),
+        }),
+        Err(Error::Provider("stream disconnected".into())),
+    ]);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "attempt-1".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("should not replay".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let handle = registry.get_or_create("mid-stream-request").await.unwrap();
+    let mut output = handle.subscribe();
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(protocol_client_run("mid-stream", "mid-stream-user")),
+        })
+        .await
+        .unwrap();
+
+    let mut seqno = 1;
+    let mut text = String::new();
+    let mut failed_tool_completed = false;
+    let end_payload = loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(60), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        match server.message {
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(kv_ack(kv.id)),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+            }
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                match update.message {
+                    Some(pb::interaction_update::Message::TextDelta(delta)) => {
+                        text.push_str(&delta.text);
+                    }
+                    Some(pb::interaction_update::Message::ToolCallCompleted(completed))
+                        if completed.call_id == "failed-tool" =>
+                    {
+                        let tool = completed.tool_call.expect("failed tool completion");
+                        failed_tool_completed = tool.completed_at_ms.is_some();
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    };
+
+    assert_eq!(text, "partial ");
+    assert!(
+        failed_tool_completed,
+        "failed attempt must terminate its partial tool card"
+    );
+    assert!(
+        end_payload.get("error").is_some(),
+        "mid-stream disconnect must end with a terminal error: {end_payload}"
+    );
+    assert_eq!(provider.requests().len(), 1);
+    let messages = store
+        .load_current_messages(&cursor_server::model::ConversationId::new(
+            "protocol-failed-conversation",
+        ))
+        .await
+        .unwrap();
+    assert!(!messages
+        .iter()
+        .any(|message| matches!(&message.content, MessageContent::Assistant { .. })));
+}
+
+#[tokio::test]
+async fn pre_output_provider_failure_retries_from_the_current_checkpoint() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push_results(vec![
+        Ok(ModelEvent::Start {
+            model_call_id: "attempt-0".into(),
         }),
         Err(Error::Provider("stream disconnected".into())),
     ]);
@@ -103,7 +206,6 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
 
     let mut seqno = 1;
     let mut text = String::new();
-    let mut failed_tool_completed = false;
     loop {
         let frame = tokio::time::timeout(std::time::Duration::from_secs(60), output.recv())
             .await
@@ -130,28 +232,15 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
                 seqno += 1;
             }
             Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
-                match update.message {
-                    Some(pb::interaction_update::Message::TextDelta(delta)) => {
-                        text.push_str(&delta.text);
-                    }
-                    Some(pb::interaction_update::Message::ToolCallCompleted(completed))
-                        if completed.call_id == "failed-tool" =>
-                    {
-                        let tool = completed.tool_call.expect("failed tool completion");
-                        failed_tool_completed = tool.completed_at_ms.is_some();
-                    }
-                    _ => {}
+                if let Some(pb::interaction_update::Message::TextDelta(delta)) = update.message {
+                    text.push_str(&delta.text);
                 }
             }
             _ => {}
         }
     }
 
-    assert_eq!(text, "partial completed");
-    assert!(
-        failed_tool_completed,
-        "failed attempt must terminate its partial tool card"
-    );
+    assert_eq!(text, "completed");
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0], requests[1]);
@@ -163,9 +252,6 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
         .unwrap();
     assert!(messages.iter().any(|message| {
         matches!(&message.content, MessageContent::Assistant { text, .. } if text == "completed")
-    }));
-    assert!(!messages.iter().any(|message| {
-        matches!(&message.content, MessageContent::Assistant { text, .. } if text.contains("partial"))
     }));
 }
 

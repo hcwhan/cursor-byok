@@ -1,4 +1,5 @@
 //! Renders Tool calls and results as Cursor Tool cards.
+use crate::cursor::tools::normalized;
 use serde_json::Value;
 
 use crate::{
@@ -573,14 +574,6 @@ fn execution_environment(value: Option<&str>) -> i32 {
         Some("local") | None => pb::SubagentExecutionEnvironment::Local as i32,
         Some(_) => pb::SubagentExecutionEnvironment::Unspecified as i32,
     }
-}
-
-fn normalized(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 fn now_ms() -> u64 {

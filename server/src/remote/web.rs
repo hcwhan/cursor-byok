@@ -391,8 +391,8 @@ struct Chat {
     place: Place,
     transcript: Transcript,
     events: Option<Events>,
-    /// Nothing has been heard yet: a saved state now is the conversation so far.
-    fresh: bool,
+    open: bool,
+    history: Option<RestoringHistory>,
     mode: Option<pb::AgentMode>,
     model: Option<String>,
     context: Option<String>,
@@ -402,6 +402,12 @@ struct Chat {
     /// What was last read of an SSH conversation.
     kept: Option<Kept>,
     sent: Option<(Vec<Row>, Value)>,
+}
+
+struct RestoringHistory {
+    snapshot: Option<pb::ConversationStateStructure>,
+    deltas: Vec<Event>,
+    keep_screen: bool,
 }
 
 enum Place {
@@ -416,7 +422,8 @@ impl Chat {
             place,
             transcript: Transcript::default(),
             events: None,
-            fresh: true,
+            open: false,
+            history: None,
             mode: None,
             model: None,
             context: None,
@@ -434,6 +441,48 @@ impl Chat {
         }
     }
 
+    fn listen(&mut self, sessions: &Sessions) -> Result<()> {
+        let Some(session) = self.session() else {
+            return Ok(());
+        };
+        let (events, forwarded) = sessions.attach(session)?;
+        let keep_screen = forwarded && self.open;
+        if !keep_screen {
+            self.transcript = Transcript::default();
+            self.open = false;
+        }
+        self.events = Some(events);
+        self.history = Some(RestoringHistory {
+            snapshot: None,
+            deltas: Vec::new(),
+            keep_screen,
+        });
+        Ok(())
+    }
+
+    async fn restore_history(&mut self, sessions: &Sessions) {
+        let (Some(session), Some(history)) = (self.session(), &self.history) else {
+            return;
+        };
+        let Some(snapshot) = &history.snapshot else {
+            return;
+        };
+        match sessions.history(session, snapshot).await {
+            Ok(turns) => {
+                let history = self.history.take().unwrap();
+                let mut transcript = Transcript::default();
+                transcript.restore(turns);
+                for event in history.deltas {
+                    transcript.apply(event);
+                }
+                transcript.state(&history.snapshot.unwrap());
+                self.transcript = transcript;
+                self.open = true;
+            }
+            Err(error) => tracing::warn!(%error, "cannot read the conversation so far"),
+        }
+    }
+
     /// Takes in what was added to an SSH conversation.
     async fn read(&mut self, sessions: &Sessions) {
         let Some(session) = self.session() else {
@@ -442,7 +491,7 @@ impl Chat {
         match sessions.kept(session, self.kept.as_ref()).await {
             Ok(Some(mut kept)) => {
                 self.events = None;
-                self.fresh = false;
+                self.open = true;
                 self.transcript = std::mem::take(&mut kept.transcript);
                 self.shown = kept.model.clone().map(|model| (model, Value::Null));
                 self.kept = Some(kept);
@@ -628,8 +677,7 @@ impl<'a> Session<'a> {
             chat.sent = None;
         }
         if chat.events.is_none() {
-            let session = chat.session().expect("a draft became a session above");
-            chat.events = Some(self.phones.sessions.attach(session)?);
+            chat.listen(&self.phones.sessions)?;
         }
         let mode = chat.mode();
         let session = chat.session().expect("a draft became a session above");
@@ -707,21 +755,19 @@ impl<'a> Session<'a> {
     async fn reattach(&mut self) {
         let read_only = self.is_read_only();
         let Some(chat) = &mut self.chat else { return };
+        let sessions = &self.phones.sessions;
         if read_only {
             chat.events = None;
-            return chat.read(&self.phones.sessions).await;
-        }
-        if chat.events.is_some() {
-            return;
-        }
-        let Some(session) = chat.session() else {
-            return;
-        };
-        // Not connected: the next tick tries again.
-        if let Ok(events) = self.phones.sessions.attach(session) {
-            chat.events = Some(events);
-            chat.transcript = Transcript::default();
-            chat.fresh = true;
+            chat.history = None;
+            // A fallback for opening an offline chat must not replace a live transcript.
+            if !chat.open || chat.kept.is_some() {
+                chat.read(sessions).await;
+            }
+        } else if chat.events.is_some() {
+            chat.restore_history(sessions).await;
+        } else {
+            // Not connected: the next tick tries again.
+            let _ = chat.listen(sessions);
         }
     }
 
@@ -732,25 +778,31 @@ impl<'a> Session<'a> {
             Some(Err(error)) => {
                 tracing::debug!(%error, "Cursor conversation lost");
                 chat.events = None;
+                chat.history = None;
                 return;
             }
             None => {
                 chat.events = None;
+                chat.history = None;
                 return;
             }
         };
         let Some(event) = event else { return };
-        if let (true, Event::ConversationState(state), Some(session)) =
-            (chat.fresh, &event, chat.session())
-        {
-            match self.phones.sessions.history(session, state).await {
-                Ok(turns) => chat.transcript.restore(turns),
-                Err(error) => tracing::warn!(%error, "cannot read the conversation so far"),
+        if let Some(history) = &mut chat.history {
+            if let Event::ConversationState(state) = &event {
+                history.snapshot = Some(state.clone());
+                chat.restore_history(&self.phones.sessions).await;
+            } else {
+                history.deltas.push(event.clone());
+                if !history.keep_screen {
+                    chat.transcript.apply(event.clone());
+                    chat.open = true;
+                }
             }
+        } else {
+            chat.transcript.apply(event.clone());
+            chat.open = true;
         }
-        chat.fresh = false;
-        // Once Cursor reports a mode, that is the one the phone asked for.
-        chat.transcript.apply(event.clone());
         // An approval the phone said "always" to is answered before it can
         // reach the screen; the refusal is only logged, the turn stays asked.
         if let (Event::TurnAwaitingInput(asked), Some(session)) = (&event, chat.session()) {
@@ -792,7 +844,7 @@ impl<'a> Session<'a> {
             Place::Draft(workspace) => json!(workspace),
             Place::Session(_) => Value::Null,
         };
-        status["open"] = json!(!chat.fresh || chat.session().is_none());
+        status["open"] = json!(chat.open || chat.session().is_none());
         status["mode"] = json!(MODES.iter().find(|(_, it)| *it == mode).map(|(id, _)| id));
         status["model"] = json!(chat.shown.as_ref().map(|(model, _)| &model.label));
         status["modelName"] = json!(chat.shown.as_ref().map(|(model, _)| &model.name));

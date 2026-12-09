@@ -1,4 +1,4 @@
-//! Derives Todo, Plan, and related checkpoint state from Messages.
+//! Derives checkpoint todos and current-step updates from messages.
 use std::collections::HashMap;
 
 use prost::Message;
@@ -16,18 +16,17 @@ use crate::{
 use super::CheckpointBuilder;
 
 impl CheckpointBuilder {
-    pub(super) async fn build_derived_state(
+    pub(super) async fn build_todo_state(
         &self,
         messages: &[CanonicalMessage],
-    ) -> Result<(Vec<BlobId>, Option<BlobId>)> {
+    ) -> Result<Vec<BlobId>> {
         let changes = fold_derived_state(messages);
-        let found_plan = changes.plan.is_some();
         let state = if changes.todos.is_some() && !self.base.todos.is_empty() {
             fold_derived_state_from(
                 messages,
                 DerivedState {
                     todos: Some(self.base_todo_state().await?),
-                    plan: None,
+                    ..Default::default()
                 },
             )
         } else {
@@ -100,35 +99,7 @@ impl CheckpointBuilder {
                 todo_ids.push(self.sync.persist(&encoded, &[]).await?);
             }
         }
-        let plan_id = if let Some(value) = state.plan {
-            let text = value
-                .get("plan")
-                .and_then(serde_json::Value::as_str)
-                .or_else(|| value.as_str())
-                .or_else(|| value.get("overview").and_then(serde_json::Value::as_str))
-                .ok_or_else(|| Error::Protocol("plan state has no textual plan".into()))?;
-            let mut encoded = Vec::new();
-            pb::ConversationPlan { plan: text.into() }.encode(&mut encoded)?;
-            let id = BlobId::digest(&encoded);
-            if self.base.plan.as_deref() == Some(id.as_bytes()) {
-                Some(id)
-            } else {
-                Some(self.sync.persist(&encoded, &[]).await?)
-            }
-        } else if found_plan {
-            None
-        } else {
-            // Compaction replaces the messages that carried the plan, so the
-            // fold finds none. Todos already survive through `base.todos`; the
-            // plan must survive the same way or the plan panel empties after
-            // every compaction.
-            self.base
-                .plan
-                .as_deref()
-                .map(BlobId::from_bytes)
-                .transpose()?
-        };
-        Ok((todo_ids, plan_id))
+        Ok(todo_ids)
     }
 
     async fn base_todo_state(&self) -> Result<serde_json::Value> {

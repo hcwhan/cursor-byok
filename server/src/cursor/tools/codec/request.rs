@@ -1,4 +1,5 @@
 //! Encodes Tool execution requests sent to Cursor.
+use crate::cursor::tools::normalized;
 use serde_json::{Map, Value};
 
 use crate::{
@@ -49,7 +50,7 @@ pub fn request(id: u32, call: &ToolCall, context: &ExecContext) -> Result<pb::Ag
             .and_then(Value::as_i64)
             .map(|v| v as i32)
     };
-    let message = match normalize(&call.name).as_str() {
+    let message = match normalized(&call.name).as_str() {
         "shell" | "bash" => {
             let command = string("command")?;
             let (simple_commands, parsing_result) = shell_command_metadata(&command);
@@ -595,14 +596,6 @@ fn task_attachments(call: &ToolCall) -> Option<pb::SelectedContext> {
         }
     }
     Some(context)
-}
-
-fn normalize(value: &str) -> String {
-    value
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 pub(crate) fn json_object_to_prost(

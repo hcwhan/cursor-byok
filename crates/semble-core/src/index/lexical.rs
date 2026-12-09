@@ -363,26 +363,29 @@ impl SymbolIndex {
 pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
     let mut definitions = Vec::new();
     for (index, chunk) in chunks.iter().enumerate() {
-        for captures in DECLARATION
-            .captures_iter(&chunk.content)
-            .chain(BINDING.captures_iter(&chunk.content))
-        {
-            let Some(matched) = captures.get(1) else {
-                continue;
-            };
-            // The name's own offset, not the match start: `^\s*` may begin on an
-            // earlier line than the definition.
-            let line = chunk.start_line + chunk.content[..matched.start()].matches('\n').count();
-            definitions.push(IndexedDefinition {
-                symbol: matched.as_str().to_owned(),
-                chunk: index,
-                line,
-                implementation: chunk.content[matched.end()..]
-                    .lines()
-                    .take(12)
-                    .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
-                member: false,
-            });
+        for pattern in [&*DECLARATION, &*BINDING] {
+            // Each iterator is ordered by byte offset; the second pattern starts over.
+            let mut offset = 0;
+            let mut line = chunk.start_line;
+            for captures in pattern.captures_iter(&chunk.content) {
+                let Some(matched) = captures.get(1) else {
+                    continue;
+                };
+                // The name's own offset, not the match start: `^\s*` may begin on an
+                // earlier line than the definition.
+                line += chunk.content[offset..matched.start()].matches('\n').count();
+                offset = matched.start();
+                definitions.push(IndexedDefinition {
+                    symbol: matched.as_str().to_owned(),
+                    chunk: index,
+                    line,
+                    implementation: chunk.content[matched.end()..]
+                        .lines()
+                        .take(12)
+                        .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
+                    member: false,
+                });
+            }
         }
     }
     definitions

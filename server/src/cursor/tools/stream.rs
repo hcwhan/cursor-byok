@@ -1,4 +1,5 @@
 //! Projects streaming Tool arguments to Cursor updates.
+use crate::cursor::tools::normalized;
 use crate::{
     cursor::{
         protocol::{
@@ -226,14 +227,6 @@ impl NewlineStream {
         }
         output
     }
-}
-
-fn normalized(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 #[cfg(test)]

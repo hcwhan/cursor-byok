@@ -11,7 +11,7 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
-        tools::runtime::{ExecContext, SubagentChoice, SubagentModel},
+        tools::runtime::{ExecContext, SubagentChoice, SubagentModel, WorkspaceLocation},
     },
     model::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
@@ -372,6 +372,11 @@ pub(crate) async fn prepare(
         is_subagent,
         &subagent_model_overrides,
         &subagent_choices(store, plugins).await?,
+        composer_location(
+            request,
+            crate::local_app::account::state_db_path().ok().as_deref(),
+        )
+        .await,
     );
     Ok((
         PreparedRun {
@@ -679,6 +684,7 @@ fn exec_context(
         crate::model::SubagentModelOverride,
     )],
     subagent_choices: &[SubagentChoice],
+    workspace_location: WorkspaceLocation,
 ) -> ExecContext {
     let subagent_model = overrides.first().map(|(_, value)| match value {
         crate::model::SubagentModelOverride::Explicit(model) => {
@@ -704,8 +710,128 @@ fn exec_context(
         os_version: env.os_version,
         project_folder: env.project_folder,
         workspace_paths: env.workspace_paths,
-        ssh_host: None,
+        workspace_location,
         admin_command_denylist: request_context.admin_command_denylist.clone(),
         mcp_routes: context::meta_mcp_routes(request_context),
+    }
+}
+
+/// Paths and OS versions describe the environment, not which machine owns it.
+/// A group id is not a workspace binding: a child must have its own composer row.
+async fn composer_location(
+    request: &pb::AgentRunRequest,
+    db: Option<&std::path::Path>,
+) -> WorkspaceLocation {
+    use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions};
+
+    let (Some(id), Some(db)) = (
+        request
+            .conversation_id
+            .as_deref()
+            .filter(|id| !id.is_empty()),
+        db,
+    ) else {
+        return WorkspaceLocation::Unknown;
+    };
+    let Ok(mut connection) = SqliteConnectOptions::new()
+        .filename(db)
+        .read_only(true)
+        .connect()
+        .await
+    else {
+        return WorkspaceLocation::Unknown;
+    };
+    let Ok(Some((scheme, authority))) = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT json_extract(value, '$.workspaceIdentifier.uri.scheme'),
+                json_extract(value, '$.workspaceIdentifier.uri.authority')
+         FROM composerHeaders WHERE composerId = ?",
+    )
+    .bind(id)
+    .fetch_optional(&mut connection)
+    .await
+    else {
+        return WorkspaceLocation::Unknown;
+    };
+    match (scheme.as_str(), authority.as_deref()) {
+        ("file", None | Some("")) => WorkspaceLocation::Local,
+        ("vscode-remote", Some(authority)) => authority
+            .strip_prefix("ssh-remote+")
+            .filter(|host| !host.is_empty() && host.trim() == *host)
+            .map_or(WorkspaceLocation::Unknown, |host| {
+                WorkspaceLocation::Ssh(host.to_owned())
+            }),
+        _ => WorkspaceLocation::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod workspace_tests {
+    use super::*;
+    use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions};
+
+    #[tokio::test]
+    async fn only_the_current_composer_uri_identifies_the_workspace_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("state.vscdb");
+        let mut conn = SqliteConnectOptions::new()
+            .filename(&db)
+            .create_if_missing(true)
+            .connect()
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE composerHeaders (composerId TEXT PRIMARY KEY, value TEXT)")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        let cases = [
+            ("local", "file", "", WorkspaceLocation::Local),
+            (
+                "ssh",
+                "vscode-remote",
+                "ssh-remote+team_host",
+                WorkspaceLocation::Ssh("team_host".into()),
+            ),
+            (
+                "container",
+                "vscode-remote",
+                "dev-container+team_host",
+                WorkspaceLocation::Unknown,
+            ),
+            (
+                "empty",
+                "vscode-remote",
+                "ssh-remote+",
+                WorkspaceLocation::Unknown,
+            ),
+            ("unc", "file", "other-machine", WorkspaceLocation::Unknown),
+        ];
+        for (id, scheme, authority, expected) in cases {
+            let value = serde_json::json!({"workspaceIdentifier":{"uri":{
+                "scheme":scheme, "authority":authority, "path":"/same/project"
+            }}});
+            sqlx::query("INSERT INTO composerHeaders VALUES (?, ?)")
+                .bind(id)
+                .bind(value.to_string())
+                .execute(&mut conn)
+                .await
+                .unwrap();
+            let request = pb::AgentRunRequest {
+                conversation_id: Some(id.into()),
+                conversation_group_id: Some("ssh".into()),
+                ..Default::default()
+            };
+            assert_eq!(composer_location(&request, Some(&db)).await, expected);
+        }
+        for id in [None, Some("missing".into())] {
+            let request = pb::AgentRunRequest {
+                conversation_id: id,
+                conversation_group_id: Some("ssh".into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                composer_location(&request, Some(&db)).await,
+                WorkspaceLocation::Unknown
+            );
+        }
     }
 }

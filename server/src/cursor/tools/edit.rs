@@ -1,4 +1,5 @@
 //! Maintains edit-specific Tool state and projections.
+use crate::cursor::tools::normalized;
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
 
@@ -273,14 +274,6 @@ fn string_any(call: &ToolCall, fields: &[&str]) -> Result<String> {
         "{} is missing {}",
         call.name, fields[0]
     )))
-}
-
-fn normalized(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 #[cfg(test)]

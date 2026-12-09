@@ -28,9 +28,95 @@ use super::{
 struct ChatToolState {
     call_id: String,
     name: String,
-    arguments: String,
-    emitted_arguments: usize,
+    arguments: ChatArguments,
+    sent_string_delta: bool,
     started: bool,
+}
+
+#[derive(Default)]
+struct ChatArguments {
+    text: String,
+    object: Option<Map<String, Value>>,
+    // Only discard a covered prefix if later strings do not in fact complete it.
+    covered_prefix: usize,
+}
+
+impl ChatArguments {
+    fn push(&mut self, part: Option<&Value>) -> Result<()> {
+        match part {
+            Some(Value::String(fragment)) => self.text.push_str(fragment),
+            Some(Value::Object(patch)) => {
+                let object = self.object.get_or_insert_with(Map::new);
+                Self::merge_text(&mut self.text, object, &mut self.covered_prefix, false)?;
+                // A full snapshot may replace its own unfinished string prefix.
+                if !self.text.is_empty()
+                    && serde_json::to_string(patch)?.starts_with(self.text.trim_start())
+                {
+                    self.covered_prefix = self.text.len();
+                }
+                merge_fields(object, patch.clone());
+            }
+            None | Some(Value::Null) => {}
+            _ => {
+                return Err(Error::Provider(
+                    "OpenAI Chat tool arguments must be string fragments or objects".into(),
+                ))
+            }
+        }
+        Ok(())
+    }
+
+    fn merge_text(
+        text: &mut String,
+        object: &mut Map<String, Value>,
+        covered: &mut usize,
+        finished: bool,
+    ) -> Result<()> {
+        while !text.is_empty() {
+            let mut patches =
+                serde_json::Deserializer::from_str(text).into_iter::<Map<String, Value>>();
+            let result =
+                patches.try_for_each(|patch| patch.map(|fields| merge_fields(object, fields)));
+            let consumed = patches.byte_offset();
+            text.drain(..consumed);
+            *covered = covered.saturating_sub(consumed);
+            match result {
+                Ok(()) => break,
+                Err(e) if !finished && e.is_eof() => break,
+                Err(_) if *covered > 0 => { text.drain(..std::mem::take(covered)); }
+                Err(e) => return Err(Error::Provider(format!(
+                    "OpenAI Chat string tool arguments mixed with object patches must encode JSON objects: {e}"
+                ))),
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, interrupted: bool) -> Result<String> {
+        let Some(mut object) = self.object else {
+            // Preserve the original spelling (including malformed arguments) for tool validation.
+            return Ok(self.text);
+        };
+        // A truncation can end mid-field; preserve complete fields and the upstream stop reason.
+        Self::merge_text(
+            &mut self.text,
+            &mut object,
+            &mut self.covered_prefix,
+            !interrupted,
+        )?;
+        Ok(serde_json::to_string(&object)?)
+    }
+}
+
+fn merge_fields(target: &mut Map<String, Value>, patch: Map<String, Value>) {
+    for (key, value) in patch {
+        match (target.get_mut(&key), value) {
+            (Some(Value::Object(current)), Value::Object(fields)) => merge_fields(current, fields),
+            (_, replacement) => {
+                target.insert(key, replacement);
+            }
+        }
+    }
 }
 
 pub struct OpenAiChatProvider {
@@ -63,7 +149,7 @@ impl Provider for OpenAiChatProvider {
         let client = self.client.clone();
         let config = self.config.clone();
         let recorder = self.recorder.clone();
-        Box::pin(try_stream! {
+        super::compat::filter_text(try_stream! {
             let ModelInvocation { call_id, conversation_id, request, .. } = invocation;
             tracing::debug!(
                 model = %request.model.model_id,
@@ -84,8 +170,7 @@ impl Provider for OpenAiChatProvider {
                     "name": tool.name, "description": tool.description, "parameters": tool.parameters
                 }})).collect::<Vec<_>>());
             }
-            apply_model(&mut body, &request.model, config.max_output_tokens)?;
-            merge_extra_params(&mut body, &request.model.extra_params)?;
+            apply_model(&mut body, &request.model, &config)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, &conversation_id)?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
             let request_headers = recorded_headers(&config, &[("content-type", "application/json")]);
@@ -118,6 +203,9 @@ impl Provider for OpenAiChatProvider {
             let mut thinking_open = false;
             let mut reasoning = String::new();
             let mut tools = BTreeMap::<usize, ChatToolState>::new();
+            // The native API specifies append-only strings. Gateways may send a later
+            // object patch which replaces any key; previously emitted JSON cannot be rewound.
+            let native_strings = config.request_url.starts_with("https://api.openai.com/");
             let mut final_usage = None;
             let mut finish = None;
             let mut saw_done_marker = false;
@@ -174,12 +262,13 @@ impl Provider for OpenAiChatProvider {
                         let id = tool.get("id").and_then(Value::as_str);
                         let function = tool.get("function").unwrap_or(&Value::Null);
                         let name = function.get("name").and_then(Value::as_str);
-                        let arguments = function.get("arguments").and_then(Value::as_str);
-                        for event in update_chat_tool(index, id, name, arguments, &mut tools) { yield event; }
+                        for event in update_chat_tool(index, id, name, function.get("arguments"), native_strings, &mut tools)? { yield event; }
                     }
                 }
                 if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
-                    finish = Some(map_finish(reason, !tools.is_empty()));
+                    if !finish.is_some_and(ChatFinish::interrupted) {
+                        finish = finish.max(Some(ChatFinish::from_label(reason)));
+                    }
                 }
             }
             if thinking_open { yield ModelEvent::ThinkingEnd; }
@@ -194,10 +283,10 @@ impl Provider for OpenAiChatProvider {
                     }
                     tool.started = true;
                     yield ModelEvent::ToolCallStart { index: *index, call_id: tool.call_id.clone(), name: tool.name.clone() };
-                    if !tool.arguments.is_empty() {
-                        tool.emitted_arguments = tool.arguments.len();
-                        yield ModelEvent::ToolCallArgumentsDelta { index: *index, delta: tool.arguments.clone() };
-                    }
+                }
+                let delta = std::mem::take(&mut tool.arguments).finish(finish.is_some_and(ChatFinish::interrupted))?;
+                if !delta.is_empty() {
+                    yield ModelEvent::ToolCallArgumentsDelta { index: *index, delta };
                 }
                 yield ModelEvent::ToolCallEnd { index: *index };
             }
@@ -208,9 +297,9 @@ impl Provider for OpenAiChatProvider {
                     value: json!({"reasoning_content": reasoning}),
                 });
             }
-            let finish = finish.or_else(|| saw_done_marker.then_some(if tools.is_empty() { FinishReason::Stop } else { FinishReason::ToolUse }))
+            let finish = finish.or(saw_done_marker.then_some(ChatFinish::Stop))
                 .ok_or_else(|| Error::Provider("OpenAI Chat stream ended without finish_reason".into()))?;
-            yield ModelEvent::Done(finish);
+            yield ModelEvent::Done(finish.resolve(!tools.is_empty()));
         })
     }
 }
@@ -218,21 +307,56 @@ impl Provider for OpenAiChatProvider {
 fn apply_model(
     body: &mut Value,
     model: &crate::model::ModelSpec,
-    route_max_output_tokens: Option<u64>,
+    config: &ProviderConfig,
 ) -> Result<()> {
     let object = body
         .as_object_mut()
         .ok_or_else(|| Error::Provider("OpenAI Chat request body is not an object".into()))?;
-    if let Some(max) = model.max_output_tokens.or(route_max_output_tokens) {
-        object.insert("max_completion_tokens".into(), json!(max));
-    }
     if let Some(effort) = &model.reasoning.effort {
         object.insert("reasoning_effort".into(), json!(effort));
     }
     if model.latency == ModelLatency::Fast {
         object.insert("service_tier".into(), json!("fast"));
     }
+    merge_extra_params(body, &model.extra_params)?;
+    match (body.get("max_tokens"), body.get("max_completion_tokens")) {
+        (Some(_), Some(_)) => {
+            return Err(Error::Config(
+                "OpenAI Chat max_tokens and max_completion_tokens are mutually exclusive".into(),
+            ))
+        }
+        (None, None) => {
+            if let Some(max) = model.max_output_tokens.or(config.max_output_tokens) {
+                body[output_limit_field(&model.model_id, config)] = json!(max);
+            }
+        }
+        _ => {}
+    }
     Ok(())
+}
+
+fn output_limit_field(id: &str, config: &ProviderConfig) -> &'static str {
+    if let Some(fields) = &config.allowed_body_fields {
+        match (
+            fields.contains("max_tokens"),
+            fields.contains("max_completion_tokens"),
+        ) {
+            (true, false) => return "max_tokens",
+            (false, true) => return "max_completion_tokens",
+            _ => {}
+        }
+    }
+    let id = id.to_ascii_lowercase();
+    let name = id.strip_prefix("openai/").unwrap_or(&id);
+    let family = name.split(['-', '.', ':']).next();
+    let gpt_major = name
+        .strip_prefix("gpt-")
+        .and_then(|v| v.split(['-', '.', ':']).next()?.parse::<u32>().ok());
+    if matches!(family, Some("o1" | "o3" | "o4")) || gpt_major.is_some_and(|v| v >= 5) {
+        "max_completion_tokens"
+    } else {
+        "max_tokens"
+    }
 }
 
 fn openai_chat_messages(instructions: &str, messages: &[ProjectedMessage]) -> Result<Vec<Value>> {
@@ -381,15 +505,36 @@ fn role_name(role: &Role) -> &'static str {
     }
 }
 
-fn map_finish(value: &str, has_tools: bool) -> FinishReason {
-    match value {
-        "tool_calls" | "function_call" => FinishReason::ToolUse,
-        "length" => FinishReason::Length,
-        "content_filter" => FinishReason::Stop,
-        // Observed tool calls outrank ordinary or unknown stop labels because
-        // OpenAI-compatible servers commonly emit tools with `stop`.
-        _ if has_tools => FinishReason::ToolUse,
-        _ => FinishReason::Stop,
+/// Ordered so that a late ordinary stop cannot authorize a truncated or filtered tool.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ChatFinish {
+    Stop,
+    Tool,
+    Length,
+    Filtered,
+}
+
+impl ChatFinish {
+    fn from_label(value: &str) -> Self {
+        match value {
+            "tool_calls" | "function_call" => Self::Tool,
+            "length" => Self::Length,
+            "content_filter" => Self::Filtered,
+            _ => Self::Stop,
+        }
+    }
+
+    fn interrupted(self) -> bool {
+        matches!(self, Self::Length | Self::Filtered)
+    }
+
+    fn resolve(self, has_tools: bool) -> FinishReason {
+        match self {
+            Self::Stop if has_tools => FinishReason::ToolUse,
+            Self::Tool => FinishReason::ToolUse,
+            Self::Length => FinishReason::Length,
+            Self::Stop | Self::Filtered => FinishReason::Stop,
+        }
     }
 }
 
@@ -397,9 +542,10 @@ fn update_chat_tool(
     index: usize,
     call_id: Option<&str>,
     name: Option<&str>,
-    arguments: Option<&str>,
+    arguments: Option<&Value>,
+    native_strings: bool,
     tools: &mut BTreeMap<usize, ChatToolState>,
-) -> Vec<ModelEvent> {
+) -> Result<Vec<ModelEvent>> {
     let tool = tools.entry(index).or_default();
     if let Some(call_id) = call_id {
         merge_chat_fragment(&mut tool.call_id, call_id);
@@ -407,9 +553,10 @@ fn update_chat_tool(
     if let Some(name) = name {
         merge_chat_fragment(&mut tool.name, name);
     }
-    if let Some(arguments) = arguments {
-        tool.arguments.push_str(arguments);
+    if tool.sent_string_delta && arguments.is_some_and(Value::is_object) {
+        return Err(Error::Provider("native OpenAI Chat tool arguments switched to object patches after emitting string deltas".into()));
     }
+    tool.arguments.push(arguments)?;
 
     let mut events = Vec::new();
     if !tool.started && !tool.call_id.is_empty() && !tool.name.is_empty() {
@@ -420,12 +567,24 @@ fn update_chat_tool(
             name: tool.name.clone(),
         });
     }
-    if tool.started && tool.emitted_arguments < tool.arguments.len() {
-        let delta = tool.arguments[tool.emitted_arguments..].to_string();
-        tool.emitted_arguments = tool.arguments.len();
-        events.push(ModelEvent::ToolCallArgumentsDelta { index, delta });
+    if tool.started {
+        if native_strings && tool.arguments.object.is_none() {
+            let delta = std::mem::take(&mut tool.arguments.text);
+            if !delta.is_empty() {
+                tool.sent_string_delta = true;
+                events.push(ModelEvent::ToolCallArgumentsDelta { index, delta });
+            }
+        } else if events.is_empty()
+            && arguments.is_some_and(|a| a.is_object() || a.as_str().is_some_and(|s| !s.is_empty()))
+        {
+            // Progress must still reach the idle watchdog while mutable patches accumulate.
+            events.push(ModelEvent::ToolCallArgumentsDelta {
+                index,
+                delta: String::new(),
+            });
+        }
     }
-    events
+    Ok(events)
 }
 
 fn merge_chat_fragment(target: &mut String, fragment: &str) {
@@ -499,28 +658,61 @@ mod tests {
 
     #[test]
     fn observed_tool_calls_outrank_ordinary_stop_reasons() {
-        assert_eq!(map_finish("stop", true), FinishReason::ToolUse);
-        assert_eq!(map_finish("", true), FinishReason::ToolUse);
+        assert_eq!(
+            ChatFinish::from_label("stop").resolve(true),
+            FinishReason::ToolUse
+        );
+        assert_eq!(
+            ChatFinish::from_label("").resolve(true),
+            FinishReason::ToolUse
+        );
     }
 
     #[test]
     fn content_filter_never_executes_observed_tool_calls() {
-        assert_eq!(map_finish("content_filter", true), FinishReason::Stop);
-        assert_eq!(map_finish("content_filter", false), FinishReason::Stop);
+        assert_eq!(
+            ChatFinish::from_label("content_filter").resolve(true),
+            FinishReason::Stop
+        );
+        assert_eq!(
+            ChatFinish::from_label("content_filter").resolve(false),
+            FinishReason::Stop
+        );
     }
 
     #[test]
     fn finish_reason_mapping_without_tool_calls_is_unchanged() {
-        assert_eq!(map_finish("stop", false), FinishReason::Stop);
-        assert_eq!(map_finish("content_filter", false), FinishReason::Stop);
-        assert_eq!(map_finish("", false), FinishReason::Stop);
-        assert_eq!(map_finish("tool_calls", false), FinishReason::ToolUse);
-        assert_eq!(map_finish("function_call", false), FinishReason::ToolUse);
+        assert_eq!(
+            ChatFinish::from_label("stop").resolve(false),
+            FinishReason::Stop
+        );
+        assert_eq!(
+            ChatFinish::from_label("content_filter").resolve(false),
+            FinishReason::Stop
+        );
+        assert_eq!(
+            ChatFinish::from_label("").resolve(false),
+            FinishReason::Stop
+        );
+        assert_eq!(
+            ChatFinish::from_label("tool_calls").resolve(false),
+            FinishReason::ToolUse
+        );
+        assert_eq!(
+            ChatFinish::from_label("function_call").resolve(false),
+            FinishReason::ToolUse
+        );
     }
 
     #[test]
     fn a_truncated_response_stays_truncated_even_with_tool_calls() {
-        assert_eq!(map_finish("length", true), FinishReason::Length);
-        assert_eq!(map_finish("length", false), FinishReason::Length);
+        assert_eq!(
+            ChatFinish::from_label("length").resolve(true),
+            FinishReason::Length
+        );
+        assert_eq!(
+            ChatFinish::from_label("length").resolve(false),
+            FinishReason::Length
+        );
     }
 }

@@ -55,6 +55,14 @@ impl App {
             ));
         }
         let store = Store::connect(&config.database_url).await?;
+        let (runs, calls) = store.recover_interrupted_runs().await?;
+        if runs != 0 || calls != 0 {
+            tracing::info!(
+                runs,
+                calls,
+                "recovered interrupted work from the previous server"
+            );
+        }
         // Best-effort maintenance: dead checkpoint lineages and aged wire blobs
         // are what make the database grow without bound. Startup alone is not
         // enough — the desktop app stays resident in the tray for weeks — so a
@@ -306,6 +314,18 @@ mod tests {
     #[tokio::test]
     async fn public_listener_does_not_serve_the_management_api() {
         let dir = tempfile::tempdir().unwrap();
+        let database_url = format!("sqlite://{}", dir.path().join("config.db").display());
+        let store = crate::store::Store::connect(&database_url).await.unwrap();
+        sqlx::query(
+            "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
+                provider_type, provider_url, request_type, request_url, model_id, display_name,
+                status, created_at_ms, message_count, tool_count, detailed)
+             VALUES ('from-crashed-server', 'old-run', 'old-conversation', 0, 'openai_chat', '',
+                'openai_chat', '', 'test', 'test', 'running', 1, 0, 0, 0)",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
         let reserve = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let public = reserve();
         let control = reserve();
@@ -321,10 +341,7 @@ mod tests {
             .env_remove("CURSOR_CONSOLE_PROXY")
             .env("CURSOR_LISTEN_ADDR", public_address.to_string())
             .env("CURSOR_CONTROL_ADDR", control_address.to_string())
-            .env(
-                "CURSOR_DATABASE_URL",
-                format!("sqlite://{}", dir.path().join("config.db").display()),
-            )
+            .env("CURSOR_DATABASE_URL", database_url)
             .arg("--exact")
             .arg("app::tests::isolated_app_child");
         let _process = child.spawn().unwrap();
@@ -346,6 +363,14 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(public_status, StatusCode::NOT_FOUND);
+        let recovered: (String, Option<i64>) = sqlx::query_as(
+            "SELECT status, finished_at_ms FROM llm_calls WHERE call_id = 'from-crashed-server'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(recovered.0, "interrupted");
+        assert!(recovered.1.is_some());
         let settings = get(control_address, "/__byok-api__/api/settings/external-api")
             .send()
             .await

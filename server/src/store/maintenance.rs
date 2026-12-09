@@ -1,8 +1,10 @@
 //! Prunes dead checkpoint lineages and reclaims SQLite space at startup.
 
+use std::{io, path::Path};
+
 use sqlx::{Sqlite, Transaction};
 
-use crate::Result;
+use crate::{Error, Result};
 
 use super::{now_ms, RetentionSettings, Store};
 
@@ -23,6 +25,8 @@ pub(crate) const BLOB_GRACE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Estimated dead-lineage bytes that justify a VACUUM, which rewrites and
 /// fsyncs the whole database file.
 pub(crate) const VACUUM_THRESHOLD_BYTES: i64 = 32 * 1024 * 1024;
+const MAX_AUTO_VACUUM_DB_BYTES: u64 = 512 * 1024 * 1024;
+const VACUUM_HEADROOM_BYTES: u64 = 32 * 1024 * 1024;
 
 impl Store {
     /// Runs the prune once now and then hourly for the life of the process.
@@ -73,7 +77,7 @@ impl Store {
             "pruned dead checkpoint lineages"
         );
         if pruned.estimated_bytes >= VACUUM_THRESHOLD_BYTES {
-            self.vacuum().await?;
+            self.auto_vacuum().await?;
         }
         Ok(())
     }
@@ -85,11 +89,62 @@ impl Store {
         Ok(())
     }
 
+    async fn auto_vacuum(&self) -> Result<()> {
+        self.compact_checked(Some(MAX_AUTO_VACUUM_DB_BYTES), available_disk_bytes)
+            .await?;
+        Ok(())
+    }
+
     /// VACUUM and report the file size on both sides, so the console can show
     /// what the user's button actually reclaimed.
     pub async fn compact(&self) -> Result<Compaction> {
-        let bytes_before = self.database_bytes().await?;
+        self.compact_checked(None, available_disk_bytes).await
+    }
+
+    async fn compact_checked(
+        &self,
+        auto_limit: Option<u64>,
+        available_bytes: fn(&Path) -> io::Result<u64>,
+    ) -> Result<Compaction> {
+        // Release the SQLite transaction before VACUUM, but keep the writer guard:
+        // a queued write could otherwise invalidate the size check.
         let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        let (bytes_before, file): (i64, String) = sqlx::query_as(
+            "SELECT page_count * page_size, file FROM pragma_page_count(), pragma_page_size(),
+             pragma_database_list() WHERE name = 'main'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let unchanged = Compaction {
+            bytes_before,
+            bytes_after: bytes_before,
+        };
+        if file.is_empty() {
+            // An in-memory database has no file to reclaim.
+            session.committed();
+            return Ok(unchanged);
+        }
+        let preflight = tokio::task::spawn_blocking(move || {
+            check_vacuum_budget(
+                Path::new(&file),
+                bytes_before as u64,
+                auto_limit,
+                available_bytes,
+            )
+            .map_err(|error| Error::Store(format!("VACUUM preflight for {file}: {error}")))
+        })
+        .await
+        .map_err(|error| Error::Store(format!("VACUUM preflight task failed: {error}")))?;
+        if let Err(error) = preflight {
+            session.committed();
+            if auto_limit.is_some() {
+                tracing::info!(%error, "skipping automatic VACUUM; free pages remain reusable");
+                return Ok(unchanged);
+            }
+            return Err(error);
+        }
         session.execute_direct("VACUUM").await?;
         session.committed();
         drop(session);
@@ -125,6 +180,7 @@ impl Store {
             .rows_affected();
         tx.commit().await?;
         session.committed();
+        drop(session);
         if removed > 0 {
             tracing::info!(
                 removed,
@@ -135,7 +191,7 @@ impl Store {
             // the freed space is worth the fsync.
             let freed = removed * 1024;
             if freed >= VACUUM_THRESHOLD_BYTES as u64 {
-                self.vacuum().await?;
+                self.auto_vacuum().await?;
             }
         }
         Ok(removed)
@@ -149,6 +205,115 @@ impl Store {
         .await?;
         Ok(pages * size)
     }
+}
+
+fn check_vacuum_budget(
+    file: &Path,
+    logical_bytes: u64,
+    auto_limit: Option<u64>,
+    available_bytes: fn(&Path) -> io::Result<u64>,
+) -> io::Result<()> {
+    let file = file.canonicalize()?;
+    // Uncheckpointed WAL pages can make the logical database bigger than the main file.
+    let db_bytes = logical_bytes.max(file.metadata()?.len());
+    if let Some(limit) = auto_limit.filter(|limit| db_bytes > *limit) {
+        return Err(io::Error::other(format!(
+            "database is {db_bytes} bytes; automatic rewrite limit is {limit} bytes"
+        )));
+    }
+    let directory = file
+        .parent()
+        .ok_or_else(|| io::Error::other("database has no parent directory"))?;
+    let available = available_bytes(directory)?;
+    // SQLite may need both a rebuilt copy and a journal/WAL for the copy-back.
+    let required = db_bytes
+        .saturating_mul(2)
+        .saturating_add(VACUUM_HEADROOM_BYTES);
+    if available < required {
+        return Err(io::Error::other(format!(
+            "{required} bytes required for rewrite and reserve; {available} bytes available"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn available_disk_bytes(directory: &Path) -> io::Result<u64> {
+    // POSIX df avoids depending on the target-specific layout of struct statvfs.
+    let output = std::process::Command::new("/bin/df")
+        .env("LC_ALL", "C")
+        .current_dir(directory)
+        .args(["-Pk", "."])
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "df failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    parse_df_available(&output.stdout)
+}
+
+#[cfg(unix)]
+fn parse_df_available(output: &[u8]) -> io::Result<u64> {
+    let text = String::from_utf8_lossy(output);
+    let columns: Vec<_> = text
+        .lines()
+        .nth(1)
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .collect();
+    // Filesystem and mount names may contain whitespace. Accept only an
+    // unambiguous blocks/used/available/capacity group; never guess a size.
+    let mut matches = columns.windows(4).filter_map(|fields| {
+        fields[0].parse::<u64>().ok()?;
+        fields[1].parse::<u64>().ok()?;
+        fields[3].strip_suffix('%')?.parse::<u64>().ok()?;
+        fields[2].parse::<i64>().ok()
+    });
+    match (matches.next(), matches.next()) {
+        (Some(kib), None) => Ok((kib.max(0) as u64).saturating_mul(1024)),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "df reported no unambiguous available space",
+        )),
+    }
+}
+
+#[cfg(windows)]
+fn available_disk_bytes(directory: &Path) -> io::Result<u64> {
+    use std::{os::windows::ffi::OsStrExt, ptr};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            path: *const u16,
+            available: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let mut path: Vec<_> = directory.as_os_str().encode_wide().collect();
+    // UNC share roots require the trailing separator.
+    if !path.ends_with(&[u16::from(b'\\')]) {
+        path.push(u16::from(b'\\'));
+    }
+    path.push(0);
+    let mut available = 0;
+    // SAFETY: the path is NUL-terminated, available is writable, and the two
+    // unused output pointers are optional.
+    if unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut available,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(available)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -544,6 +709,95 @@ mod tests {
         .unwrap();
         reopened.prune_dead_lineages().await.unwrap();
         assert_eq!(checkpoint_ids(&reopened).await.len(), remaining.len() + 2);
+    }
+
+    async fn store_with_free_pages() -> (tempfile::TempDir, Store) {
+        let (directory, store) = store().await;
+        sqlx::query("INSERT INTO blobs(blob_id, data, created_at_ms) VALUES (zeroblob(32), zeroblob(1048576), 0)")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM blobs WHERE blob_id = zeroblob(32)")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        (directory, store)
+    }
+
+    #[tokio::test]
+    async fn over_limit_automatic_vacuum_keeps_pages_for_reuse_until_manual_compaction() {
+        let (_directory, store) = store_with_free_pages().await;
+        let before = store.database_bytes().await.unwrap();
+        let skipped = store
+            .compact_checked(Some(before as u64 - 1), |_| {
+                panic!("an oversized automatic rewrite must not even probe disk space")
+            })
+            .await
+            .unwrap();
+        assert_eq!(skipped.bytes_after, before);
+        assert_eq!(store.database_bytes().await.unwrap(), before);
+
+        let manual = store.compact().await.unwrap();
+        assert!(manual.bytes_after < before);
+        checkpoint_line(&store, "after-manual-rewrite", 1).await;
+    }
+
+    #[tokio::test]
+    async fn insufficient_space_skips_automatic_vacuum_and_explains_manual_refusal() {
+        let (_directory, store) = store_with_free_pages().await;
+        let before = store.database_bytes().await.unwrap();
+        let limit = Some(before as u64);
+        let skipped = store.compact_checked(limit, |_| Ok(0)).await.unwrap();
+        assert_eq!(skipped.bytes_after, before);
+        let refusal = store
+            .compact_checked(None, |_| Ok(0))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("VACUUM") && refusal.contains("0 bytes available"),
+            "{refusal}"
+        );
+        assert_eq!(store.database_bytes().await.unwrap(), before);
+
+        let reclaimed = store
+            .compact_checked(limit, |_| Ok(u64::MAX))
+            .await
+            .unwrap();
+        assert!(
+            reclaimed.bytes_after < before,
+            "the automatic limit is inclusive"
+        );
+    }
+
+    #[tokio::test]
+    async fn retention_can_rewrite_after_committing_a_large_expired_batch() {
+        let (_directory, store) = store().await;
+        let count = VACUUM_THRESHOLD_BYTES / 1024;
+        sqlx::query(
+            "WITH RECURSIVE batch(n) AS (
+                 VALUES (1) UNION ALL SELECT n + 1 FROM batch WHERE n < ?
+             )
+             INSERT INTO llm_calls(call_id, run_id, conversation_id, provider_call_index,
+                 provider_type, provider_url, request_type, request_url, model_id, display_name,
+                 status, created_at_ms, message_count, tool_count, response_bytes,
+                 stream_event_count, detailed, fast)
+             SELECT 'expired-' || n, 'run', 'conv', 0, 'test', '', 'chat', '', 'model', 'Model',
+                    'ok', 1, 0, 0, 0, 0, 0, 0 FROM batch",
+        )
+        .bind(count)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let removed = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            store.prune_expired_calls(RetentionSettings::default(), now_ms()),
+        )
+        .await
+        .expect("retention must not wait on its own writer lock")
+        .unwrap();
+        assert_eq!(removed, count as u64);
+        checkpoint_line(&store, "after-retention", 1).await;
     }
 
     #[tokio::test]

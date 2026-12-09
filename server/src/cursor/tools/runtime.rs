@@ -60,6 +60,15 @@ impl ExecStage {
     }
 }
 
+/// Machine named by the current composer's workspace URI in Cursor's desktop state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WorkspaceLocation {
+    #[default]
+    Unknown,
+    Local,
+    Ssh(String),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ExecContext {
     pub conversation_id: String,
@@ -76,7 +85,7 @@ pub struct ExecContext {
     pub os_version: String,
     pub project_folder: String,
     pub workspace_paths: Vec<String>,
-    pub ssh_host: Option<String>,
+    pub workspace_location: WorkspaceLocation,
     pub admin_command_denylist: Vec<String>,
     pub mcp_routes: HashMap<(String, String), McpRoute>,
 }

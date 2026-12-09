@@ -2,7 +2,6 @@
 
 use std::{
     collections::HashMap,
-    fs,
     num::NonZeroUsize,
     path::Path,
     sync::Arc,
@@ -20,7 +19,7 @@ use crate::{
     embedding::Embedder,
     index::extract_definitions,
     language::{detect_language, parser_for},
-    source::{discover_files, SourceFile},
+    source::{discover_files, SourceFile, SourceReader},
     ContentType, Error, Result,
 };
 
@@ -67,6 +66,8 @@ impl IndexRepository {
             content,
             self.config.desired_chunk_bytes,
         );
+        let canonical = crate::source::canonical_source_root(root)?;
+        let root = canonical.as_path();
         let files = discover_files(root, content, self.config.max_file_bytes)?;
         if files.is_empty() {
             return Err(Error::EmptyIndex(root.to_path_buf()));
@@ -143,7 +144,7 @@ impl IndexRepository {
             .into_par_iter()
             .map(|(file, cached)| match cached {
                 Some(cached) => Ok(Some(cached)),
-                None => self.index_file(file),
+                None => self.index_file(root, file),
             })
             .collect::<Result<Vec<_>>>()?
             .into_iter()
@@ -168,9 +169,16 @@ impl IndexRepository {
         Ok(loaded)
     }
 
-    fn index_file(&self, file: SourceFile) -> Result<Option<IndexedFile>> {
-        let bytes =
-            fs::read(&file.absolute_path).map_err(|error| Error::io(&file.absolute_path, error))?;
+    fn index_file(&self, root: &Path, file: SourceFile) -> Result<Option<IndexedFile>> {
+        let bytes = SourceReader {
+            root,
+            max_bytes: self.config.max_file_bytes,
+        }
+        .read(
+            file.absolute_path
+                .strip_prefix(root)
+                .map_err(|_| Error::UnsafePath(file.absolute_path.clone()))?,
+        )?;
         if bytes.iter().take(8192).any(|byte| *byte == 0) {
             return Ok(None);
         }
@@ -308,6 +316,7 @@ fn unchanged_loaded(files: &[crate::source::SourceFile], indexed: &[super::Loade
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;

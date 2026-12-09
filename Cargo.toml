@@ -6,6 +6,7 @@ members = [
     "crates/remote-link",
     "crates/semble-core",
     "apps/semantic-mcp",
+    "apps/remote-proxy",
     "support/benchmarks/semble",
 ]
 resolver = "2"

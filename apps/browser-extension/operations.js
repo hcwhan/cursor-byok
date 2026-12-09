@@ -1,13 +1,17 @@
 //! Executes the DevTools methods defined by the BYOK MCP catalog on one tab.
 
-import { isWeb, safeHeaders, safeUrl, webUrl } from './policy.js';
+import { isByok, isWeb, safeHeaders, safeUrl, webUrl } from './policy.js';
 import { recordingScript } from './recording.js';
 
 export function createTab(tabId, byok) {
   const target = { tabId };
-  return { target, byok, requests: new Map(), scripts: new Map(), styles: new Map(), history: [], frames: [],
+  const lifetime = new AbortController();
+  return { target, byok, lifetime, requests: new Map(), scripts: new Map(), styles: new Map(), history: [], frames: [],
     paused: null, mock: null, recording: null, recorded: [], heap: null,
-    send: (name, args = {}) => chrome.debugger.sendCommand(target, name, args) };
+    send(name, args = {}) {
+      lifetime.signal.throwIfAborted();
+      return chrome.debugger.sendCommand(target, name, args);
+    } };
 }
 
 export function append(list, value, max = 200) {
@@ -17,7 +21,9 @@ export function append(list, value, max = 200) {
 
 export async function currentEntry(tab) {
   const { entries, currentIndex } = await tab.send('Page.getNavigationHistory');
-  return entries[currentIndex];
+  const entry = entries[currentIndex];
+  if (!entry) throw new Error('The tab has no current navigation entry.');
+  return entry;
 }
 
 const onSite = async (tab, url) => webUrl(url, tab.byok, (await currentEntry(tab)).url);
@@ -34,22 +40,31 @@ function pageFunction(tab, fn, ...args) {
 }
 
 function snapshot() {
-  const controls = [...document.querySelectorAll('a[href],button,input,select,textarea,[role=button],[contenteditable]')]
-    .filter(el => el.getBoundingClientRect().width && el.getBoundingClientRect().height)
-    .slice(0, 100).map(el => ({
-      tag: el.tagName.toLowerCase(), role: el.getAttribute('role'),
+  const controls = [];
+  for (const el of document.querySelectorAll('a[href],button,input,select,textarea,[role=button],[contenteditable]')) {
+    const { width, height } = el.getBoundingClientRect();
+    if (!width || !height) continue;
+    const tag = el.tagName.toLowerCase();
+    const name = el.getAttribute('name');
+    controls.push({
+      tag, role: el.getAttribute('role'),
       name: (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').trim().slice(0, 160),
-      selector: el.id ? `#${CSS.escape(el.id)}` : el.getAttribute('name') ? `${el.tagName.toLowerCase()}[name=${JSON.stringify(el.getAttribute('name'))}]` : null,
-    }));
+      selector: el.id ? `#${CSS.escape(el.id)}` : name ? `${tag}[name="${CSS.escape(name)}"]` : null,
+    });
+    if (controls.length === 100) break;
+  }
   return { title: document.title, text: document.body?.innerText.slice(0, 16_000), controls };
 }
 
-async function annotate(tab, enabled) {
-  return pageFunction(tab, enable => {
-    document.getElementById('__cursor_devtools_overlay')?.remove();
-    if (!enable || !document.body) return;
+async function annotate(tab, id, enabled) {
+  return pageFunction(tab, (overlayId, enable) => {
+    if (!enable) {
+      document.getElementById(overlayId)?.remove();
+      return;
+    }
+    if (!document.body) return;
     const overlay = document.createElement('div');
-    overlay.id = '__cursor_devtools_overlay';
+    overlay.id = overlayId;
     overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none';
     [...document.querySelectorAll('a[href],button,input,select,textarea,[role=button]')].slice(0, 80).forEach((el, index) => {
       const box = el.getBoundingClientRect();
@@ -60,7 +75,18 @@ async function annotate(tab, enabled) {
       overlay.append(mark);
     });
     document.body.append(overlay);
-  }, enabled);
+  }, id, enabled);
+}
+
+function validateStep(step) {
+  const { action, selector, text, key, x, y, accept } = step ?? {};
+  if (!['dialog', 'scroll', 'key', 'click', 'input', 'wait'].includes(action)) throw new Error('Invalid browser step action.');
+  if (['click', 'input', 'wait'].includes(action) && (typeof selector !== 'string' || !selector.trim())) {
+    throw new Error('A CSS selector is required.');
+  }
+  if (action === 'key' && (typeof key !== 'string' || !key.trim())) throw new Error('Key is required.');
+  if ((text !== undefined && typeof text !== 'string') || (accept !== undefined && typeof accept !== 'boolean')
+      || [x, y].some(value => value !== undefined && !Number.isFinite(value))) throw new Error('Invalid browser step parameters.');
 }
 
 async function perform(tab, step) {
@@ -68,12 +94,9 @@ async function perform(tab, step) {
   if (action === 'dialog') return tab.send('Page.handleJavaScriptDialog', { accept: accept ?? false, promptText: text });
   if (action === 'scroll') return pageFunction(tab, (left, top) => scrollBy(left, top), x ?? 0, y ?? 400);
   if (action === 'key') {
-    if (!key) throw new Error('Key is required.');
     await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key });
     return tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
   }
-  if (!['click', 'input', 'wait'].includes(action)) throw new Error(`Unknown browser action: ${action}`);
-  if (!selector) throw new Error('A CSS selector is required.');
   const point = await pageFunction(tab, async (css, mode) => {
     for (let tries = 0; tries < 50; tries++) {
       const el = document.querySelector(css);
@@ -104,9 +127,10 @@ async function perform(tab, step) {
 const actions = {
   async browser_act(tab, { steps }) {
     if (!Array.isArray(steps) || steps.length > 20) throw new Error('Supply up to 20 steps.');
+    steps.forEach(validateStep);
     for (const step of steps) {
       await perform(tab, step);
-      if (tab.recording && step.action !== 'input') append(tab.recording.steps, step, 100);
+      if (tab.recording && !['click', 'input'].includes(step.action)) append(tab.recording.steps, step, 100);
     }
     return { completed: steps.length };
   },
@@ -114,19 +138,26 @@ const actions = {
     if (action === 'snapshot') return pageFunction(tab, snapshot);
     if (action === 'evaluate' && typeof expression === 'string') return evaluate(tab, expression);
     if (action !== 'screenshot') throw new Error('Expected snapshot, screenshot, or an evaluation expression.');
-    if (boxes) await annotate(tab, true);
+    const overlay = boxes ? `__cursor_devtools_overlay_${crypto.randomUUID()}` : null;
+    let failed = false;
     try {
+      if (overlay) await annotate(tab, overlay, true);
       const { data } = await tab.send('Page.captureScreenshot', { format: 'png' });
       return { png: data };
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
-      if (boxes) await annotate(tab, false);
+      if (overlay) {
+        try { await annotate(tab, overlay, false); }
+        catch (error) { if (!failed) throw error; }
+      }
     }
   },
   async browser_network(tab, { action, id }) {
-    const requests = [...tab.requests.values()];
-    if (action === 'list') return requests.map(({ id, url, method, status, type, time }) => ({ id, url, method, status, type, time }));
+    if (action === 'list') return Array.from(tab.requests.values(), ({ id, url, method, status, type, time }) => ({ id, url, method, status, type, time }));
     if (action === 'websocket') return tab.frames;
-    if (action === 'har') return { log: { version: '1.2', creator: { name: 'Grok Build DevTools', version: '0.1' }, entries: requests.map(request => ({
+    if (action === 'har') return { log: { version: '1.2', creator: { name: 'Grok Build DevTools', version: '0.1' }, entries: Array.from(tab.requests.values(), request => ({
       startedDateTime: request.time, time: -1, request: { method: request.method, url: request.url, httpVersion: '', cookies: [],
         headers: harHeaders(request.headers), queryString: [], headersSize: -1, bodySize: -1 },
       response: { status: request.status ?? 0, statusText: request.statusText ?? '', httpVersion: '', cookies: [],
@@ -136,11 +167,24 @@ const actions = {
     if (action !== 'detail') throw new Error('Unknown network action.');
     const request = tab.requests.get(id);
     if (!request) throw new Error('Request is no longer in the log.');
-    if (!/^(text\/plain|application\/json)(?:$|[; ])/i.test(request.mimeType ?? '')) return request;
+    if (/^text\/plain(?:$|[; ])/i.test(request.mimeType ?? '')) {
+      return { ...request, body: JSON.stringify('[Plain-text body available in Chrome DevTools]') };
+    }
+    if (!/^application\/json(?:$|[; ])/i.test(request.mimeType ?? '')) return request;
     const response = await tab.send('Network.getResponseBody', { requestId: id });
+    if (tab.requests.get(id) !== request) throw new Error('Request is no longer in the log.');
+    const limit = 16_000;
+    if (response.body.length > (response.base64Encoded ? 4 * Math.ceil(limit / 3) : limit)) {
+      return { ...request, bodyUnavailable: 'JSON response exceeds the size limit.' };
+    }
     const text = response.base64Encoded ? new TextDecoder().decode(Uint8Array.from(atob(response.body), c => c.charCodeAt(0))) : response.body;
-    const body = request.mimeType.startsWith('application/json') ? redactJson(JSON.parse(text)) : '[Plain-text body available in Chrome DevTools]';
-    return { ...request, body: JSON.stringify(body).slice(0, 16_000) };
+    let body;
+    try {
+      body = JSON.stringify(redactJson(JSON.parse(text)));
+    } catch {
+      return { ...request, bodyUnavailable: 'JSON response could not be parsed and redacted.' };
+    }
+    return body.length <= limit ? { ...request, body } : { ...request, bodyUnavailable: 'Redacted JSON exceeds the size limit.' };
   },
   async browser_performance(tab, { action }) {
     if (action === 'start') {
@@ -199,15 +243,15 @@ const actions = {
     if (!script) throw new Error('Select a script id from the list.');
     if (action === 'original') {
       if (!script.sourceMapURL) throw new Error('The selected script has no source map.');
-      const map = await pageFunction(tab, async (mapUrl, scriptUrl) => {
-        const url = new URL(mapUrl, scriptUrl);
-        if (!['data:', 'http:', 'https:'].includes(url.protocol)) throw new Error('Source map is not on a website.');
+      const mapUrl = new URL(script.sourceMapURL, script.url);
+      if (mapUrl.protocol !== 'data:') webUrl(mapUrl.href, tab.byok);
+      const map = await pageFunction(tab, async url => {
         const response = await fetch(url, { credentials: 'omit', redirect: 'error' });
         if (!response.ok) throw new Error(`Source map HTTP ${response.status}`);
         const source = await response.text();
         if (source.length > 5 * 1024 * 1024) throw new Error('Source map exceeds 5 MiB.');
         return JSON.parse(source);
-      }, script.sourceMapURL, script.url);
+      }, mapUrl.href);
       if (!Array.isArray(map.sources)) throw new Error('Expected a single-section source map.');
       if (!path) return { sources: map.sources, sourceRoot: map.sourceRoot };
       const index = map.sources.indexOf(path);
@@ -223,13 +267,22 @@ const actions = {
     const { nodeId } = await tab.send('DOM.querySelector', { nodeId: root.nodeId, selector });
     if (!nodeId) throw new Error(`No element matches ${selector}`);
     const { object } = await tab.send('DOM.resolveNode', { nodeId });
-    const computed = await tab.send('CSS.getComputedStyleForNode', { nodeId });
-    const rules = await tab.send('CSS.getMatchedStylesForNode', { nodeId });
-    const model = await tab.send('DOM.getBoxModel', { nodeId });
-    const events = await tab.send('DOMDebugger.getEventListeners', { objectId: object.objectId });
-    await tab.send('Runtime.releaseObject', { objectId: object.objectId });
+    const [computed, rules, model, events] = await Promise.allSettled([
+      tab.send('CSS.getComputedStyleForNode', { nodeId }),
+      tab.send('CSS.getMatchedStylesForNode', { nodeId }),
+      tab.send('DOM.getBoxModel', { nodeId }),
+      tab.send('DOMDebugger.getEventListeners', { objectId: object.objectId }),
+    ]).then(async results => {
+      try { await tab.send('Runtime.releaseObject', { objectId: object.objectId }); }
+      catch (error) { if (results.every(result => result.status === 'fulfilled')) throw error; }
+      return results.map(result => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+      });
+    });
     const framework = await pageFunction(tab, css => {
       const element = document.querySelector(css);
+      if (!element) return null;
       const key = Object.keys(element).find(name => name.startsWith('__reactFiber$'));
       const vue = element.__vueParentComponent;
       if (vue) return { kind: 'Vue', component: vue.type?.name ?? vue.type?.__name, propNames: Object.keys(vue.props ?? {}) };
@@ -276,9 +329,34 @@ const actions = {
     }
     if (args.action !== 'set' || !['block', 'mock', 'delay'].includes(args.mode)) throw new Error('Unknown interception action.');
     const url = await onSite(tab, args.url);
-    if (/[?*\\]/.test(new URL(url).pathname)) throw new Error('Interception requires an exact URL.');
-    tab.mock = { ...args, url };
-    await tab.send('Fetch.enable', { patterns: [{ urlPattern: url.replaceAll('?', '\\?') }] });
+    if (new URL(url).hash) throw new Error('Interception URLs cannot include fragments.');
+    const rule = { url, mode: args.mode };
+    if (rule.mode === 'delay') {
+      rule.milliseconds = args.milliseconds ?? 0;
+      if (!Number.isFinite(rule.milliseconds) || rule.milliseconds < 0 || rule.milliseconds > 5000) {
+        throw new Error('Interception delay must be between 0 and 5000 milliseconds.');
+      }
+    }
+    if (rule.mode === 'mock') {
+      const body = args.body ?? '';
+      if (typeof body !== 'string') throw new Error('Mock response body must be text.');
+      if (body.length > 32_000) throw new Error('Mock response body exceeds 32,000 bytes.');
+      const bytes = new TextEncoder().encode(body);
+      if (bytes.length > 32_000) throw new Error('Mock response body exceeds 32,000 bytes.');
+      rule.status = args.status ?? 200;
+      if (!Number.isInteger(rule.status) || rule.status < 200 || rule.status > 599) {
+        throw new Error('Mock response status must be an integer between 200 and 599.');
+      }
+      rule.body = btoa(String.fromCharCode(...bytes));
+    }
+    const previous = tab.mock;
+    tab.mock = rule;
+    try {
+      await tab.send('Fetch.enable', { patterns: [{ urlPattern: url.replace(/[?*\\]/g, '\\$&') }] });
+    } catch (error) {
+      tab.mock = previous;
+      throw error;
+    }
     return { active: true, url };
   },
   async browser_storage(tab) {
@@ -295,19 +373,32 @@ const actions = {
       if (tab.recording) throw new Error('Stop the current recording first.');
       const binding = `__byok_record_${crypto.randomUUID().replaceAll('-', '')}`;
       await tab.send('Runtime.addBinding', { name: binding });
-      const source = recordingScript(binding);
-      const { identifier } = await tab.send('Page.addScriptToEvaluateOnNewDocument', { source, runImmediately: true });
-      tab.recording = { binding, identifier, steps: [] };
+      try {
+        const { identifier } = await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: recordingScript(binding), runImmediately: true });
+        tab.recording = { binding, identifier, steps: [] };
+      } catch (error) {
+        try { await tab.send('Runtime.removeBinding', { name: binding }); } catch {}
+        throw error;
+      }
       return { recording: true };
     }
     if (action === 'stop') {
       if (tab.recording) {
         const { identifier, binding, steps } = tab.recording;
         await tab.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
-        await pageFunction(tab, name => globalThis.__cursorDevToolsRecorders?.[name]?.abort(), binding);
-        await tab.send('Runtime.removeBinding', { name: binding });
         tab.recorded = steps;
         tab.recording = null;
+        try {
+          await pageFunction(tab, name => {
+            const recorders = globalThis.__cursorDevToolsRecorders;
+            recorders?.[name]?.abort();
+            if (recorders) delete recorders[name];
+          }, binding);
+        } catch {
+          // Navigation may have already destroyed this document and its listeners.
+        } finally {
+          await tab.send('Runtime.removeBinding', { name: binding });
+        }
       }
       return { steps: tab.recorded };
     }
@@ -322,6 +413,7 @@ const actions = {
 
 export function run(tab, method, args) {
   if (!Object.hasOwn(actions, method)) throw new Error(`Unsupported browser operation: ${method}`);
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Browser arguments must be an object.');
   return actions[method](tab, args);
 }
 
@@ -335,20 +427,20 @@ export async function onPausedRequest(tab, event) {
   if (!options || options.url !== event.request.url) return tab.send('Fetch.continueRequest', { requestId: event.requestId });
   if (options.mode === 'block') return tab.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'BlockedByClient' });
   if (options.mode === 'delay') {
-    await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(options.milliseconds ?? 0, 5000))));
+    await new Promise(resolve => setTimeout(resolve, options.milliseconds));
+    if (!tab.mock || tab.lifetime.signal.aborted) return;
     return tab.send('Fetch.continueRequest', { requestId: event.requestId });
   }
-  const bytes = new TextEncoder().encode(options.body ?? '');
-  if (bytes.length > 32_000) return tab.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Failed' });
-  return tab.send('Fetch.fulfillRequest', { requestId: event.requestId, responseCode: options.status ?? 200,
-    responseHeaders: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }], body: btoa(String.fromCharCode(...bytes)),
+  return tab.send('Fetch.fulfillRequest', { requestId: event.requestId, responseCode: options.status,
+    responseHeaders: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }], body: options.body,
   });
 }
 
 export function captureEvent(tab, method, event) {
   if (method === 'Network.requestWillBeSent') {
     const { request, requestId, type, wallTime } = event;
-    if (!isWeb(request.url)) return;
+    tab.requests.delete(requestId);
+    if (!isWeb(request.url) || isByok(request.url, tab.byok)) return;
     const url = safeUrl(request.url);
     tab.requests.set(requestId, { id: requestId, url, method: request.method, headers: safeHeaders(request.headers), type,
       time: new Date(wallTime * 1000).toISOString() });
@@ -358,7 +450,9 @@ export function captureEvent(tab, method, event) {
     const { status, statusText, mimeType, headers } = event.response;
     Object.assign(tab.requests.get(event.requestId), { status, statusText, mimeType, responseHeaders: safeHeaders(headers) });
   } else if (method === 'Network.webSocketCreated') {
-    append(tab.frames, { id: event.requestId, url: safeUrl(event.url), type: 'created' });
+    if (/^wss?:\/\//i.test(event.url) && URL.canParse(event.url) && !isByok(event.url, tab.byok)) {
+      append(tab.frames, { id: event.requestId, url: safeUrl(event.url), type: 'created' });
+    }
   } else if (method === 'Network.webSocketFrameReceived' || method === 'Network.webSocketFrameSent') {
     if (tab.frames.some(frame => frame.id === event.requestId)) append(tab.frames, { id: event.requestId,
       type: method.endsWith('Sent') ? 'sent' : 'received', opcode: event.response.opcode, length: event.response.payloadData.length });
@@ -370,15 +464,20 @@ export function captureEvent(tab, method, event) {
       append(tab.recording.steps, { action: step.action, selector: step.selector, text: typeof step.text === 'string' ? step.text : undefined }, 100);
     }
   } else if (method === 'Runtime.consoleAPICalled') {
-    append(tab.history, { kind: 'console', time: Date.now(), level: event.type, messages: event.args.map(arg => String(arg.value ?? arg.description ?? '').slice(0, 500)) });
+    append(tab.history, { kind: 'console', time: Date.now(), level: event.type, messages: event.args.slice(0, 20).map(arg => String(arg.value ?? arg.description ?? '').slice(0, 500)) });
   } else if (method === 'Runtime.exceptionThrown') {
-    append(tab.history, { kind: 'console', time: Date.now(), level: 'exception', messages: [event.exceptionDetails.exception?.description ?? event.exceptionDetails.text] });
+    append(tab.history, { kind: 'console', time: Date.now(), level: 'exception', messages: [String(event.exceptionDetails.exception?.description ?? event.exceptionDetails.text).slice(0, 500)] });
   } else if (method === 'Debugger.paused') tab.paused = event;
   else if (method === 'Debugger.resumed') tab.paused = null;
-  else if (method === 'Debugger.scriptParsed' && isWeb(event.url)) {
+  else if (method === 'Debugger.scriptParsed' && isWeb(event.url) && !isByok(event.url, tab.byok)) {
     tab.scripts.set(event.scriptId, { id: event.scriptId, url: safeUrl(event.url), sourceMapURL: event.sourceMapURL });
     if (tab.scripts.size > 1000) tab.scripts.delete(tab.scripts.keys().next().value);
-  } else if (method === 'CSS.styleSheetAdded') tab.styles.set(event.header.styleSheetId, event.header.sourceURL);
+  } else if (method === 'CSS.styleSheetAdded') {
+    const { styleSheetId, sourceURL } = event.header;
+    if (!isWeb(sourceURL) || isByok(sourceURL, tab.byok)) return;
+    tab.styles.set(styleSheetId, safeUrl(sourceURL));
+    if (tab.styles.size > 1000) tab.styles.delete(tab.styles.keys().next().value);
+  } else if (method === 'CSS.styleSheetRemoved') tab.styles.delete(event.styleSheetId);
   else if (method === 'Tracing.dataCollected' && tab.trace) {
     for (const item of event.value) {
       const frameId = item.args?.data?.frame ?? item.args?.beginData?.frame ?? item.args?.frame;

@@ -42,6 +42,23 @@ impl Store {
         .await?)
     }
 
+    /// The model hash of the last non-cancelled non-vision call for a
+    /// conversation, used to detect BYOK <-> Antigravity ACP switches on both
+    /// local (native) and remote (proxy) paths.
+    pub async fn last_model_hash(
+        &self,
+        conversation_id: &ConversationId,
+    ) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT model_hash FROM llm_calls
+             WHERE conversation_id = ? AND call_id NOT LIKE '%:vision' AND status != 'cancelled'
+             ORDER BY created_at_ms DESC, rowid DESC LIMIT 1",
+        )
+        .bind(conversation_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     pub(crate) async fn ensure_conversation_tx(
         tx: &mut SqliteConnection,
         conversation_id: &ConversationId,
