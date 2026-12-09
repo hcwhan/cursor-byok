@@ -1,6 +1,10 @@
 //! Persists immutable internal Conversation checkpoints.
+use std::collections::VecDeque;
+
+use futures_util::TryStreamExt;
+use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
-use sqlx::SqliteConnection;
+use sqlx::{Row, SqliteConnection};
 
 use crate::{
     model::{CanonicalMessage, CheckpointId, ConversationId, RunId},
@@ -69,27 +73,38 @@ impl Store {
         additions: &[CanonicalMessage],
     ) -> Result<(CheckpointId, usize)> {
         let mut checkpoint = base_checkpoint_id;
-        let mut messages = self.load_checkpoint_messages(checkpoint).await?;
+        if additions.is_empty() {
+            return Ok((checkpoint, 0));
+        }
+        let mut tx = self.pool.begin().await?;
+        // Usually this is a new turn extending a leaf: no history scan is needed.
+        let has_child: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM conversation_checkpoints WHERE conversation_id = ? AND parent_checkpoint_id = ?)"
+        ).bind(conversation_id.as_str()).bind(checkpoint.0).fetch_one(&mut *tx).await?;
+        if !has_child {
+            return Ok((checkpoint, 0));
+        }
+        let mut hash = parent_hash(&mut tx, conversation_id, checkpoint).await?;
         for (index, addition) in additions.iter().enumerate() {
-            messages.push(addition.clone());
-            let digest = message_digest(&messages)?;
-            let child = sqlx::query_scalar::<_, i64>(
-                "SELECT checkpoint_id FROM conversation_checkpoints
-                 WHERE conversation_id = ? AND parent_checkpoint_id = ? AND state_digest = ?",
-            )
-            .bind(conversation_id.as_str())
-            .bind(checkpoint.0)
-            .bind(digest.as_slice())
-            .fetch_optional(&self.pool)
-            .await?
-            .map(CheckpointId);
-            let Some(child) = child else {
+            hash.push(addition)?;
+            // The parent fixes the complete prefix. Verify the one extra message,
+            // not the entire child lineage. Imports can attach a batch in one edge.
+            let child: Option<(i64, String)> = sqlx::query_as(
+                "SELECT c.checkpoint_id, m.payload_json FROM conversation_checkpoints c
+                 JOIN checkpoint_messages cm ON cm.checkpoint_id=c.checkpoint_id AND cm.ordinal=0
+                 JOIN messages m ON m.conversation_id=cm.conversation_id AND m.message_id=cm.message_id
+                 WHERE c.conversation_id=? AND c.parent_checkpoint_id=? AND c.state_digest=?
+                   AND NOT EXISTS (SELECT 1 FROM checkpoint_messages other
+                                   WHERE other.checkpoint_id=c.checkpoint_id AND other.ordinal!=0)"
+            ).bind(conversation_id.as_str()).bind(checkpoint.0).bind(hash.digest().as_slice())
+             .fetch_optional(&mut *tx).await?;
+            let Some((id, payload)) = child else {
                 return Ok((checkpoint, index));
             };
-            if self.load_checkpoint_messages(child).await? != messages {
+            if serde_json::from_str::<CanonicalMessage>(&payload)? != *addition {
                 return Ok((checkpoint, index));
             }
-            checkpoint = child;
+            checkpoint = CheckpointId(id);
         }
         Ok((checkpoint, additions.len()))
     }
@@ -157,20 +172,15 @@ impl Store {
         if additions.is_empty() {
             return Ok(expected);
         }
-        let mut full = self.load_checkpoint_messages(expected).await?;
-        full.extend_from_slice(additions);
-        let digest = message_digest(&full)?;
+        let state = {
+            let mut reader = self.pool.acquire().await?;
+            append_hash(&mut reader, conversation_id, expected, additions).await?
+        };
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
-        let checkpoint = Self::append_checkpoint_with_digest_tx(
-            &mut tx,
-            conversation_id,
-            run_id,
-            expected,
-            additions,
-            digest,
-        )
-        .await?;
+        let checkpoint =
+            Self::append_hashed_tx(&mut tx, conversation_id, run_id, expected, additions, state)
+                .await?;
         tx.commit().await?;
         session.committed();
         Ok(checkpoint)
@@ -237,13 +247,32 @@ impl Store {
         expected: CheckpointId,
         message: &CanonicalMessage,
     ) -> Result<(CheckpointId, bool)> {
-        let existing = self.load_checkpoint_messages(expected).await?;
-        if let Some(existing) = existing.iter().find(|existing| {
-            existing.message_id == message.message_id
-                || message.runtime_event_id.is_some()
-                    && existing.runtime_event_id == message.runtime_event_id
-        }) {
-            return if existing == message {
+        // Probe identity first: a new event need not deserialize its entire ancestry.
+        // A matching id on a different fork is not a replay on this checkpoint.
+        let payload: Option<String> = sqlx::query_scalar(
+            "WITH RECURSIVE lineage(id) AS (
+                 SELECT ?4 UNION ALL SELECT c.parent_checkpoint_id
+                 FROM lineage JOIN conversation_checkpoints c ON c.checkpoint_id = lineage.id
+                 WHERE c.parent_checkpoint_id IS NOT NULL
+             )
+             SELECT m.payload_json FROM messages m
+             WHERE m.conversation_id = ?1 AND m.message_id IN (
+                 SELECT ?2 UNION ALL SELECT message_id FROM messages
+                 WHERE conversation_id = ?1 AND runtime_event_id = ?3
+             ) AND EXISTS (
+                 SELECT 1 FROM lineage CROSS JOIN checkpoint_messages cm
+                 ON cm.checkpoint_id = lineage.id AND cm.message_id = m.message_id
+                 WHERE cm.conversation_id = ?1
+             ) LIMIT 1",
+        )
+        .bind(conversation_id.as_str())
+        .bind(&message.message_id)
+        .bind(&message.runtime_event_id)
+        .bind(expected.0)
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some(payload) = payload {
+            return if serde_json::from_str::<CanonicalMessage>(&payload)? == *message {
                 Ok((expected, false))
             } else {
                 Err(Error::Store(format!(
@@ -252,16 +281,15 @@ impl Store {
                 )))
             };
         }
-        Ok((
-            self.append_checkpoint(
+        let head = self
+            .append_checkpoint(
                 conversation_id,
                 run_id,
                 expected,
                 std::slice::from_ref(message),
             )
-            .await?,
-            true,
-        ))
+            .await?;
+        Ok((head, true))
     }
 
     pub(crate) async fn append_checkpoint_tx(
@@ -271,28 +299,19 @@ impl Store {
         expected: CheckpointId,
         additions: &[CanonicalMessage],
     ) -> Result<CheckpointId> {
-        let mut full = Self::load_checkpoint_messages_tx(tx, expected.0).await?;
-        full.extend_from_slice(additions);
-        let digest = message_digest(&full)?;
-        Self::append_checkpoint_with_digest_tx(
-            tx,
-            conversation_id,
-            run_id,
-            expected,
-            additions,
-            digest,
-        )
-        .await
+        let state = append_hash(tx, conversation_id, expected, additions).await?;
+        Self::append_hashed_tx(tx, conversation_id, run_id, expected, additions, state).await
     }
 
-    async fn append_checkpoint_with_digest_tx(
+    async fn append_hashed_tx(
         tx: &mut SqliteConnection,
         conversation_id: &ConversationId,
         run_id: &RunId,
         expected: CheckpointId,
         additions: &[CanonicalMessage],
-        digest: [u8; 32],
+        state: Sha256,
     ) -> Result<CheckpointId> {
+        let digest: [u8; 32] = state.clone().finalize().into();
         Self::require_active_head_tx(tx, conversation_id, run_id, expected).await?;
         if sqlx::query_scalar::<_, i64>(
             "SELECT checkpoint_id FROM conversation_checkpoints
@@ -334,6 +353,11 @@ impl Store {
             .bind(run_id.as_str())
             .execute(&mut *tx)
             .await?;
+        let mut states = RECENT_APPEND_STATES.lock();
+        if states.len() == 64 {
+            states.pop_front();
+        }
+        states.push_back((digest, state));
         Ok(checkpoint)
     }
 
@@ -375,14 +399,96 @@ impl Store {
     }
 }
 
-pub(crate) fn message_digest(messages: &[CanonicalMessage]) -> Result<[u8; 32]> {
-    let mut hasher = Sha256::new();
-    for message in messages {
-        let bytes = serde_json::to_vec(message)?;
-        hasher.update((bytes.len() as u64).to_be_bytes());
-        hasher.update(bytes);
+// The cache is content-addressed, bounded, and holds only SHA states. A speculative
+// state from an outer transaction that rolled back is harmless: reads below require
+// both the digest and evidence that it belongs to a materialized append/replacement.
+static RECENT_APPEND_STATES: Mutex<VecDeque<([u8; 32], Sha256)>> = Mutex::new(VecDeque::new());
+
+async fn append_hash(
+    conn: &mut SqliteConnection,
+    conversation: &ConversationId,
+    parent: CheckpointId,
+    additions: &[CanonicalMessage],
+) -> Result<Sha256> {
+    let mut hash = parent_hash(conn, conversation, parent).await?;
+    hash.extend(additions)?;
+    Ok(hash.state)
+}
+
+async fn parent_hash(
+    conn: &mut SqliteConnection,
+    conversation: &ConversationId,
+    checkpoint: CheckpointId,
+) -> Result<MessageHasher> {
+    // At claim time the base can be an import whose digest describes Cursor's ids,
+    // not the retained provider-equivalent ancestry. Only a head advanced by this
+    // run has a digest computed over the actual stored messages.
+    let key: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT c.state_digest FROM conversations v
+         JOIN runs r ON r.run_id = v.active_run_id AND r.conversation_id = v.conversation_id
+         JOIN conversation_checkpoints c ON c.checkpoint_id = r.head_checkpoint_id
+         WHERE v.conversation_id = ? AND c.checkpoint_id = ?
+           AND v.current_checkpoint_id = c.checkpoint_id AND r.base_checkpoint_id != r.head_checkpoint_id"
+    ).bind(conversation.as_str()).bind(checkpoint.0).fetch_optional(&mut *conn).await?;
+    if let Some(key) = key {
+        if let Some((_, state)) = RECENT_APPEND_STATES
+            .lock()
+            .iter()
+            .rev()
+            .find(|(id, _)| id.as_slice() == key)
+        {
+            return Ok(MessageHasher {
+                state: state.clone(),
+                scratch: Vec::new(),
+            });
+        }
     }
-    Ok(hasher.finalize().into())
+    let mut hash = MessageHasher::default();
+    let mut rows = sqlx::query(super::CHECKPOINT_MESSAGES_SQL)
+        .bind(checkpoint.0)
+        .fetch(conn);
+    while let Some(row) = rows.try_next().await? {
+        hash.push(&serde_json::from_str(row.try_get::<&str, _>(0)?)?)?;
+    }
+    Ok(hash)
+}
+
+#[derive(Default)]
+struct MessageHasher {
+    state: Sha256,
+    scratch: Vec<u8>,
+}
+
+impl MessageHasher {
+    fn push(&mut self, message: &CanonicalMessage) -> Result<()> {
+        self.scratch.clear();
+        serde_json::to_writer(&mut self.scratch, message)?;
+        self.state.update((self.scratch.len() as u64).to_be_bytes());
+        self.state.update(&self.scratch);
+        Ok(())
+    }
+
+    fn extend<'a>(
+        &mut self,
+        messages: impl IntoIterator<Item = &'a CanonicalMessage>,
+    ) -> Result<()> {
+        for message in messages {
+            self.push(message)?;
+        }
+        Ok(())
+    }
+
+    fn digest(&self) -> [u8; 32] {
+        self.state.clone().finalize().into()
+    }
+}
+
+pub(crate) fn message_digest<'a>(
+    messages: impl IntoIterator<Item = &'a CanonicalMessage>,
+) -> Result<[u8; 32]> {
+    let mut hash = MessageHasher::default();
+    hash.extend(messages)?;
+    Ok(hash.digest())
 }
 
 /// Where the provider-visible prefix shared by two histories ends, as a
@@ -435,16 +541,6 @@ mod tests {
     };
 
     use super::*;
-
-    async fn store() -> Store {
-        let directory = tempfile::tempdir().unwrap();
-        Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap()
-    }
 
     fn user(id: &str, text: &str) -> CanonicalMessage {
         CanonicalMessage::text(id, Role::User, Origin::User, text)
@@ -511,9 +607,274 @@ mod tests {
         .unwrap()
     }
 
+    async fn claim(store: &Store, conversation: &ConversationId, run: &RunId, base: CheckpointId) {
+        use crate::model::{ModelSpec, PreparedRun, PromptSpec, RunAction, RunKind};
+        store
+            .claim_run(&PreparedRun {
+                run_id: run.clone(),
+                cursor_request_id: None,
+                conversation_id: conversation.clone(),
+                kind: RunKind::Root,
+                model: ModelSpec::new("fixture"),
+                prompt: PromptSpec {
+                    instructions: String::new(),
+                    tools: vec![],
+                },
+                initial_messages: vec![],
+                action: RunAction::Start,
+                base_checkpoint_id: base,
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn runtime_event_reuse_is_idempotent_only_on_its_own_lineage() {
+        let (_dir, store) = crate::store::testing::temp_store().await;
+        let c = ConversationId::new("replay");
+        let r = RunId::new("r");
+        let mut message = user("stable-id", "intent");
+        message.runtime_event_id = Some("event".into());
+        store
+            .import_checkpoint(&c, std::slice::from_ref(&message))
+            .await
+            .unwrap();
+        let fork = store
+            .import_checkpoint(&c, &[user("other", "another branch")])
+            .await
+            .unwrap();
+        claim(&store, &c, &r, fork).await;
+        let (head, inserted) = store
+            .append_message_once(&c, &r, fork, &message)
+            .await
+            .unwrap();
+        assert!(inserted);
+        assert_eq!(
+            store
+                .append_message_once(&c, &r, head, &message)
+                .await
+                .unwrap(),
+            (head, false)
+        );
+        let mut changed = message.clone();
+        changed.message_id = "new-id-same-event".into();
+        assert!(store
+            .append_message_once(&c, &r, head, &changed)
+            .await
+            .is_err());
+        changed.message_id = message.message_id.clone();
+        changed.runtime_event_id = None;
+        assert!(store
+            .append_message_once(&c, &r, head, &changed)
+            .await
+            .is_err());
+        assert_eq!(
+            store.load_checkpoint_messages(head).await.unwrap(),
+            [user("other", "another branch"), message]
+        );
+    }
+
+    #[tokio::test]
+    async fn imported_ids_never_seed_the_hash_of_a_materialized_append() {
+        let (_dir, store) = crate::store::testing::temp_store().await;
+        let original = ConversationId::new("cached");
+        let imported = ConversationId::new("reencoded");
+        let wire = [user("remote", "seed"), user("follow", "next")];
+        let root = store.ensure_conversation(&original).await.unwrap();
+        let run = RunId::new("populate");
+        claim(&store, &original, &run, root).await;
+        store
+            .append_checkpoint(&original, &run, root, &wire)
+            .await
+            .unwrap();
+
+        let seed = store
+            .import_checkpoint(&imported, &[user("local", "seed")])
+            .await
+            .unwrap();
+        set_current(&store, &imported, seed).await;
+        let base = store.import_checkpoint(&imported, &wire).await.unwrap();
+        let run = RunId::new("consume");
+        claim(&store, &imported, &run, base).await;
+        let child = store
+            .append_checkpoint(&imported, &run, base, &[user("end", "last")])
+            .await
+            .unwrap();
+        let actual: Vec<u8> = sqlx::query_scalar(
+            "SELECT state_digest FROM conversation_checkpoints WHERE checkpoint_id = ?",
+        )
+        .bind(child.0)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            actual,
+            message_digest(&[
+                user("local", "seed"),
+                user("follow", "next"),
+                user("end", "last")
+            ])
+            .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_follows_only_exact_single_message_edges_after_reopening() {
+        let (dir, store) = crate::store::testing::temp_store().await;
+        let conversation = ConversationId::new("forks");
+        let a = user("a", "seed");
+        let b = user("b", "first");
+        let c = user("c", "second");
+        let base = store
+            .import_checkpoint(&conversation, std::slice::from_ref(&a))
+            .await
+            .unwrap();
+        set_current(&store, &conversation, base).await;
+        let one = store
+            .import_checkpoint(&conversation, &[a.clone(), b.clone()])
+            .await
+            .unwrap();
+        let _batch = store
+            .import_checkpoint(&conversation, &[a.clone(), c.clone(), b.clone()])
+            .await
+            .unwrap();
+        set_current(&store, &conversation, one).await;
+        let two = store
+            .import_checkpoint(&conversation, &[a, b.clone(), c.clone()])
+            .await
+            .unwrap();
+        drop(store);
+        let reopened = Store::connect(&format!(
+            "sqlite://{}",
+            dir.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        assert_eq!(
+            reopened
+                .match_checkpoint_prefix(&conversation, base, &[b.clone(), c.clone()])
+                .await
+                .unwrap(),
+            (two, 2)
+        );
+        assert_eq!(
+            reopened
+                .match_checkpoint_prefix(&conversation, base, &[c, b])
+                .await
+                .unwrap(),
+            (base, 0)
+        );
+        assert_eq!(
+            reopened
+                .match_checkpoint_prefix(&conversation, base, &[user("b", "changed")])
+                .await
+                .unwrap(),
+            (base, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_appends_hash_the_materialized_parent_even_when_ids_repeat_in_another_store() {
+        use crate::model::{ToolCall, ToolResult, ToolRoundAssistant};
+        let (_dir_a, a) = crate::store::testing::temp_store().await;
+        let (_dir_b, b) = crate::store::testing::temp_store().await;
+        let conversation = ConversationId::new("same");
+        let run = RunId::new("same-run");
+        let mut heads = Vec::new();
+        for (store, text) in [(&a, "alpha"), (&b, "beta")] {
+            let seed = store
+                .import_checkpoint(&conversation, &[user("old", text)])
+                .await
+                .unwrap();
+            set_current(store, &conversation, seed).await;
+            let head = store
+                .import_checkpoint(
+                    &conversation,
+                    &[user("reencoded", text), user("new", "new")],
+                )
+                .await
+                .unwrap();
+            claim(store, &conversation, &run, head).await;
+            heads.push(head);
+        }
+        for n in 0..3 {
+            let id = format!("call-{n}");
+            let round = ToolRoundId::new(format!("round-{n}"));
+            for (i, store) in [&a, &b].into_iter().enumerate() {
+                store
+                    .create_tool_round(
+                        &round,
+                        &run,
+                        heads[i],
+                        &ToolRoundAssistant {
+                            text: String::new(),
+                            thinking: String::new(),
+                            model_call_id: id.clone(),
+                            replay_state: None,
+                        },
+                        &[ToolCall {
+                            index: 0,
+                            call_id: id.clone(),
+                            model_call_id: id.clone(),
+                            name: "Read".into(),
+                            arguments_text: "{}".into(),
+                            arguments: serde_json::json!({}),
+                            argument_error: None,
+                        }],
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                let result = ToolResult {
+                    call_id: id.clone(),
+                    content: "ok".into(),
+                    is_error: false,
+                    parts: vec![],
+                    image: None,
+                };
+                if i == 1 && n == 1 {
+                    sqlx::query("CREATE TRIGGER reject_receipt BEFORE UPDATE OF committed_checkpoint_id ON tool_round_calls BEGIN SELECT RAISE(ABORT,'receipt failed'); END")
+                        .execute(store.pool()).await.unwrap();
+                    assert!(store
+                        .commit_tool_result(&conversation, &run, &round, &result)
+                        .await
+                        .is_err());
+                    assert_eq!(
+                        store
+                            .conversation(&conversation)
+                            .await
+                            .unwrap()
+                            .unwrap()
+                            .current_checkpoint_id,
+                        heads[i]
+                    );
+                    sqlx::query("DROP TRIGGER reject_receipt")
+                        .execute(store.pool())
+                        .await
+                        .unwrap();
+                }
+                let committed = store
+                    .commit_tool_result(&conversation, &run, &round, &result)
+                    .await
+                    .unwrap();
+                heads[i] = committed.checkpoint_id;
+                let persisted: Vec<u8> = sqlx::query_scalar(
+                    "SELECT state_digest FROM conversation_checkpoints WHERE checkpoint_id=?",
+                )
+                .bind(heads[i].0)
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+                let history = store.load_checkpoint_messages(heads[i]).await.unwrap();
+                assert_eq!(history[0].message_id, "old");
+                assert_eq!(persisted, message_digest(&history).unwrap());
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_reencoded_history_appends_only_the_new_messages() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         store.ensure_conversation(&conversation).await.unwrap();
         let first = store
@@ -566,7 +927,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_round_is_compared_as_one_provider_group() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         store.ensure_conversation(&conversation).await.unwrap();
         let first = store
@@ -633,7 +994,7 @@ mod tests {
     /// using the stored count sliced past the end and panicked the Run.
     #[tokio::test]
     async fn a_round_stored_in_more_messages_than_cursor_sends_appends_only_the_new_ones() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         store.ensure_conversation(&conversation).await.unwrap();
         let first = store

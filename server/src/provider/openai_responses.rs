@@ -1,22 +1,18 @@
 //! Implements the OpenAI Responses provider adapter.
 use async_stream::try_stream;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
 
 use crate::{
-    config::ProviderConfig,
+    config::ProviderKind,
     model::{ContentPart, ModelInvocation, ProjectedContent, ProjectedMessage, Role, Usage},
     Error, Result,
 };
 
 use super::{
-    apply_body_allowlist, apply_openai_prompt_cache_key,
-    attempt::{send_once, Attempt},
-    map_sse_error, merge_extra_params, provider_event_error,
-    recorder::recorded_headers,
-    CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
+    apply_body_allowlist, apply_openai_prompt_cache_key, attempt::Attempt, event_json,
+    merge_extra_params, send_json, sse_events, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
 #[derive(Default)]
@@ -35,26 +31,7 @@ enum ResponseToolArguments<'a> {
     Snapshot(&'a str),
 }
 
-pub struct OpenAiResponsesProvider {
-    client: reqwest::Client,
-    config: ProviderConfig,
-    recorder: Option<CallRecorder>,
-}
-
-impl OpenAiResponsesProvider {
-    pub fn new(client: reqwest::Client, config: ProviderConfig) -> Self {
-        Self {
-            client,
-            config,
-            recorder: None,
-        }
-    }
-
-    pub fn with_recorder(mut self, recorder: Option<CallRecorder>) -> Self {
-        self.recorder = recorder;
-        self
-    }
-}
+http_provider!(OpenAiResponsesProvider);
 
 impl Provider for OpenAiResponsesProvider {
     fn stream(
@@ -69,44 +46,24 @@ impl Provider for OpenAiResponsesProvider {
             let ModelInvocation { call_id, conversation_id, request, .. } = invocation;
             let input = responses_input(&request.history)?;
             let mut body = json!({
-                "model": request.model.model_id, "input": input, "stream": true,
+                "model": request.model.model_id, "input": null, "stream": true,
                 "instructions": request.prompt.instructions,
                 "include": ["reasoning.encrypted_content"]
             });
+            body["input"] = Value::Array(input);
             if !request.prompt.tools.is_empty() {
-                body["tools"] = json!(request.prompt.tools.iter().map(|tool| json!({
+                body["tools"] = Value::Array(request.prompt.tools.iter().map(|tool| json!({
                     "type":"function", "name":tool.name, "description":tool.description,
                     "parameters":tool.parameters, "strict":false
-                })).collect::<Vec<_>>());
+                })).collect());
             }
             apply_model(&mut body, &request.model, config.max_output_tokens)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, &conversation_id)?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
-            let request_headers = recorded_headers(&config, &[("content-type", "application/json")]);
-            if let Some(recorder) = &recorder {
-                recorder.request(request_headers.clone(), &body).await?;
-            }
-            let attempt = send_once(
-                "OpenAI Responses",
-                || client.post(&config.request_url)
-                    .bearer_auth(&config.api_key).headers(config.custom_headers.clone()).json(&body),
-                &cancellation,
-                recorder.as_ref(),
-            ).await?;
+            let attempt = send_json(ProviderKind::OpenAiResponses, &client, &config, &body, &cancellation, recorder.as_ref()).await?;
             let Attempt::Response(response) = attempt else { return };
             yield ModelEvent::Start { model_call_id: call_id };
-            let chunk_recorder = recorder.clone();
-            let chunks = response.bytes_stream()
-                .map(|chunk| chunk.map_err(Error::from))
-                .then(move |chunk| {
-                    let recorder = chunk_recorder.clone();
-                    async move {
-                        let chunk = chunk?;
-                        if let Some(recorder) = recorder { recorder.response_chunk(&chunk).await?; }
-                        Ok::<_, Error>(chunk)
-                    }
-                });
-            let source = chunks.eventsource();
+            let source = sse_events("OpenAI Responses", response, recorder.as_ref());
             futures_util::pin_mut!(source);
             let mut text_open = false;
             let mut text = String::new();
@@ -122,12 +79,9 @@ impl Provider for OpenAiResponsesProvider {
                     event = source.next() => event,
                 };
                 let Some(event) = event else { break };
-                let event = event.map_err(|error| map_sse_error("OpenAI Responses", error))?;
+                let event = event?;
                 if event.data == "[DONE]" { break; }
-                let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("OpenAI Responses", &value) {
-                    Err(error)?;
-                }
+                let mut value = event_json("OpenAI Responses", &event.data)?;
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);
                 match kind {
                     "response.output_text.delta" => {
@@ -163,7 +117,7 @@ impl Provider for OpenAiResponsesProvider {
                         match item.get("type").and_then(Value::as_str) {
                             Some("reasoning") => {
                                 if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
-                                reasoning_items.push(item.clone());
+                                reasoning_items.push(value["item"].take());
                             }
                             Some("message") => {
                                 saw_completed_item = true;

@@ -30,12 +30,12 @@
   cursor: pointer;
 
   &:hover {
-    border-color: var(--vscode-focusBorder, #49b0ff);
+    border-color: var(--oa-accent);
   }
 
   &.active {
-    border-color: var(--vscode-focusBorder, #49b0ff);
-    color: var(--vscode-focusBorder, #49b0ff);
+    border-color: var(--oa-accent);
+    color: var(--oa-accent);
   }
 }
 

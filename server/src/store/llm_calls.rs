@@ -1,5 +1,6 @@
 //! Persists provider call payloads, timing, and usage.
-use sqlx::Row;
+use serde::Serialize;
+use sqlx::{Row, SqliteConnection};
 
 use crate::{
     model::{
@@ -9,7 +10,7 @@ use crate::{
     Result,
 };
 
-use super::{now_ms, Store};
+use super::{now_ms, overview::cost_sql, Store};
 
 /// Call id prefix of a model connectivity test. A test is not conversation
 /// traffic: its one uncached prompt would skew the overview's cache hit rate
@@ -48,6 +49,20 @@ impl BufferedLlmChunk {
             byte_count,
         }
     }
+}
+
+pub(crate) struct PricedCall {
+    pub(crate) call: LlmCallSummary,
+    pub(crate) currency: Option<String>,
+    pub(crate) estimated_cost: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct ToolHotspot {
+    tool_name: String,
+    invocations: i64,
+    total_result_bytes: i64,
+    avg_duration_ms: Option<f64>,
 }
 
 impl Store {
@@ -204,13 +219,18 @@ impl Store {
                     .await?;
             }
         }
-        sqlx::query("UPDATE llm_calls SET first_event_at_ms = COALESCE(first_event_at_ms, ?), response_bytes = response_bytes + ?, stream_event_count = stream_event_count + ? WHERE call_id = ?")
-            .bind(now_ms())
-            .bind(byte_count)
-            .bind(event_count)
-            .bind(call_id)
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query(
+            "UPDATE llm_calls SET first_event_at_ms = COALESCE(first_event_at_ms,
+                COALESCE(request_started_at_ms, created_at_ms) + ?),
+                response_bytes = response_bytes + ?, stream_event_count = stream_event_count + ?
+             WHERE call_id = ?",
+        )
+        .bind(chunks[0].elapsed_ms.max(0))
+        .bind(byte_count)
+        .bind(event_count)
+        .bind(call_id)
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         session.committed();
         Ok(())
@@ -383,7 +403,7 @@ impl Store {
                 LIMIT ?7 OFFSET ?8
             )
             {CALL_SUMMARY_FIELDS}, p.diagnosis {CALL_SUMMARY_FROM}
-            INNER JOIN page p ON p.official = 0 AND p.call_id = l.call_id
+            INNER JOIN page p ON p.official = 0 AND p.call_id = c.call_id
             UNION ALL
             {OFFICIAL_CALL_FIELDS}, p.diagnosis FROM page p
             INNER JOIN cursor_run_traces t ON p.official = 1 AND t.request_id = substr(p.call_id, 8)
@@ -414,7 +434,7 @@ impl Store {
         } else {
             (
                 call_id,
-                format!("{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} WHERE l.call_id = ?"),
+                format!("{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} WHERE c.call_id = ?"),
             )
         };
         sqlx::query(&format!(
@@ -439,7 +459,7 @@ impl Store {
 
     pub async fn llm_calls(&self, limit: i64) -> Result<Vec<LlmCallSummary>> {
         let rows = sqlx::query(&format!(
-            "{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} ORDER BY l.created_at_ms DESC LIMIT ?"
+            "{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} ORDER BY c.created_at_ms DESC LIMIT ?"
         ))
         .bind(limit.clamp(1, 500))
         .fetch_all(&self.pool)
@@ -449,13 +469,146 @@ impl Store {
 
     pub async fn llm_call(&self, call_id: &str) -> Result<Option<LlmCallSummary>> {
         sqlx::query(&format!(
-            "{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} WHERE l.call_id = ?"
+            "{CALL_SUMMARY_FIELDS} {CALL_SUMMARY_FROM} WHERE c.call_id = ?"
         ))
         .bind(call_id)
         .fetch_optional(&self.pool)
         .await?
         .map(summary_from_row)
         .transpose()
+    }
+
+    pub(crate) async fn conversation_priced_calls(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<PricedCall>> {
+        let rows = sqlx::query(&format!(
+            "{CALL_SUMMARY_FIELDS}, p.currency, {cost} AS estimated_cost {CALL_SUMMARY_FROM}
+             LEFT JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
+             WHERE c.conversation_id = ?1
+             UNION ALL
+             {OFFICIAL_CALL_FIELDS}, NULL, NULL FROM cursor_run_traces t
+             WHERE t.route = 'cursor_official' AND t.request_id IN (
+                SELECT request_id FROM cursor_run_traces WHERE conversation_id = ?1
+                UNION ALL
+                SELECT request_id FROM cursor_run_traces
+                    WHERE conversation_id IS NULL AND request_id = ?1
+             )
+             ORDER BY created_at_ms DESC, call_id DESC",
+            cost = cost_sql(),
+        ))
+        .bind(conversation_id)
+        .fetch_all(tx)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(PricedCall {
+                    currency: row.try_get("currency")?,
+                    estimated_cost: row.try_get("estimated_cost")?,
+                    call: summary_from_row(row)?,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) async fn conversation_run_ids(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT run_id FROM runs WHERE conversation_id = ?")
+                .bind(conversation_id)
+                .fetch_all(tx)
+                .await?,
+        )
+    }
+
+    pub(crate) async fn conversation_tool_hotspots(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<ToolHotspot>> {
+        let rows = sqlx::query(
+            "SELECT tc.name, COUNT(*) AS invocations,
+                    COALESCE(SUM(length(CAST(tc.result_content AS BLOB))), 0) AS result_bytes,
+                    AVG(max(tc.completed_at_ms - tr.created_at_ms, 0)) AS elapsed
+             FROM runs r
+             JOIN tool_rounds tr ON tr.run_id = r.run_id
+             JOIN tool_round_calls tc ON tc.round_id = tr.round_id
+             WHERE r.conversation_id = ?
+             GROUP BY tc.name
+             ORDER BY invocations DESC, result_bytes DESC, tc.name",
+        )
+        .bind(conversation_id)
+        .fetch_all(tx)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(ToolHotspot {
+                    tool_name: row.try_get("name")?,
+                    invocations: row.try_get("invocations")?,
+                    total_result_bytes: row.try_get("result_bytes")?,
+                    avg_duration_ms: row.try_get("elapsed")?,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) async fn llm_chunk_timing(&self, call_id: &str) -> Result<Vec<(i64, i64, i64)>> {
+        Ok(sqlx::query_as(
+            "SELECT seq, received_offset_ms, byte_count
+             FROM llm_call_response_chunks WHERE call_id = ? ORDER BY seq",
+        )
+        .bind(call_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub(crate) async fn conversation_error_headers(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT r.headers_json FROM llm_calls c JOIN llm_call_requests r USING (call_id)
+             WHERE c.conversation_id = ? AND c.error_message IS NOT NULL",
+        )
+        .bind(conversation_id)
+        .fetch_all(tx)
+        .await?)
+    }
+
+    pub(crate) async fn conversation_requests(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<(String, LlmCallRequest)>> {
+        let rows = sqlx::query(
+            "SELECT c.call_id, r.headers_json, r.body_json, r.byte_count
+             FROM llm_calls c JOIN llm_call_requests r USING (call_id)
+             WHERE c.conversation_id = ?",
+        )
+        .bind(conversation_id)
+        .fetch_all(tx)
+        .await?;
+        rows.into_iter()
+            .map(|row| Ok((row.try_get("call_id")?, request_from_row(row)?)))
+            .collect()
+    }
+
+    pub(crate) async fn conversation_chunks(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<(String, LlmCallResponseChunk)>> {
+        let rows = sqlx::query(
+            "SELECT c.call_id, r.seq, r.received_offset_ms, r.data, r.byte_count
+             FROM llm_calls c JOIN llm_call_response_chunks r USING (call_id)
+             WHERE c.conversation_id = ?
+             ORDER BY c.call_id, r.seq",
+        )
+        .bind(conversation_id)
+        .fetch_all(tx)
+        .await?;
+        rows.into_iter()
+            .map(|row| Ok((row.try_get("call_id")?, chunk_from_row(row)?)))
+            .collect()
     }
 
     pub async fn llm_call_request(&self, call_id: &str) -> Result<Option<LlmCallRequest>> {
@@ -465,14 +618,7 @@ impl Store {
         .bind(call_id)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|row| {
-            Ok(LlmCallRequest {
-                headers: serde_json::from_str(row.try_get("headers_json")?)?,
-                body: serde_json::from_str(row.try_get("body_json")?)?,
-                byte_count: row.try_get("byte_count")?,
-            })
-        })
-        .transpose()
+        row.map(request_from_row).transpose()
     }
 
     pub async fn llm_call_chunks(&self, call_id: &str) -> Result<Vec<LlmCallResponseChunk>> {
@@ -480,33 +626,41 @@ impl Store {
             .bind(call_id)
             .fetch_all(&self.pool)
             .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(LlmCallResponseChunk {
-                    seq: row.try_get("seq")?,
-                    received_offset_ms: row.try_get("received_offset_ms")?,
-                    data: String::from_utf8_lossy(&row.try_get::<Vec<u8>, _>("data")?).into_owned(),
-                    byte_count: row.try_get("byte_count")?,
-                })
-            })
-            .collect()
+        rows.into_iter().map(chunk_from_row).collect()
     }
 }
 
+fn request_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallRequest> {
+    Ok(LlmCallRequest {
+        headers: serde_json::from_str(row.try_get("headers_json")?)?,
+        body: serde_json::from_str(row.try_get("body_json")?)?,
+        byte_count: row.try_get("byte_count")?,
+    })
+}
+
+fn chunk_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallResponseChunk> {
+    Ok(LlmCallResponseChunk {
+        seq: row.try_get("seq")?,
+        received_offset_ms: row.try_get("received_offset_ms")?,
+        data: String::from_utf8_lossy(&row.try_get::<Vec<u8>, _>("data")?).into_owned(),
+        byte_count: row.try_get("byte_count")?,
+    })
+}
+
 const CALL_SUMMARY_FIELDS: &str = "SELECT
-    l.call_id, l.run_id, l.conversation_id, l.provider_call_index, l.model_hash,
-    l.provider_type, l.provider_url, l.request_type, l.request_url, l.model_id, l.display_name,
-    l.reasoning_effort, l.fast, l.status, l.finish_reason, l.created_at_ms, l.request_started_at_ms,
-    l.response_headers_at_ms, l.first_event_at_ms, l.first_text_at_ms, l.first_valid_response_at_ms,
-    l.finished_at_ms, l.queue_ms, l.ttfb_ms, l.ttft_ms, l.ttfr_ms, l.duration_ms, l.input_tokens,
-    l.output_tokens, l.total_tokens, l.cache_read_tokens, l.cache_write_tokens, l.reasoning_tokens,
-    l.usage_json, l.message_count, l.tool_count, l.request_bytes, l.response_bytes, l.stream_event_count,
-    l.http_status, l.error_kind, l.error_message, l.detailed, r.run_kind, r.subagent_kind,
+    c.call_id, c.run_id, c.conversation_id, c.provider_call_index, c.model_hash,
+    c.provider_type, c.provider_url, c.request_type, c.request_url, c.model_id, c.display_name,
+    c.reasoning_effort, c.fast, c.status, c.finish_reason, c.created_at_ms, c.request_started_at_ms,
+    c.response_headers_at_ms, c.first_event_at_ms, c.first_text_at_ms, c.first_valid_response_at_ms,
+    c.finished_at_ms, c.queue_ms, c.ttfb_ms, c.ttft_ms, c.ttfr_ms, c.duration_ms, c.input_tokens,
+    c.output_tokens, c.total_tokens, c.cache_read_tokens, c.cache_write_tokens, c.reasoning_tokens,
+    c.usage_json, c.message_count, c.tool_count, c.request_bytes, c.response_bytes, c.stream_event_count,
+    c.http_status, c.error_kind, c.error_message, c.detailed, r.run_kind, r.subagent_kind,
     CASE WHEN r.run_id IS NOT NULL THEN (
-        SELECT COUNT(*) FROM tool_rounds tr JOIN tool_round_calls tc USING (round_id)
-        WHERE tr.run_id = l.run_id AND tc.model_call_id = l.call_id
+        SELECT COUNT(*) FROM tool_round_calls tc CROSS JOIN tool_rounds tr USING (round_id)
+        WHERE tc.model_call_id = c.call_id AND tr.run_id = c.run_id
     ) END AS launched_tool_count";
-const CALL_SUMMARY_FROM: &str = "FROM llm_calls l LEFT JOIN runs r ON r.run_id = l.run_id";
+const CALL_SUMMARY_FROM: &str = "FROM llm_calls c LEFT JOIN runs r ON r.run_id = c.run_id";
 
 const OFFICIAL_CALL_FIELDS: &str = "SELECT
     'cursor:' || t.request_id AS call_id, t.request_id AS run_id,
@@ -528,7 +682,7 @@ const OFFICIAL_CALL_FIELDS: &str = "SELECT
 
 // Keep the filter and detail projection in agreement, including historical calls
 // written before there were specific categories for provider failures.
-const CALL_DIAGNOSIS: &str = "CASE
+pub(super) const CALL_DIAGNOSIS: &str = "CASE
     WHEN status IN ('cancelled', 'interrupted') THEN status
     WHEN status NOT IN ('error', 'failed') THEN NULL
     WHEN http_status IN (401, 403) THEN 'authentication'

@@ -1,5 +1,6 @@
 //! Loads a server-filtered page of call records and refreshes the newest page while visible.
-import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { CallFiltersDialog } from "./CallFiltersDialog";
 import { CallList } from "./CallList";
@@ -25,11 +26,26 @@ type Page = { view: View; calls: LlmCall[]; hasMore: boolean; cutoff: number };
 export function CallsPage() {
   const { theme } = useAppStore();
   const { active } = useKeepAliveContext();
+  const location=useLocation();
+  const previousRouteQuery=useRef("");
+  const params=new URLSearchParams(location.search);
+  const selected=params.get("call");
   const dark = theme === "default-dark";
   const [view, setView] = useState<View>({ filters: EMPTY_CALL_FILTERS, page: 1 });
   const [data, setData] = useState<Page | null>(null);
   const [failure, setFailure] = useState<{ view: View; message: string } | null>(null);
   const [editing, setEditing] = useState(false);
+
+  useEffect(()=>{
+    if (!active || location.pathname !== "/calls") return;
+    const p=new URLSearchParams(location.search);
+    const q=p.get("q") ?? p.get("call") ?? "";
+    const status=STATUSES.find(s=>s===p.get("status")) ?? "all";
+    const routeFilter=p.has("q") || p.has("call") || p.has("status");
+    const reset=Boolean(previousRouteQuery.current);
+    previousRouteQuery.current=routeFilter?location.search:"";
+    if (routeFilter || reset) setView({filters:{...EMPTY_CALL_FILTERS,q,status},page:1});
+  },[location.key,location.pathname,location.search,active]);
 
   useEffect(() => void appStore.refreshModelPrices(), []);
 
@@ -97,7 +113,7 @@ export function CallsPage() {
       ...(calls.length ? [{ key: "timeline", estimatedHeight: 400, content: <CallTimeline calls={calls} dark={dark} /> }] : []),
       ...(error ? [{ key: "error", estimatedHeight: 75, content: <Card className={styles.empty}><span role="alert">{error}</span></Card> }] : []),
       ...(current || !error ? [{ key: "calls", estimatedHeight: 2_500, content: current
-        ? <CallList calls={calls} dark={dark} />
+        ? <CallList calls={calls} dark={dark} selected={selected} />
         : <Card className={styles.empty}><span role="status">{t("正在加载记录…")}</span></Card> }] : []),
       { key: "prices", estimatedHeight: 220, content: <ModelPricesCard calls={calls} /> },
     ]} />

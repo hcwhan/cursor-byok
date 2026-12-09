@@ -188,8 +188,12 @@ pub struct LoadedIndex {
 }
 
 impl LoadedIndex {
-    pub fn from_snapshot(mut snapshot: IndexSnapshot) -> Result<Self> {
+    pub fn from_snapshot(snapshot: IndexSnapshot) -> Result<Self> {
         snapshot.validate()?;
+        Ok(Self::from_validated_snapshot(snapshot))
+    }
+
+    pub(super) fn from_validated_snapshot(mut snapshot: IndexSnapshot) -> Self {
         let lexical = super::SymbolIndex::from_files(&mut snapshot.files);
         let bm25 = super::Bm25Index::from_files(&mut snapshot.files);
         let mut declarations = BTreeMap::<_, Vec<_>>::new();
@@ -242,7 +246,7 @@ impl LoadedIndex {
             .iter_mut()
             .flat_map(|file| std::mem::take(&mut file.vectors))
             .collect::<Vec<_>>();
-        Ok(Self {
+        Self {
             metadata,
             chunks,
             vectors,
@@ -250,7 +254,7 @@ impl LoadedIndex {
             lexical,
             declarations,
             bm25,
-        })
+        }
     }
 
     pub fn validate(&self) -> Result<()> {

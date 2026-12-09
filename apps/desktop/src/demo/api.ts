@@ -1,5 +1,5 @@
 import type {
-  CallDetail,
+  CallDetail, PortSettings, DiagnosticPack, ModelInput, RelaySettings, LocalRunSettingsView, MagpieCustomize, AcpCustomize,
   CursorHarnessStatus,
   DesktopSettings,
   ExternalApiSettings,
@@ -20,8 +20,11 @@ import type {
   WorkspaceExtensionStatus,
 } from "../shared/api";
 
-const API_ROOT = "/__byok-api__/api";
-const FIXED_NOW = Date.UTC(2026, 7, 27, 8, 0, 0);
+import { fail, installRoutes, type DemoRoutes } from "./router.ts";
+import { callFlame, conversationCost, estimatedCost, responseChunks, snapshot } from "./diagnostics.ts";
+import { providerControls } from "./providerControls.ts";
+
+const FIXED_NOW = Date.now();
 
 const models: Model[] = [
   createModel({ hash: "mock-claude-sonnet", order: 1, name: "Claude Sonnet 4", type: "anthropic", url: "https://api.anthropic.com", modelId: "claude-sonnet-4-20250514" }),
@@ -76,7 +79,8 @@ function magpieCursorModels(): Model[] {
   if (!magpie) return [];
   const disabled = magpie.disabled;
   return magpie.models.filter(model => !disabled.includes(model.id)).map((model, index) => ({
-    ...createModel({ hash: `magpie-${model.id}`, order: 100 + index, name: model.magpie_label ?? model.id, type: "openai", url: `http://127.0.0.1:${magpie!.port}`, modelId: model.id }),
+    ...createModel({ hash: `magpie-${model.id}`, order: 100 + index, name: magpie!.aliases[model.id] || model.magpie_label || model.id, type: "openai", url: `http://127.0.0.1:${magpie!.port}`, modelId: model.id }),
+    group_name: magpie!.group_name || "Magpie",
     gateway_capabilities: { thinking: Boolean(model.reasoning), efforts: model.reasoning ? ["low", "medium", "high"] : [] },
   }));
 }
@@ -91,8 +95,8 @@ function acpCursorModels(): Model[] {
   }));
 }
 
-const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
-  const model = models[index % models.length];
+const calls: LlmCall[] = Array.from({ length: 72 }, (_, index) => {
+  const model = models[index === 3 ? 4 : index % models.length];
   const failed = index === 7 || index === 19;
   return {
     call_kind: "provider_llm",
@@ -110,13 +114,14 @@ const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
     display_name: model.display_name,
     reasoning_effort: index % 2 === 0 ? "high" : null,
     fast: index % 3 === 0,
-    status: failed ? "failed" : "completed",
+    status: index === 8 ? "running" : failed ? "failed" : "completed",
     finish_reason: failed ? null : "stop",
     created_at_ms: FIXED_NOW - index * 3 * 60_000,
     ttfb_ms: 210 + index * 13,
     ttfr_ms: 290 + index * 15,
     ttft_ms: 370 + index * 17,
-    duration_ms: failed ? 812 : 1_420 + index * 71,
+    duration_ms: index === 8 ? null : failed ? 1_210 : 1_420 + index * 71,
+    queue_ms: 8 + index % 11,
     input_tokens: 4_800 + index * 337,
     output_tokens: failed ? 0 : 820 + index * 43,
     total_tokens: failed ? 4_800 + index * 337 : 5_620 + index * 380,
@@ -129,9 +134,9 @@ const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
     run_kind: index % 6 === 2 ? "subagent" : "root",
     subagent_kind: index % 6 === 2 ? "Explore" : null,
     http_status: failed ? 429 : 200,
-    error_kind: failed ? "provider_rate_limit" : null,
+    error_kind: failed ? "rate_limit" : null,
     error_message: failed ? "Mock provider rate limit" : null,
-    detailed: true,
+    detailed: index % 3 !== 1,
   };
 });
 
@@ -146,239 +151,174 @@ let harnessStatus: CursorHarnessStatus = {
   ca_install_command: null,
 };
 
-let commitSettings = { model_id: "mock-claude-sonnet", prompt: "", prompt_locale: "zh-CN", default_prompt: "Summarize the staged diff as a Conventional Commit message." };
-let detailed = true;
-let portSettings = { proxy_port: 0, service_port: 0, inference_port: 0 };
-let visionSettings: VisionSettings = { mode: "cursor" };
-let externalApiSettings: ExternalApiSettings = { enabled: false, api_key: "" };
-let cacheWarmup = { enabled: false };
-let minimalMode = { enabled: false };
-let proxySettings: ProxySettings = {
-  mode: "default",
-  address: "",
-  auth_enabled: false,
-  username: "",
-  has_password: false,
-};
-let tabSettings: TabSettings = { mode: "public", address: "" };
+function setting<T>(path: string, initial: T) {
+  let value = initial;
+  return { get: () => value, routes: {
+    [`GET /settings/${path}`]: () => value,
+    [`PUT /settings/${path}`]: ({body}) => (value = body as T),
+  } satisfies DemoRoutes };
+}
 
-let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true, language: "" };
-let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
-let retentionSettings: RetentionSettings = { policy: "90_days", custom_days: 90 };
+function filteredCalls(query: URLSearchParams) {
+  const word = (key: string) => (query.get(key) ?? "").toLowerCase().trim();
+  const q = word("q"), status = word("status"), model = word("model"), kind = word("error_kind");
+  const offset = Math.max(0, Number(query.get("offset")) || 0), limit = Math.max(0, Number(query.get("limit") ?? 50));
+  return calls.filter(c => (!q || [c.call_id,c.conversation_id,c.run_id,c.display_name,c.model_id,c.error_message].some(v=>v?.toLowerCase().includes(q)))
+    && (!model || [c.model_hash,c.model_id,c.display_name].some(v=>v?.toLowerCase().includes(model)))
+    && (!kind || c.error_kind === kind)
+    && (!status || status === "all" || (status === "success" ? c.status === "completed"
+      : status === "failed" ? ["error","failed","cancelled","interrupted"].includes(c.status)
+      : status === "error" ? ["error","failed"].includes(c.status) : c.status === status))
+    && c.created_at_ms >= Number(query.get("from_ms") ?? 0)
+    && c.created_at_ms <= Number(query.get("to_ms") ?? Infinity)).slice(offset, offset+limit);
+}
 
 export function installDemoApi() {
-  const nativeFetch = window.fetch.bind(window);
-
-  window.fetch = async (input, init) => {
-    const requestUrl = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
-    const url = new URL(requestUrl, window.location.href);
-    if (!url.pathname.startsWith(API_ROOT)) return nativeFetch(input, init);
-
-    const path = url.pathname.slice(API_ROOT.length) || "/";
-    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-    const body = await readBody(input, init);
-
-    if (path === "/plugins/runtime" && method === "GET") return json({ state: "ready", version: "demo", target: null, phase: null, downloaded_bytes: 0, total_bytes: null, error: null });
-    if (path === "/plugins" && method === "GET") return json([]);
-    if (path === "/models" && method === "GET") return json([...models, ...magpieCursorModels(), ...acpCursorModels()]);
-    if (path === "/providers/magpie" && method === "GET") return json(magpie);
-    if (path === "/providers/magpie" && method === "POST") {
-      magpie = { port: 18_642, models: magpieModels, disabled: magpie?.disabled ?? ["openai/gpt-5.2-mini", "deepseek/deepseek-v3.2"], aliases: magpie?.aliases ?? {}, protocols: magpie?.protocols ?? {}, group_name: magpie?.group_name ?? null, image_model: magpie?.image_model ?? null };
-      return empty();
-    }
-    if (path === "/providers/magpie/customize" && method === "PUT" && magpie) {
-      const input = body as { group_name?: string | null; aliases?: Record<string, string>; protocols?: Record<string, string | null>; image_model?: string };
-      const aliases = { ...magpie.aliases };
-      for (const [id, alias] of Object.entries(input.aliases ?? {})) {
-        if (alias) aliases[id] = alias;
-        else delete aliases[id];
-      }
-      const protocols = { ...magpie.protocols };
-      for (const [id, protocol] of Object.entries(input.protocols ?? {})) {
-        if (protocol) protocols[id] = protocol as MagpieCatalog["protocols"][string];
-        else delete protocols[id];
-      }
-      const group = input.group_name?.trim();
-      const image = input.image_model?.trim();
-      magpie = { ...magpie, aliases, protocols, group_name: input.group_name === undefined ? magpie.group_name : (group && group !== "Magpie" ? group : null), image_model: input.image_model === undefined ? magpie.image_model : (image || null) };
-      return json(magpie);
-    }
-    if (path === "/providers/magpie" && method === "DELETE") {
-      magpie = null;
-      return empty();
-    }
-    if (path === "/providers/magpie/selection" && method === "PUT" && magpie) {
-      const enabled = body as string[];
-      magpie = { ...magpie, disabled: magpie.models.map(model => model.id).filter(id => !enabled.includes(id)) };
-      return empty();
-    }
-    if (path === "/providers/acp" && method === "GET") return json(acp);
-    if (path === "/providers/acp" && method === "POST") {
-      const input = body as { binary_path?: string | null };
-      const binaryPath = input.binary_path?.trim();
-      acp = { binary_path: binaryPath || null, models: acpModels, disabled: acp?.disabled ?? ["gemini-3-flash"], aliases: acp?.aliases ?? {}, group_name: acp?.group_name ?? null, native_agent: acp?.native_agent ?? true };
-      return empty();
-    }
-    if (path === "/providers/acp/customize" && method === "PUT" && acp) {
-      const input = body as { group_name?: string | null; aliases?: Record<string, string>; binary_path?: string; native_agent?: boolean };
-      const aliases = { ...acp.aliases };
-      for (const [id, alias] of Object.entries(input.aliases ?? {})) {
-        if (alias) aliases[id] = alias;
-        else delete aliases[id];
-      }
-      const group = input.group_name?.trim();
-      const binaryPath = input.binary_path?.trim();
-      acp = { ...acp, aliases, group_name: input.group_name === undefined ? acp.group_name : (group && group !== "Antigravity" ? group : null), binary_path: input.binary_path === undefined ? acp.binary_path : (binaryPath || null), native_agent: input.native_agent === undefined ? acp.native_agent : input.native_agent };
-      return json(acp);
-    }
-    if (path === "/providers/acp" && method === "DELETE") {
-      acp = null;
-      return empty();
-    }
-    if (path === "/providers/acp/selection" && method === "PUT" && acp) {
-      const enabled = body as string[];
-      acp = { ...acp, disabled: acp.models.map(model => model.id).filter(id => !enabled.includes(id)) };
-      return empty();
-    }
-    if (path === "/models" && method === "POST") return json(models);
-    if (path === "/models/order") return json(models);
-    if (path === "/models/discover") return json({ models: models.map((model) => model.model_id) });
-    if (path === "/models/import-v0049" && method === "GET") {
-      return json({ source: "demo", total: 0, new_models: 0, existing_models: 0, models: [] });
-    }
-    if (path === "/models/import-v0049") return json({ imported: 0, skipped: 0, total: 0 });
-    if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) && method === "POST") {
-      return json({ duration_ms: 1_284, first_valid_response_ms: 418, output_tokens: 42, tokens_per_second: 38.6, tokens_estimated: false, output: "Mock connectivity test passed." });
-    }
-    if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) || /^\/models\/[^/]+$/.test(path)) {
-      return method === "DELETE" ? empty() : json(models[0]);
-    }
-    if (path === "/overview") return json(createOverview(url.searchParams));
-    if (path === "/llm-calls") return json(calls);
-    if (path.startsWith("/llm-calls/")) return json(createCallDetail(path.slice("/llm-calls/".length)));
-    if (path === "/harness/cursor/status") return json(harnessStatus);
-    if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);
-    if (path === "/harness/cursor/workspace-extension/status") return json(workspaceExtension);
-    if (path === "/harness/cursor/workspace-extension/install") {
-      workspaceExtension = { ...workspaceExtension, state: "current", installed_version: workspaceExtension.expected_version };
-      return json(workspaceExtension);
-    }
-    if (path === "/harness/cursor/workspace-extension/vsix") return json({ saved_to: `~/Downloads/byok-workspace-symbols-${workspaceExtension.expected_version}.vsix` });
-    if (path === "/harness/cursor/enabled") {
-      const enabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
-      harnessStatus = {
-        ...harnessStatus,
-        integration: enabled ? "enabled" : "disabled",
-        settings_applied: enabled,
-        proxy_url: enabled ? "http://127.0.0.1:54321" : null,
-      };
-      return json(harnessStatus);
-    }
-    if (path === "/remote" && method === "PUT") remoteEnabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
-    if (path === "/remote") return json({ enabled: remoteEnabled, cloudflared: true, cursor: true, devices: [], error: null });
-    if (path === "/remote/pairing") return json({ link: "https://example.com/#demo", qr_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1h3v3H1zM6 1h3v3H6zM1 6h3v3H1z"/></svg>' });
-    if (path === "/model-prices" && method === "GET") return json(modelPriceEntries());
-    if (path === "/model-prices" && method === "PUT") {
-      const input = body as ModelPriceInput | null;
-      if (!input || typeof input.provider_url !== "string" || typeof input.model_id !== "string") {
-        return json({ error: "model-prices: provider_url and model_id are required" }, 400);
-      }
-      modelPriceMap.set(`${input.provider_url}${input.model_id}`, {
-        input_per_million: Number(input.input_per_million ?? 0),
-        output_per_million: Number(input.output_per_million ?? 0),
-        cache_read_per_million: input.cache_read_per_million ?? null,
-        cache_write_per_million: input.cache_write_per_million ?? null,
-        currency: input.currency === "CNY" ? "CNY" : "USD",
-        updated_at_ms: Date.now(),
-        source: null,
-      });
-      return json({ ok: true });
-    }
-    if (path === "/model-prices" && method === "DELETE") {
-      const key = body as { provider_url?: string; model_id?: string } | null;
-      if (key?.provider_url && key?.model_id) {
-        const entry = priceKey(key.provider_url, key.model_id);
-        const defaultPrice = defaultPriceMap.get(entry);
-        if (defaultPrice) modelPriceMap.set(entry, defaultPrice);
-        else modelPriceMap.delete(entry);
-      }
-      return empty();
-    }
-    if (path === "/settings/commit") {
-      if (method === "PUT") commitSettings = { ...commitSettings, ...(body as object) };
-      return json(commitSettings);
-    }
-    if (path === "/settings/observability" && method === "GET") return json({ detailed });
-    if (path === "/settings/observability") {
-      detailed = Boolean((body as { detailed?: unknown } | null)?.detailed);
-      return json({ detailed });
-    }
-    if (path === "/settings/minimal-mode") {
-      if (method === "PUT") minimalMode = body as typeof minimalMode;
-      return json(minimalMode);
-    }
-    if (path === "/settings/cache-warmup") {
-      if (method === "PUT") cacheWarmup = body as typeof cacheWarmup;
-      return json(cacheWarmup);
-    }
-    if (path === "/settings/vision") {
-      if (method === "PUT") visionSettings = body as VisionSettings;
-      return json(visionSettings);
-    }
-    if (path === "/settings/ports" && method === "GET") return json(portSettings);
-    if (path === "/settings/ports") {
-      portSettings = body as typeof portSettings;
-      return json(portSettings);
-    }
-    if (path === "/settings/external-api" && method === "GET") return json({ ...externalApiSettings, base_url: "http://127.0.0.1:3000/byok/v1" });
-    if (path === "/settings/external-api") {
-      externalApiSettings = body as ExternalApiSettings;
-      return json({ ...externalApiSettings, base_url: "http://127.0.0.1:3000/byok/v1" });
-    }
-    if (path === "/settings/storage/statistics" && method === "GET") return json(storage);
-    if (path === "/settings/storage/statistics") {
-      const scope = (body as { scope?: string } | null)?.scope ?? "details";
-      storage = scope === "all" ? { call_count: 0, trace_count: 0 } : storage;
-      return json(storage);
-    }
-    if (path === "/settings/storage/compact") return json({ bytes_before: 143_000_000, bytes_after: 128_600_000 });
-    if (path === "/settings/storage/retention" && method === "GET") return json(retentionSettings);
-    if (path === "/settings/storage/retention") {
-      retentionSettings = body as typeof retentionSettings;
-      return json(retentionSettings);
-    }
-    if (path === "/settings/proxy" && method === "GET") return json(proxySettings);
-    if (path === "/settings/proxy") {
-      const next = body as Partial<ProxySettings>;
-      proxySettings = { ...proxySettings, ...next, has_password: Boolean(next.has_password) };
-      return json(proxySettings);
-    }
-    if (path === "/settings/tab" && method === "GET") return json(tabSettings);
-    if (path === "/settings/tab") {
-      tabSettings = body as TabSettings;
-      return json(tabSettings);
-    }
-    if (path === "/settings/desktop" && method === "GET") return json(desktopSettings);
-    if (path === "/settings/desktop") {
-      desktopSettings = body as typeof desktopSettings;
-      return json(desktopSettings);
-    }
-    if (path === "/settings/desktop/language") {
-      desktopSettings = { ...desktopSettings, language: (body as { language?: string } | null)?.language ?? "" };
-      return json(desktopSettings);
-    }
-    if (path === "/desktop/open-external-url") {
-      const target = (body as { url?: string } | null)?.url;
-      if (target) {
-        const next = new URL(target, window.location.href);
-        if (next.origin === window.location.origin && next.hash) window.location.hash = next.hash;
-      }
-      return empty();
-    }
-    if (path.endsWith("/dismissals")) return empty();
-
-    return json({ message: `Unhandled demo endpoint: ${method} ${path}` }, 404);
+  const observability = setting("observability", { detailed:true });
+  const minimal = setting("minimal-mode", { enabled:false });
+  const warmup = setting("cache-warmup", { enabled:false });
+  const semantic = setting("semantic-search", { enabled:true });
+  const external = setting<ExternalApiSettings>("external-api", {enabled:false,api_key:""});
+  const desktop = setting<DesktopSettings>("desktop", {silent_start:false,show_dock_icon:true,language:""});
+  const commit = { model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
+  let local: LocalRunSettingsView = {auto_allow_ssh_hosts:[],known_ssh_hosts:["demo-host"]};
+  let proxy: ProxySettings = {mode:"default",address:"",auth_enabled:false,username:"",has_password:false};
+  let relay: RelaySettings = {address:"",token:""};
+  const remote = () => ({enabled:remoteEnabled,cloudflared:true,cursor:true,devices:[],relay,public_relay:"https://relay.example.invalid",error:null});
+  let storage: StatisticsStorage = {call_count:calls.length,trace_count:calls.length};
+  let preferred:string[]=[];
+  const allModels = () => {
+    const all=[...models,...magpieCursorModels(),...acpCursorModels()];
+    const ranks=new Map(preferred.map((hash,i)=>[hash,i]));
+    return all.sort((a,b)=>(ranks.get(a.model_hash) ?? Infinity)-(ranks.get(b.model_hash) ?? Infinity) || a.sort_order-b.sort_order);
   };
+  const reorder = (ids: string[]) => {
+    const all = allModels();
+    const order = [...new Set([...ids,...all.map(m=>m.model_hash)])];
+    preferred=order;
+    for (const m of models) m.sort_order = order.indexOf(m.model_hash)+1;
+    models.sort((a,b)=>a.sort_order-b.sort_order);
+    return order;
+  };
+  const controls = providerControls(allModels,reorder);
+  const price = (c:LlmCall) => modelPriceMap.get(priceKey(c.provider_url,c.model_id));
+  const cost = (id:string) => {
+    const rows = calls.filter(c=>c.conversation_id===id);
+    if (!rows.length) fail(404,t("暂无调用记录"));
+    return conversationCost(id,rows,price);
+  };
+  const findCall = (id:string) => calls.find(c=>c.call_id===id) ?? fail(404,t("暂无调用记录"));
+  const patchMap = <T,>(before:Record<string,T>, changes?:Record<string,T|null>) => {
+    const next = {...before};
+    for (const [key,value] of Object.entries(changes ?? {})) {
+      if (value) next[key]=value; else delete next[key];
+    }
+    return next;
+  };
+  const setModel = (input:ModelInput, prev?:Model) => {
+    // Demo responses, like GET /models, never echo credential input fields.
+    const {api_key: _key,custom_headers: _headers,...safe} = input;
+    const model = {...safe, model_hash:prev?.model_hash ?? crypto.randomUUID(), created_at_ms:prev?.created_at_ms ?? Date.now(),updated_at_ms:Date.now()};
+    if (prev) Object.assign(prev,model); else models.push(model);
+    return model;
+  };
+  installRoutes({
+    ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
+    ...setting<PortSettings>("ports",{proxy_port:0,service_port:0,inference_port:0}).routes,
+    ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
+    ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
+    "GET /browser-devtools": () => ({connected:true}),
+    "GET /plugins/runtime": () => ({state:"ready",version:"demo",target:null,phase:null,downloaded_bytes:0,total_bytes:null,error:null}),
+    "GET /plugins": () => [],
+    "GET /models": allModels,
+    "POST /models": ({body}) => (body as {models:ModelInput[]}).models.map(m=>setModel(m)),
+    "PUT /models/order": ({body}) => { reorder((body as {model_hashes:string[]}).model_hashes); return allModels(); },
+    "PUT /models/:id": ({args:[id],body}) => setModel(body as ModelInput,models.find(m=>m.model_hash===id) ?? fail(404,t("暂无数据"))),
+    "DELETE /models/:id": ({args:[id]}) => { const index=models.findIndex(m=>m.model_hash===id); if(index<0) fail(404,t("暂无数据")); models.splice(index,1); },
+    "POST /models/discover": () => ({models:models.map(m=>m.model_id)}),
+    "GET /models/import-v0049": () => ({source:"demo",total:0,new_models:0,existing_models:0,models:[]}),
+    "POST /models/import-v0049": () => ({imported:0,skipped:0,total:0}),
+    "POST /models/:hash/test/:test": ({args:[hash]}) => controls.test(hash),
+    "DELETE /models/:hash/test/:test": () => undefined,
+    "GET /providers/magpie": () => magpie,
+    "POST /providers/magpie": () => { magpie ??= {port:18642,models:magpieModels,disabled:["openai/gpt-5.2-mini","deepseek/deepseek-v3.2"],aliases:{},protocols:{},group_name:null,image_model:null}; },
+    "DELETE /providers/magpie": () => { magpie=null; },
+    "PUT /providers/magpie/selection": ({body}) => { if(magpie) magpie.disabled=magpie.models.map(m=>m.id).filter(id=>!(body as string[]).includes(id)); },
+    "PUT /providers/magpie/customize": ({body}) => {
+      const p=body as MagpieCustomize;
+      if (magpie) magpie={...magpie,...p,aliases:patchMap(magpie.aliases,p.aliases),protocols:patchMap(magpie.protocols,p.protocols)};
+      return magpie;
+    },
+    "GET /providers/acp": () => acp,
+    "POST /providers/acp": ({body}) => { acp={models:acpModels,aliases:{},disabled:["gemini-3-flash"],native_agent:true,...acp,binary_path:(body as AcpCustomize)?.binary_path ?? null}; },
+    "DELETE /providers/acp": () => { acp=null; },
+    "PUT /providers/acp/selection": ({body}) => { if(acp) acp.disabled=acp.models.map(m=>m.id).filter(id=>!(body as string[]).includes(id)); },
+    "PUT /providers/acp/customize": ({body}) => {
+      const p=body as AcpCustomize;
+      if(acp) acp={...acp,...p,aliases:patchMap(acp.aliases,p.aliases)};
+      return acp;
+    },
+    "GET /llm-calls": ({query}) => filteredCalls(query),
+    "GET /llm-calls/:id": ({args:[id]}) => createCallDetail(findCall(id)),
+    "GET /llm-calls/:id/diagnostic": ({args:[id]}) => createCallDetail(findCall(id)),
+    "GET /llm-calls/:id/flame": ({args:[id]}) => callFlame(findCall(id)),
+    "GET /conversations/:id/cost": ({args:[id]}) => cost(id),
+    "GET /conversations/:id/diagnostic-pack": ({args:[id]}) => {
+      const summary = cost(id);
+      const pack: DiagnosticPack = {version:"1.2.0",exported_at_ms:Date.now(),conversation_id:id,cost:summary,
+        calls:summary.calls,traces:calls.filter(c=>c.conversation_id===id && c.detailed).map(c=>({
+          call_id:c.call_id,request_id:"trace-"+c.call_id,status:c.status,events:callFlame(c).chunks
+        })),redacted:true};
+      return Response.json(pack,{headers:{"Content-Disposition":`attachment; filename="diagnostic-${id.replace(/[^\w-]/g,"_")}.json"`}});
+    },
+    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.rules().rules,controls.presets,{
+      detailed_logging:observability.get().detailed,semantic_search:semantic.get().enabled,cache_warmup:warmup.get().enabled,
+      minimal_mode:minimal.get().enabled,external_api:external.get().enabled},remoteEnabled,FIXED_NOW-26*3600000),
+    "GET /overview": ({query}) => createOverview(query),
+    "GET /harness/cursor/status": () => harnessStatus,
+    "POST /harness/cursor/ca/initialize": () => harnessStatus,
+    "PUT /harness/cursor/enabled": ({body}) => { const {enabled}=body as {enabled:boolean}; return harnessStatus={...harnessStatus,integration:enabled?"enabled":"disabled",settings_applied:enabled,proxy_url:enabled?"http://127.0.0.1:54321":null}; },
+    "GET /harness/cursor/workspace-extension/status": () => workspaceExtension,
+    "POST /harness/cursor/workspace-extension/install": () => workspaceExtension={...workspaceExtension,state:"current",installed_version:workspaceExtension.expected_version},
+    "POST /harness/cursor/workspace-extension/vsix": () => ({saved_to:"Downloads/byok-workspace-symbols.vsix"}),
+    "GET /remote": remote,
+    "PUT /remote": ({body}) => {remoteEnabled=(body as {enabled:boolean}).enabled;return remote();},
+    "PUT /remote/relay": ({body}) => {relay=body as RelaySettings;return remote();},
+    "POST /remote/pairing": () => ({ app:{link:"https://example.invalid/demo",svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1h3v3H1zM6 1h3v3H6zM1 6h3v3H1z"/></svg>'}, web:null }),
+    "GET /settings/local-run": () => local,
+    "PUT /settings/local-run": ({body}) => local={...local,auto_allow_ssh_hosts:(body as LocalRunSettingsView).auto_allow_ssh_hosts},
+    "GET /settings/external-api": () => ({...external.get(),base_url:null}),
+    "PUT /settings/external-api": ctx => ({...external.routes["PUT /settings/external-api"](ctx),base_url:null}),
+    "GET /settings/proxy": () => proxy,
+    "PUT /settings/proxy": ({body}) => {
+      const {mode,address,username,auth_enabled,password}=body as ProxySettings & {password?:string};
+      return proxy={mode,address,username,auth_enabled,has_password:password===undefined?proxy.has_password:Boolean(password)};
+    },
+    "GET /settings/commit": () => commit,
+    "PUT /settings/commit": ({body}) => Object.assign(commit,body),
+    "PUT /settings/desktop/language": ({body}) => Object.assign(desktop.get(),body),
+    "GET /settings/storage/statistics": () => storage,
+    "DELETE /settings/storage/statistics": ({body}) => {
+      if ((body as {scope:string}).scope==="all") {calls.length=0;storage={call_count:0,trace_count:0};}
+      else calls.forEach(c=>{c.detailed=false;});
+      return storage;
+    },
+    "POST /settings/storage/compact": () => ({bytes_before:143000000,bytes_after:128600000}),
+    "GET /model-prices": modelPriceEntries,
+    "PUT /model-prices": ({body}) => {
+      const {provider_url,model_id,...input}=body as ModelPriceInput;
+      const value: ModelPrice={...input,cache_read_per_million:input.cache_read_per_million ?? null,cache_write_per_million:input.cache_write_per_million ?? null,updated_at_ms:Date.now(),source:null};
+      modelPriceMap.set(priceKey(provider_url,model_id),value);return value;
+    },
+    "DELETE /model-prices": ({body}) => {
+      const p=body as ModelPriceInput, key=priceKey(p.provider_url,p.model_id), fallback=defaultPriceMap.get(key);
+      if(fallback) modelPriceMap.set(key,fallback);else modelPriceMap.delete(key);
+    },
+    "POST /desktop/open-external-url": ({body}) => {
+      const url=new URL((body as {url:string}).url,window.location.href);
+      if(url.origin===window.location.origin && url.hash) window.location.hash=url.hash;
+    },
+  });
 }
 
 function createModel({ hash, order, name, type, url, modelId, endpoint = "/v1/responses" }: {
@@ -462,17 +402,7 @@ function demoCosts() {
       unpriced += 1;
       continue;
     }
-    const fresh = call.request_type === "anthropic"
-      ? Math.max(0, call.input_tokens ?? 0)
-      : Math.max(0, (call.input_tokens ?? 0) - (call.cache_read_tokens ?? 0) - (call.cache_write_tokens ?? 0));
-    const cacheRead = price.cache_read_per_million ?? price.input_per_million;
-    const cacheWrite = price.cache_write_per_million ?? price.input_per_million;
-    const amount = (
-      fresh * price.input_per_million
-      + (call.cache_read_tokens ?? 0) * cacheRead
-      + (call.cache_write_tokens ?? 0) * cacheWrite
-      + (call.output_tokens ?? 0) * price.output_per_million
-    ) / 1_000_000;
+    const amount = estimatedCost(call, price)!;
     totals.set(price.currency, (totals.get(price.currency) ?? 0) + amount);
   }
   return {
@@ -543,38 +473,16 @@ function createSeries(count: number, step: number, end: number, costs: { currenc
   });
 }
 
-function createCallDetail(id: string): CallDetail {
-  const call = calls.find((item) => item.call_id === decodeURIComponent(id)) ?? calls[0];
+function createCallDetail(call: LlmCall): CallDetail {
+  if (!call.detailed) return {call, request:null, response_chunks:[], cursor_trace:null};
   return {
     call,
     request: {
-      headers: { authorization: "Bearer sk-demo-••••", "content-type": "application/json" },
+      headers: { "content-type": "application/json" },
       body: { model: call.model_id, stream: true, messages: [{ role: "user", content: "Mock Agent request" }] },
       byte_count: 8_426,
     },
-    response_chunks: [
-      { seq: 1, received_offset_ms: 418, data: `event: response.created\ndata: {"type":"response.created","response":{"id":"resp_demo","model":"${call.model_id}"}}\n\n`, byte_count: 128 },
-      { seq: 2, received_offset_ms: 512, data: 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Mock answer"}\n\n', byte_count: 96 },
-      { seq: 3, received_offset_ms: 1_380, data: 'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":4800,"output_tokens":820}}}\n\n', byte_count: 164 },
-    ],
+    response_chunks: responseChunks(call),
     cursor_trace: null,
   };
-}
-
-async function readBody(input: RequestInfo | URL, init?: RequestInit): Promise<unknown> {
-  const raw = init?.body ?? (input instanceof Request ? await input.clone().text() : null);
-  if (typeof raw !== "string" || raw.length === 0) return null;
-  try { return JSON.parse(raw) as unknown; }
-  catch { return raw; }
-}
-
-function json(value: unknown, status = 200) {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
-
-function empty() {
-  return new Response(null, { status: 204 });
 }

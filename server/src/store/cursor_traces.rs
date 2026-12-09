@@ -12,13 +12,19 @@ use super::{now_ms, BlobId, Store};
 pub(crate) struct BufferedCursorTraceChunk {
     pub(crate) source: String,
     pub(crate) data: Vec<u8>,
+    received_at_ms: i64,
 }
 
 impl BufferedCursorTraceChunk {
     pub(crate) fn new(source: &str, data: &[u8]) -> Self {
+        Self::new_at(source, data, now_ms())
+    }
+
+    pub(crate) fn new_at(source: &str, data: &[u8], received_at_ms: i64) -> Self {
         Self {
             source: source.into(),
             data: data.to_vec(),
+            received_at_ms,
         }
     }
 }
@@ -86,6 +92,7 @@ impl Store {
             source,
             &blob_id,
             &metadata_json,
+            (None, now_ms()),
         )
         .await?;
         sqlx::query(
@@ -121,6 +128,7 @@ impl Store {
             source,
             &blob_id,
             &metadata_json,
+            (None, now_ms()),
         )
         .await?;
         tx.commit().await?;
@@ -146,6 +154,7 @@ impl Store {
             source,
             blob_id,
             &metadata_json,
+            (None, now_ms()),
         )
         .await?;
         tx.commit().await?;
@@ -160,26 +169,28 @@ impl Store {
         source: &str,
         blob_id: &BlobId,
         metadata_json: &str,
+        (sequence, received_at_ms): (Option<i64>, i64),
     ) -> Result<()> {
-        let next: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(MAX(seq), -1) + 1
-             FROM cursor_run_trace_artifacts WHERE request_id = ?",
-        )
-        .bind(request_id)
-        .fetch_one(&mut *tx)
-        .await?;
+        // A single artifact resolves its sequence inside the insert. Batches
+        // reserve the first sequence once, under the same write transaction.
         sqlx::query(
             "INSERT INTO cursor_run_trace_artifacts(
                 request_id, seq, artifact_type, source, blob_id, metadata_json, created_at_ms
-             ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+             ) VALUES (?1, COALESCE(?2, (SELECT MAX(seq) + 1
+                  FROM cursor_run_trace_artifacts WHERE request_id = ?1), 0),
+                  ?3, ?4, ?5,
+                  CASE WHEN ?2 IS NULL AND json_type(?6) = 'object' THEN
+                    json_set(?6, '$.received_offset_ms', max(0, ?7 -
+                        (SELECT received_at_ms FROM cursor_run_traces WHERE request_id = ?1)))
+                  ELSE ?6 END, ?7)",
         )
         .bind(request_id)
-        .bind(next)
+        .bind(sequence)
         .bind(artifact_type)
         .bind(source)
         .bind(blob_id.as_bytes().as_slice())
         .bind(metadata_json)
-        .bind(now_ms())
+        .bind(received_at_ms)
         .execute(&mut *tx)
         .await?;
         Ok(())
@@ -227,9 +238,19 @@ impl Store {
         let response_bytes = chunks.iter().map(|chunk| chunk.data.len()).sum::<usize>();
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
-        for chunk in chunks {
-            let metadata_json =
-                serde_json::to_string(&serde_json::json!({"byte_count": chunk.data.len()}))?;
+        let (received_at_ms, next): (i64, i64) = sqlx::query_as(
+            "SELECT received_at_ms, COALESCE((SELECT MAX(seq) + 1
+                    FROM cursor_run_trace_artifacts WHERE request_id = ?1), 0)
+             FROM cursor_run_traces WHERE request_id = ?1",
+        )
+        .bind(request_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        for (index, chunk) in chunks.iter().enumerate() {
+            let offset = chunk.received_at_ms.saturating_sub(received_at_ms).max(0);
+            let metadata_json = serde_json::to_string(&serde_json::json!({
+                "byte_count": chunk.data.len(), "received_offset_ms": offset
+            }))?;
             let blob_id = BlobId::digest(&chunk.data);
             Self::put_blob_tx(&mut tx, &blob_id, &chunk.data, &[]).await?;
             Self::link_cursor_trace_artifact_tx(
@@ -239,6 +260,7 @@ impl Store {
                 &chunk.source,
                 &blob_id,
                 &metadata_json,
+                (Some(next + as_i64(index)), chunk.received_at_ms),
             )
             .await?;
         }
@@ -250,8 +272,8 @@ impl Store {
              WHERE request_id = ?",
         )
         .bind(as_i64(response_bytes))
-        .bind(chunks.len() as i64)
-        .bind(now_ms())
+        .bind(as_i64(chunks.len()))
+        .bind(chunks[0].received_at_ms)
         .bind(request_id)
         .execute(&mut *tx)
         .await?;
@@ -303,6 +325,68 @@ impl Store {
         rows.into_iter().map(trace_from_row).collect()
     }
 
+    pub(crate) async fn cursor_trace_chunk_timing(
+        &self,
+        request_id: &str,
+    ) -> Result<Vec<(i64, i64, i64)>> {
+        // Keep old traces readable: prior artifacts had only their creation time.
+        Ok(sqlx::query_as(
+            "SELECT a.seq, COALESCE(json_extract(a.metadata_json, '$.received_offset_ms'),
+                    max(a.created_at_ms - t.received_at_ms, 0)),
+                    COALESCE(json_extract(a.metadata_json, '$.byte_count'), length(b.data))
+             FROM cursor_run_trace_artifacts a
+             JOIN cursor_run_traces t USING (request_id)
+             JOIN blobs b ON b.blob_id = a.blob_id
+             WHERE a.request_id = ? AND a.artifact_type = 'run_sse_chunk' ORDER BY a.seq",
+        )
+        .bind(request_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub(crate) async fn conversation_cursor_traces(
+        tx: &mut SqliteConnection,
+        conversation_id: &str,
+    ) -> Result<Vec<CursorRunTraceSummary>> {
+        let rows = sqlx::query(&format!(
+            "WITH ids AS (
+                SELECT request_id FROM cursor_run_traces WHERE conversation_id = ?1
+                UNION
+                SELECT cursor_request_id FROM runs
+                    WHERE conversation_id = ?1 AND cursor_request_id IS NOT NULL
+                UNION
+                SELECT request_id FROM cursor_run_traces
+                    WHERE request_id = ?1 AND conversation_id IS NULL AND route = 'cursor_official'
+             )
+             SELECT {TRACE_COLUMNS} FROM ids JOIN cursor_run_traces USING (request_id)
+             ORDER BY received_at_ms, request_id",
+        ))
+        .bind(conversation_id)
+        .fetch_all(tx)
+        .await?;
+        rows.into_iter().map(trace_from_row).collect()
+    }
+
+    pub(crate) async fn cursor_trace_artifact_batch(
+        tx: &mut SqliteConnection,
+        request_ids_json: &str,
+    ) -> Result<Vec<(String, CursorRunTraceArtifact)>> {
+        let rows = sqlx::query(
+            "SELECT a.request_id, a.seq, a.artifact_type, a.source, a.metadata_json,
+                    a.created_at_ms, b.data
+             FROM cursor_run_trace_artifacts a
+             JOIN blobs b ON b.blob_id = a.blob_id
+             WHERE a.request_id IN (SELECT value FROM json_each(?))
+             ORDER BY a.request_id, a.seq",
+        )
+        .bind(request_ids_json)
+        .fetch_all(tx)
+        .await?;
+        rows.into_iter()
+            .map(|row| Ok((row.try_get("request_id")?, artifact_from_row(row)?)))
+            .collect()
+    }
+
     pub async fn cursor_trace_artifacts(
         &self,
         request_id: &str,
@@ -317,19 +401,19 @@ impl Store {
         .bind(request_id)
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(CursorRunTraceArtifact {
-                    seq: row.try_get("seq")?,
-                    artifact_type: row.try_get("artifact_type")?,
-                    source: row.try_get("source")?,
-                    metadata: serde_json::from_str(row.try_get("metadata_json")?)?,
-                    created_at_ms: row.try_get("created_at_ms")?,
-                    data: row.try_get("data")?,
-                })
-            })
-            .collect()
+        rows.into_iter().map(artifact_from_row).collect()
     }
+}
+
+fn artifact_from_row(row: sqlx::sqlite::SqliteRow) -> Result<CursorRunTraceArtifact> {
+    Ok(CursorRunTraceArtifact {
+        seq: row.try_get("seq")?,
+        artifact_type: row.try_get("artifact_type")?,
+        source: row.try_get("source")?,
+        metadata: serde_json::from_str(row.try_get("metadata_json")?)?,
+        created_at_ms: row.try_get("created_at_ms")?,
+        data: row.try_get("data")?,
+    })
 }
 
 fn trace_from_row(row: sqlx::sqlite::SqliteRow) -> Result<CursorRunTraceSummary> {

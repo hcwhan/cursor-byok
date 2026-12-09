@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CommitPromptLocale, Locale } from "../i18n/runtime";
 
+import type { CallFlame, ConversationCost, DiagnosticPack, FaultInput, Faults, PresetInput, Presets, ProviderPreset, Snapshot } from "./moonshot";
+export type * from "./moonshot";
+
 export type ModelType = "openai" | "anthropic";
 
 export type MagpieProtocol = "anthropic" | "openai_chat" | "openai_responses";
@@ -96,31 +99,10 @@ export interface Model {
   updated_at_ms: number;
 }
 
-export interface ModelInput {
-  supports_images: boolean;
-  sort_order: number;
-  display_name: string;
-  group_name: string | null;
-  type: ModelType;
-  base_url: string;
-  use_full_url: boolean;
+export type ModelInput = Omit<Model, "model_hash" | "created_at_ms" | "updated_at_ms" | "gateway_capabilities"> & {
   api_key: string;
-  tooltip_data: string;
-  model_id: string;
-  reasoning_effort: string | null;
-  openai_endpoint: string;
-  openai_extra_params_enabled: boolean;
-  openai_extra_params: Record<string, unknown>;
-  custom_headers_enabled: boolean;
   custom_headers: Record<string, string> | null;
-  anthropic_extra_params_enabled: boolean;
-  anthropic_extra_params: Record<string, unknown>;
-  context_window_tokens: number | null;
-  max_completion_tokens: number | null;
-  anthropic_max_tokens: number | null;
-  anthropic_thinking_effort: string | null;
-  thinking_budget_tokens: number | null;
-}
+};
 
 export interface ModelDiscoveryInput {
   model_hash?: string;
@@ -654,6 +636,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       headers: init?.body ? { "content-type": "application/json", ...init.headers } : init?.headers,
     });
   } catch (cause) {
+    if (init?.signal?.aborted) throw cause;
     throw new Error(t("无法连接本地管理服务"), { cause });
   }
   if (!response.ok) {
@@ -671,29 +654,49 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+const jsonMethod = (method: "POST" | "PUT" | "DELETE") =>
+  <T>(path: string, body?: unknown, signal?: AbortSignal) => request<T>(path, {
+    method, signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const post = jsonMethod("POST"), put = jsonMethod("PUT"), del = jsonMethod("DELETE");
+const idPart = encodeURIComponent;
+
 export const api = {
+  flame: (id: string, signal?: AbortSignal) => request<CallFlame>(`/llm-calls/${idPart(id)}/flame`, { signal }),
+  conversationCost: (id: string, signal?: AbortSignal) => request<ConversationCost>(`/conversations/${idPart(id)}/cost`, { signal }),
+  diagnosticPack: (id: string, signal?: AbortSignal) => request<DiagnosticPack>(`/conversations/${idPart(id)}/diagnostic-pack`, { signal }),
+  snapshot: (signal?: AbortSignal) => request<Snapshot>("/snapshot", { signal }),
+  faults: (signal?: AbortSignal) => request<Faults>("/provider/faults", { signal }),
+  saveFault: (rule: FaultInput) => put<Faults>("/provider/faults", rule),
+  removeFault: (hash: string) => del<Faults>(`/provider/faults/${idPart(hash)}`),
+  clearFaults: () => post<Faults>("/provider/faults/clear"),
+  presets: (signal?: AbortSignal) => request<Presets>("/provider/presets", { signal }),
+  createPreset: (input: PresetInput) => post<Presets & { preset: ProviderPreset }>("/provider/presets", input),
+  updatePreset: (id: string, input: PresetInput) => put<Presets & { preset: ProviderPreset }>(`/provider/presets/${idPart(id)}`, input),
+  deletePreset: (id: string) => del<Presets>(`/provider/presets/${idPart(id)}`),
+  activatePreset: (id: string) => post<Presets & { applied_model_hashes: string[] }>(`/provider/presets/${idPart(id)}/activate`),
   magpie: () => request<MagpieCatalog | null>("/providers/magpie"),
-  connectMagpie: () => request<void>("/providers/magpie", {method: "POST"}),
-  disconnectMagpie: () => request<void>("/providers/magpie", {method: "DELETE"}),
-  selectMagpieModels: (ids: string[]) => request<void>("/providers/magpie/selection", {method: "PUT", body: JSON.stringify(ids)}),
-  customizeMagpie: (input: MagpieCustomize) => request<MagpieCatalog | null>("/providers/magpie/customize", {method: "PUT", body: JSON.stringify(input)}),
+  connectMagpie: () => post<void>("/providers/magpie"),
+  disconnectMagpie: () => del<void>("/providers/magpie"),
+  selectMagpieModels: (ids: string[]) => put<void>("/providers/magpie/selection", ids),
+  customizeMagpie: (input: MagpieCustomize) => put<MagpieCatalog | null>("/providers/magpie/customize", input),
   acp: () => request<AcpCatalog | null>("/providers/acp"),
-  connectAcp: (input: { binary_path?: string | null }) => request<void>("/providers/acp", {method: "POST", body: JSON.stringify(input)}),
-  disconnectAcp: () => request<void>("/providers/acp", {method: "DELETE"}),
-  selectAcpModels: (ids: string[]) => request<void>("/providers/acp/selection", {method: "PUT", body: JSON.stringify(ids)}),
-  customizeAcp: (input: AcpCustomize) => request<AcpCatalog | null>("/providers/acp/customize", {method: "PUT", body: JSON.stringify(input)}),
+  connectAcp: (input: { binary_path?: string | null }) => post<void>("/providers/acp", input),
+  disconnectAcp: () => del<void>("/providers/acp"),
+  selectAcpModels: (ids: string[]) => put<void>("/providers/acp/selection", ids),
+  customizeAcp: (input: AcpCustomize) => put<AcpCatalog | null>("/providers/acp/customize", input),
   models: () => request<Model[]>("/models"),
-  createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
-  reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
-  discoverModels: (input: ModelDiscoveryInput) => request<{ models: string[] }>("/models/discover", { method: "POST", body: JSON.stringify(input) }),
+  createModels: (models: ModelInput[]) => post<Model[]>("/models", { models }),
+  reorderModels: (modelHashes: string[]) => put<Model[]>("/models/order", { model_hashes: modelHashes }),
+  discoverModels: (input: ModelDiscoveryInput) => post<{ models: string[] }>("/models/discover", input),
   previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049"),
-  importV0049Models: () => request<LegacyModelImportResult>("/models/import-v0049", { method: "POST" }),
-  updateModel: (hash: string, model: ModelInput) => request<Model>(`/models/${hash}`, { method: "PUT", body: JSON.stringify(model) }),
-  deleteModel: (hash: string) => request<void>(`/models/${hash}`, { method: "DELETE" }),
+  importV0049Models: () => post<LegacyModelImportResult>("/models/import-v0049"),
+  updateModel: (hash: string, model: ModelInput) => put<Model>(`/models/${idPart(hash)}`, model),
+  deleteModel: (hash: string) => del<void>(`/models/${idPart(hash)}`),
   migrationExportUrl: () => `${API_ROOT}/migration/export`,
-  migrationImport: (file: MigrationFile) => request<MigrationResult>("/migration/import", { method: "POST", body: JSON.stringify(file) }),
-  testModel: (hash: string, testId: string, signal?: AbortSignal) => request<ModelConnectivityResult>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, { method: "POST", signal }),
-  cancelModelTest: (hash: string, testId: string) => request<void>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, { method: "DELETE" }),
+  migrationImport: (file: MigrationFile) => post<MigrationResult>("/migration/import", file),
+  testModel: (hash: string, testId: string, signal?: AbortSignal) => post<ModelConnectivityResult>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, undefined, signal),
+  cancelModelTest: (hash: string, testId: string) => del<void>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`),
   overview: (filter?: { startMs: number; endMs: number; modelHashes?: string[]; bucketMs?: number }) => {
     const params = new URLSearchParams();
     if (filter) {
@@ -706,21 +709,21 @@ export const api = {
     return request<Overview>(`/overview${query ? `?${query}` : ""}`);
   },
   cursorHarness: () => request<CursorHarnessStatus>("/harness/cursor/status"),
-  initializeCursorCa: () => request<CursorHarnessStatus>("/harness/cursor/ca/initialize", { method: "POST" }),
+  initializeCursorCa: () => post<CursorHarnessStatus>("/harness/cursor/ca/initialize"),
   plugins: () => request<PluginDescriptor[]>("/plugins"),
-  pluginOAuthBegin: (pluginId: string, resourceType: string, methodId: string) => request<PluginOAuthBegin>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/add/${encodeURIComponent(methodId)}/begin`, { method: "POST" }),
-  pluginOAuthPoll: (sessionId: string, signal?: AbortSignal) => request<PluginOAuthPoll>(`/plugins/oauth/${encodeURIComponent(sessionId)}/poll`, { method: "POST", signal }),
-  importPluginResources: (pluginId: string, resourceType: string, files: PluginImportFile[]) => request<PluginImportResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/import`, { method: "POST", body: JSON.stringify(files) }),
-  refreshPluginResource: (pluginId: string, resourceType: string, resourceId: string) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/refresh`, { method: "POST" }),
-  pluginResourceAction: (pluginId: string, resourceType: string, resourceId: string, actionId: string, input: unknown = {}) => request<PluginResourceActionResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}`, { method: "POST", body: JSON.stringify(input) }),
-  deletePluginResource: (pluginId: string, resourceType: string, resourceId: string) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`, { method: "DELETE" }),
-  syncPluginModels: (pluginId: string, providerId: string) => request<{ models: number }>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/sync`, { method: "POST" }),
-  setPluginModelEnabled: (pluginId: string, providerId: string, modelId: string, enabled: boolean) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/enabled`, { method: "PUT", body: JSON.stringify({ modelId, enabled }) }),
+  pluginOAuthBegin: (pluginId: string, resourceType: string, methodId: string) => post<PluginOAuthBegin>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/add/${encodeURIComponent(methodId)}/begin`),
+  pluginOAuthPoll: (sessionId: string, signal?: AbortSignal) => post<PluginOAuthPoll>(`/plugins/oauth/${encodeURIComponent(sessionId)}/poll`, undefined, signal),
+  importPluginResources: (pluginId: string, resourceType: string, files: PluginImportFile[]) => post<PluginImportResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/import`, files),
+  refreshPluginResource: (pluginId: string, resourceType: string, resourceId: string) => post<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/refresh`),
+  pluginResourceAction: (pluginId: string, resourceType: string, resourceId: string, actionId: string, input: unknown = {}) => post<PluginResourceActionResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}`, input),
+  deletePluginResource: (pluginId: string, resourceType: string, resourceId: string) => del<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`),
+  syncPluginModels: (pluginId: string, providerId: string) => post<{ models: number }>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/sync`),
+  setPluginModelEnabled: (pluginId: string, providerId: string, modelId: string, enabled: boolean) => put<void>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/enabled`, { modelId, enabled }),
   pluginResourceExportUrl: (servicePort: number, pluginId: string, resourceType: string) => `http://127.0.0.1:${servicePort}${API_ROOT}/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/export`,
-  removePluginConfiguration: (pluginId: string) => request<void>(`/plugins/${encodeURIComponent(pluginId)}`, { method: "DELETE" }),
+  removePluginConfiguration: (pluginId: string) => del<void>(`/plugins/${encodeURIComponent(pluginId)}`),
   pluginRuntime: () => request<PluginRuntimeStatus>("/plugins/runtime"),
-  initializePluginRuntime: () => request<PluginRuntimeStatus>("/plugins/runtime", { method: "POST" }),
-  cancelPluginRuntimeInitialization: () => request<PluginRuntimeStatus>("/plugins/runtime", { method: "DELETE" }),
+  initializePluginRuntime: () => post<PluginRuntimeStatus>("/plugins/runtime"),
+  cancelPluginRuntimeInitialization: () => del<PluginRuntimeStatus>("/plugins/runtime"),
   openCursorCaInstallTerminal: async (command: string) => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中打开终端安装 CA"));
     await invoke("open_terminal_with_command", { command });
@@ -730,10 +733,10 @@ export const api = {
     const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
     await writeText(text);
   },
-  setCursorEnabled: (enabled: boolean) => request<CursorHarnessStatus>("/harness/cursor/enabled", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setCursorEnabled: (enabled: boolean) => put<CursorHarnessStatus>("/harness/cursor/enabled", { enabled }),
   workspaceExtensionStatus: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/status"),
-  installWorkspaceExtension: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install", { method: "POST" }),
-  saveWorkspaceExtensionVsix: () => request<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix", { method: "POST" }),
+  installWorkspaceExtension: () => post<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install"),
+  saveWorkspaceExtensionVsix: () => post<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix"),
   calls: (filters: CallFiltersQuery = {}, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: "50" });
     for (const [name, value] of Object.entries(filters)) {
@@ -742,45 +745,45 @@ export const api = {
     return request<LlmCall[]>(`/llm-calls?${params}`, { signal });
   },
   remote: () => request<RemoteStatus>("/remote"),
-  setRemote: (enabled: boolean) => request<RemoteStatus>("/remote", { method: "PUT", body: JSON.stringify({ enabled }) }),
-  setRemoteRelay: (relay: RelaySettings) => request<RemoteStatus>("/remote/relay", { method: "PUT", body: JSON.stringify(relay) }),
-  pairRemote: () => request<PairingLink>("/remote/pairing", { method: "POST" }),
-  removeRemoteDevice: (id: string) => request<void>(`/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  setRemote: (enabled: boolean) => put<RemoteStatus>("/remote", { enabled }),
+  setRemoteRelay: (relay: RelaySettings) => put<RemoteStatus>("/remote/relay", relay),
+  pairRemote: () => post<PairingLink>("/remote/pairing"),
+  removeRemoteDevice: (id: string) => del<void>(`/remote/devices/${encodeURIComponent(id)}`),
   browserDevTools: (signal?: AbortSignal) => request<{ connected: boolean }>("/browser-devtools", { signal }),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
-  openExternalUrl: (url: string) => request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url }) }),
+  openExternalUrl: (url: string) => post<void>("/desktop/open-external-url", { url }),
   observability: () => request<{ detailed: boolean }>("/settings/observability"),
-  setObservability: (detailed: boolean) => request<{ detailed: boolean }>("/settings/observability", { method: "PUT", body: JSON.stringify({ detailed }) }),
+  setObservability: (detailed: boolean) => put<{ detailed: boolean }>("/settings/observability", { detailed }),
   ports: () => request<PortSettings>("/settings/ports"),
-  setPorts: (settings: PortSettings) => request<PortSettings>("/settings/ports", { method: "PUT", body: JSON.stringify(settings) }),
+  setPorts: (settings: PortSettings) => put<PortSettings>("/settings/ports", settings),
   externalApiSettings: () => request<ExternalApiView>("/settings/external-api"),
-  setExternalApiSettings: (settings: ExternalApiSettings) => request<ExternalApiView>("/settings/external-api", { method: "PUT", body: JSON.stringify(settings) }),
+  setExternalApiSettings: (settings: ExternalApiSettings) => put<ExternalApiView>("/settings/external-api", settings),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),
-  clearStatisticsStorage: (scope: StatisticsStorageScope) => request<StatisticsStorage>("/settings/storage/statistics", { method: "DELETE", body: JSON.stringify({ scope }) }),
-  compactStorage: () => request<Compaction>("/settings/storage/compact", { method: "POST" }),
+  clearStatisticsStorage: (scope: StatisticsStorageScope) => del<StatisticsStorage>("/settings/storage/statistics", { scope }),
+  compactStorage: () => post<Compaction>("/settings/storage/compact"),
   retentionSettings: () => request<RetentionSettings>("/settings/storage/retention"),
-  setRetentionSettings: (settings: RetentionSettings) => request<RetentionSettings>("/settings/storage/retention", { method: "PUT", body: JSON.stringify(settings) }),
+  setRetentionSettings: (settings: RetentionSettings) => put<RetentionSettings>("/settings/storage/retention", settings),
   proxySettings: () => request<ProxySettings>("/settings/proxy"),
-  setProxySettings: (settings: ProxySettingsInput) => request<ProxySettings>("/settings/proxy", { method: "PUT", body: JSON.stringify(settings) }),
+  setProxySettings: (settings: ProxySettingsInput) => put<ProxySettings>("/settings/proxy", settings),
   tabSettings: () => request<TabSettings>("/settings/tab"),
-  setTabSettings: (settings: TabSettings) => request<TabSettings>("/settings/tab", { method: "PUT", body: JSON.stringify(settings) }),
+  setTabSettings: (settings: TabSettings) => put<TabSettings>("/settings/tab", settings),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),
-  setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
-  setDesktopLanguage: (language: string) => request<DesktopSettings>("/settings/desktop/language", { method: "PUT", body: JSON.stringify({ language }) }),
+  setDesktopSettings: (settings: DesktopSettings) => put<DesktopSettings>("/settings/desktop", settings),
+  setDesktopLanguage: (language: string) => put<DesktopSettings>("/settings/desktop/language", { language }),
   visionSettings: () => request<VisionSettings>("/settings/vision"),
-  setVisionSettings: (settings: VisionSettings) => request<VisionSettings>("/settings/vision", { method: "PUT", body: JSON.stringify(settings) }),
+  setVisionSettings: (settings: VisionSettings) => put<VisionSettings>("/settings/vision", settings),
   minimalModeSettings: () => request<{ enabled: boolean }>("/settings/minimal-mode"),
-  setMinimalMode: (enabled: boolean) => request<{ enabled: boolean }>("/settings/minimal-mode", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setMinimalMode: (enabled: boolean) => put<{ enabled: boolean }>("/settings/minimal-mode", { enabled }),
   cacheWarmupSettings: () => request<{ enabled: boolean }>("/settings/cache-warmup"),
-  setCacheWarmup: (enabled: boolean) => request<{ enabled: boolean }>("/settings/cache-warmup", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setCacheWarmup: (enabled: boolean) => put<{ enabled: boolean }>("/settings/cache-warmup", { enabled }),
   localRunSettings: () => request<LocalRunSettingsView>("/settings/local-run"),
-  setLocalRunSettings: (auto_allow_ssh_hosts: string[]) => request<LocalRunSettingsView>("/settings/local-run", { method: "PUT", body: JSON.stringify({ auto_allow_ssh_hosts }) }),
+  setLocalRunSettings: (auto_allow_ssh_hosts: string[]) => put<LocalRunSettingsView>("/settings/local-run", { auto_allow_ssh_hosts }),
   semanticSearchSettings: () => request<SemanticSearchSettings>("/settings/semantic-search"),
-  setSemanticSearchSettings: (settings: SemanticSearchSettings) => request<SemanticSearchSettings>("/settings/semantic-search", { method: "PUT", body: JSON.stringify(settings) }),
+  setSemanticSearchSettings: (settings: SemanticSearchSettings) => put<SemanticSearchSettings>("/settings/semantic-search", settings),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
-  setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
+  setCommitSettings: (settings: CommitSettings) => put<CommitSettingsView>("/settings/commit", settings),
   modelPrices: () => request<ModelPriceEntry[]>("/model-prices"),
-  setModelPrice: (input: ModelPriceInput) => request<ModelPrice>("/model-prices", { method: "PUT", body: JSON.stringify(input) }),
-  deleteModelPrice: (key: { provider_url: string; model_id: string }) => request<void>("/model-prices", { method: "DELETE", body: JSON.stringify(key) }),
+  setModelPrice: (input: ModelPriceInput) => put<ModelPrice>("/model-prices", input),
+  deleteModelPrice: (key: { provider_url: string; model_id: string }) => del<void>("/model-prices", key),
 };

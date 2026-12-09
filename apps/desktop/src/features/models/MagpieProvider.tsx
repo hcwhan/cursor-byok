@@ -1,4 +1,6 @@
 //! The local Magpie gateway as a provider: connect it, choose which of its chat models Cursor offers, and test them.
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { TextButton } from "../../shared/ui/TextButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type MagpieCatalog, type MagpieCustomize, type MagpieProtocol, type Model } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
@@ -129,7 +131,7 @@ export function MagpiePage({ catalog, setCatalog, models, busy: pageBusy, testin
     return [...result.entries()];
   }, [catalog, query]);
 
-  if (catalog === undefined) return <Card className={styles.list}><div className={styles.empty}>{t("正在读取 Magpie 状态…")}</div></Card>;
+  if (catalog === undefined) return <Card className={styles.list}><EmptyState>{t("正在读取 Magpie 状态…")}</EmptyState></Card>;
 
   if (catalog === null) {
     return <Card className={styles.list}>
@@ -161,7 +163,7 @@ export function MagpiePage({ catalog, setCatalog, models, busy: pageBusy, testin
         <button type="button" disabled={busy} onClick={() => void disconnect()}>{t("断开连接")}</button>
       </div>
     </PageActions>
-    {groups.length === 0 ? <Card className={styles.list}><div className={styles.empty}>{t("没有匹配的模型")}</div></Card> : <div className={styles.groups}>
+    {groups.length === 0 ? <Card className={styles.list}><EmptyState>{t("没有匹配的模型")}</EmptyState></Card> : <div className={styles.groups}>
       {groups.map(([key, group]) => {
         const ids = group.map(model => model.id);
         const enabled = ids.filter(id => !catalog.disabled.includes(id)).length;
@@ -173,7 +175,7 @@ export function MagpiePage({ catalog, setCatalog, models, busy: pageBusy, testin
             {logo && <Icon mask={logo} />}
             <strong>{vendorInfo?.name ?? (key || t("其他"))}</strong>
             <span className={styles.groupCount}>{enabled} / {ids.length}</span>
-            <button type="button" className={styles.textButton} onClick={() => select(ids, !all)}>{all ? t("全不选") : t("全选")}</button>
+            <TextButton  onClick={() => select(ids, !all)}>{all ? t("全不选") : t("全选")}</TextButton>
           </div>
             {group.map(model => {
               const on = !catalog.disabled.includes(model.id);

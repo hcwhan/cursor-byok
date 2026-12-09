@@ -1,10 +1,14 @@
 //! Expands one call in place: its facts, token makeup, and the recorded request and response.
+import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
 import { api, type CallDetail, type LlmCall } from "../../shared/api";
 import { Icon } from "../../shared/ui/Icon";
 import { JsonEditor, formatStructuredText } from "../../shared/ui/JsonEditor";
 import { copyIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
+import { CallFlamePanel } from "./CallFlamePanel";
+import { Tabs } from "../../shared/ui/Tabs";
+import ui from "../../styles/Operator.module.scss";
 import { TokenBar } from "./TokenBar";
 import { callErrorLabel, callStatusLabel, formatCallBytes } from "./callDiagnostics";
 import { agentLabel, duration, isFailed, outputSpeed, tokenColors, tokenLabel, tokenParts, tokenTotal } from "./tokenParts";
@@ -31,7 +35,14 @@ function useCopyCallText() {
   };
 }
 
-export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
+export function CallDetails({call,dark}:{call:LlmCall;dark:boolean}) {
+  return <div className={[styles.root, isFailed(call) && styles.failed].filter(Boolean).join(" ")}><Tabs items={[
+    {value:"facts",label:t("调用详情"),content:<CallFacts call={call} dark={dark}/>},
+    {value:"flame",label:t("火焰图 / TTFT"),content:<CallFlamePanel call={call} dark={dark}/>},
+  ]}/></div>;
+}
+
+function CallFacts({ call, dark }: { call: LlmCall; dark: boolean }) {
   const [detail, setDetail] = useState<CallDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +88,7 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
   const total = tokenTotal(call);
   const colors = tokenColors(dark);
 
-  return <div className={[styles.root, isFailed(call) && styles.failed].filter(Boolean).join(" ")}>
+  return <div className={ui.stack}>
     <dl className={styles.facts}>
       {facts.filter(([, value]) => value).map(([label, value, danger]) => <div key={label}>
         <dt>{label}</dt>
@@ -102,13 +113,13 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
         <h4>{t("请求与响应")}</h4>
         <span className={styles.spacer} />
         {detail && <>
-          <button type="button" className={styles.textButton}
+          <TextButton
             onClick={() => void copy(JSON.stringify(detail, null, 2))}>
             <Icon icon={copyIcon} size="1em" />{t("复制诊断 JSON")}
-          </button>
-          <a className={styles.textButton} href={api.callDiagnosticUrl(call.call_id)} download>
+          </TextButton>
+          <TextButton href={api.callDiagnosticUrl(call.call_id)} download>
             {t("下载诊断 JSON")}
-          </a>
+          </TextButton>
         </>}
       </div>
       {error ? <div className={styles.note}>{error}</div>
@@ -158,12 +169,12 @@ function TracePreview({ detail }: { detail: CallDetail }) {
       </div>
       {meta && <span className={styles.meta}>{meta}</span>}
       <span className={styles.spacer} />
-      {!empty && tab !== "headers" && <button type="button" className={styles.textButton} onClick={() => setRaw(value => !value)}>
+      {!empty && tab !== "headers" && <TextButton onClick={() => setRaw(value => !value)}>
         {raw ? t("格式化") : t("原文")}
-      </button>}
-      {!empty && <button type="button" className={styles.textButton} onClick={() => void copy(text)}>
+      </TextButton>}
+      {!empty && <TextButton onClick={() => void copy(text)}>
         <Icon icon={copyIcon} size="1em" />{t("复制")}
-      </button>}
+      </TextButton>}
     </div>
     {tab === "trace" && trace?.artifacts.some(artifact => artifact.encoding === "omitted") &&
       <div className={styles.note}>{t("二进制载荷可能包含凭据，已省略原始内容，保留事件信息。")}</div>}

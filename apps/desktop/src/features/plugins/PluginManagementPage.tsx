@@ -1,3 +1,4 @@
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useEffect, useRef, useState } from "react";
 import { api, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
@@ -234,11 +235,9 @@ function PluginCard({ plugin, onOpen }: {
           <span className={styles.pluginId}>{subtitle}</span>
         </div>
         <div className={styles.pluginState}>
-          <span
-            className={`${styles.stateBadge} ${configured && enabled ? styles.stateReady : ""}`}
-          >
+          <StatusBadge tone={configured && enabled ? "success" : "neutral"}>
             {stateLabel}
-          </span>
+          </StatusBadge>
           {models.length > 0 && (
             <TooltipTrigger label={t("启用 {model}", { model: plugin.name })}>
               <Switch

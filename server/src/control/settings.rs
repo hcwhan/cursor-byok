@@ -15,26 +15,23 @@ use crate::store::{
 
 use super::{ControlService, ObservabilitySettings};
 
-pub async fn get(State(service): State<ControlService>) -> Result<Json<ObservabilitySettings>> {
-    Ok(Json(service.observability().await?))
+macro_rules! json_settings {
+    ($($get:ident, $put:ident: $input:ty => $output:ty, $read:ident, $write:ident;)*) => {
+        $(pub async fn $get(State(service): State<ControlService>) -> Result<Json<$output>> {
+            Ok(Json(service.$read().await?))
+        }
+        pub async fn $put(State(service): State<ControlService>, Json(value): Json<$input>) -> Result<Json<$output>> {
+            Ok(Json(service.$write(value).await?))
+        })*
+    };
 }
 
-pub async fn update(
-    State(service): State<ControlService>,
-    Json(settings): Json<ObservabilitySettings>,
-) -> Result<Json<ObservabilitySettings>> {
-    Ok(Json(service.set_observability(settings).await?))
-}
-
-pub async fn get_ports(State(service): State<ControlService>) -> Result<Json<PortSettings>> {
-    Ok(Json(service.ports().await?))
-}
-
-pub async fn update_ports(
-    State(service): State<ControlService>,
-    Json(settings): Json<PortSettings>,
-) -> Result<Json<PortSettings>> {
-    Ok(Json(service.set_ports(settings).await?))
+json_settings! {
+    get, update: ObservabilitySettings => ObservabilitySettings, observability, set_observability;
+    get_ports, update_ports: PortSettings => PortSettings, ports, set_ports;
+    get_retention, update_retention: crate::store::RetentionSettings => crate::store::RetentionSettings, retention_settings, set_retention_settings;
+    get_proxy, update_proxy: ProxySettingsInput => ProxySettings, proxy_settings, set_proxy_settings;
+    get_tab, update_tab: TabSettings => TabSettings, tab_settings, set_tab_settings;
 }
 
 #[derive(Serialize)]
@@ -95,105 +92,43 @@ pub async fn compact_storage(
     Ok(Json(service.compact_storage().await?))
 }
 
-pub async fn get_retention(
-    State(service): State<ControlService>,
-) -> Result<Json<crate::store::RetentionSettings>> {
-    Ok(Json(service.retention_settings().await?))
-}
-
-pub async fn update_retention(
-    State(service): State<ControlService>,
-    Json(settings): Json<crate::store::RetentionSettings>,
-) -> Result<Json<crate::store::RetentionSettings>> {
-    Ok(Json(service.set_retention_settings(settings).await?))
-}
-
-pub async fn get_proxy(State(service): State<ControlService>) -> Result<Json<ProxySettings>> {
-    Ok(Json(service.proxy_settings().await?))
-}
-
-pub async fn update_proxy(
-    State(service): State<ControlService>,
-    Json(settings): Json<ProxySettingsInput>,
-) -> Result<Json<ProxySettings>> {
-    Ok(Json(service.set_proxy_settings(settings).await?))
-}
-
-pub async fn get_tab(State(service): State<ControlService>) -> Result<Json<TabSettings>> {
-    Ok(Json(service.tab_settings().await?))
-}
-
-pub async fn update_tab(
-    State(service): State<ControlService>,
-    Json(settings): Json<TabSettings>,
-) -> Result<Json<TabSettings>> {
-    Ok(Json(service.set_tab_settings(settings).await?))
-}
-
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub struct SemanticSearchSettings {
     pub enabled: bool,
 }
 
-pub async fn get_semantic_search(
-    State(service): State<ControlService>,
-) -> Result<Json<SemanticSearchSettings>> {
-    Ok(Json(SemanticSearchSettings {
-        enabled: service.semantic_search_enabled().await?,
-    }))
+macro_rules! switch_routes {
+    ($get:ident, $put:ident: $view:ident, $read:ident, $write:ident) => {
+        pub async fn $get(State(service): State<ControlService>) -> Result<Json<$view>> {
+            Ok(Json($view {
+                enabled: service.$read().await?,
+            }))
+        }
+        pub async fn $put(
+            State(service): State<ControlService>,
+            Json(value): Json<$view>,
+        ) -> Result<Json<$view>> {
+            service.$write(value.enabled).await?;
+            Ok(Json(value))
+        }
+    };
 }
 
-pub async fn update_semantic_search(
-    State(service): State<ControlService>,
-    Json(settings): Json<SemanticSearchSettings>,
-) -> Result<Json<SemanticSearchSettings>> {
-    service
-        .set_semantic_search_enabled(settings.enabled)
-        .await?;
-    Ok(Json(settings))
-}
+switch_routes!(get_semantic_search, update_semantic_search: SemanticSearchSettings, semantic_search_enabled, set_semantic_search_enabled);
 
 #[derive(Deserialize, Serialize)]
 pub struct CacheWarmupSettings {
     pub enabled: bool,
 }
 
-pub async fn get_cache_warmup(
-    State(service): State<ControlService>,
-) -> Result<Json<CacheWarmupSettings>> {
-    Ok(Json(CacheWarmupSettings {
-        enabled: service.cache_warmup_enabled().await?,
-    }))
-}
-
-pub async fn update_cache_warmup(
-    State(service): State<ControlService>,
-    Json(settings): Json<CacheWarmupSettings>,
-) -> Result<Json<CacheWarmupSettings>> {
-    service.set_cache_warmup_enabled(settings.enabled).await?;
-    Ok(Json(settings))
-}
+switch_routes!(get_cache_warmup, update_cache_warmup: CacheWarmupSettings, cache_warmup_enabled, set_cache_warmup_enabled);
 
 #[derive(Deserialize, Serialize)]
 pub struct MinimalModeSettings {
     pub enabled: bool,
 }
 
-pub async fn get_minimal_mode(
-    State(service): State<ControlService>,
-) -> Result<Json<MinimalModeSettings>> {
-    Ok(Json(MinimalModeSettings {
-        enabled: service.minimal_mode_enabled().await?,
-    }))
-}
-
-pub async fn update_minimal_mode(
-    State(service): State<ControlService>,
-    Json(settings): Json<MinimalModeSettings>,
-) -> Result<Json<MinimalModeSettings>> {
-    service.set_minimal_mode_enabled(settings.enabled).await?;
-    Ok(Json(settings))
-}
+switch_routes!(get_minimal_mode, update_minimal_mode: MinimalModeSettings, minimal_mode_enabled, set_minimal_mode_enabled);
 
 pub async fn get_vision(
     State(service): State<ControlService>,
@@ -244,11 +179,7 @@ pub async fn get_local_run(
     State(service): State<ControlService>,
 ) -> Result<Json<LocalRunSettingsView>> {
     let settings = service.local_run_settings().await?;
-    let known_ssh_hosts = discover_ssh_hosts(&settings.auto_allow_ssh_hosts);
-    Ok(Json(LocalRunSettingsView {
-        auto_allow_ssh_hosts: settings.auto_allow_ssh_hosts,
-        known_ssh_hosts,
-    }))
+    Ok(Json(local_run_view(settings)))
 }
 
 pub async fn update_local_run(
@@ -256,11 +187,14 @@ pub async fn update_local_run(
     Json(settings): Json<LocalRunSettings>,
 ) -> Result<Json<LocalRunSettingsView>> {
     let saved = service.set_local_run_settings(settings).await?;
-    let known_ssh_hosts = discover_ssh_hosts(&saved.auto_allow_ssh_hosts);
-    Ok(Json(LocalRunSettingsView {
-        auto_allow_ssh_hosts: saved.auto_allow_ssh_hosts,
-        known_ssh_hosts,
-    }))
+    Ok(Json(local_run_view(saved)))
+}
+
+fn local_run_view(settings: LocalRunSettings) -> LocalRunSettingsView {
+    LocalRunSettingsView {
+        known_ssh_hosts: discover_ssh_hosts(&settings.auto_allow_ssh_hosts),
+        auto_allow_ssh_hosts: settings.auto_allow_ssh_hosts,
+    }
 }
 
 fn discover_ssh_hosts(saved: &[String]) -> Vec<String> {

@@ -14,8 +14,11 @@ use crate::{
 };
 
 use super::{
-    normalize::NormalizedProvider, recorder::CancelOnDrop, AnthropicProvider, CallRecorder,
-    OpenAiChatProvider, OpenAiResponsesProvider, Provider, ProviderStream,
+    fault::{FaultMode, FaultRegistry},
+    normalize::NormalizedProvider,
+    recorder::CancelOnDrop,
+    AnthropicProvider, CallRecorder, OpenAiChatProvider, OpenAiResponsesProvider, Provider,
+    ProviderStream,
 };
 
 pub struct ProviderRouter {
@@ -27,6 +30,7 @@ pub struct ProviderRouter {
     acp_mcp: Option<super::acp::AcpMcpServer>,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
+    faults: FaultRegistry,
 }
 
 impl ProviderRouter {
@@ -47,7 +51,13 @@ impl ProviderRouter {
             acp_mcp,
             request_timeout,
             stream_idle_timeout,
+            faults: FaultRegistry::default(),
         }
+    }
+
+    pub fn with_faults(mut self, faults: FaultRegistry) -> Self {
+        self.faults = faults;
+        self
     }
 }
 
@@ -64,8 +74,13 @@ impl Provider for ProviderRouter {
         let acp_mcp = self.acp_mcp.clone();
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
+        let faults = self.faults.clone();
         Box::pin(try_stream! {
+            if cancellation.is_cancelled() {
+                return;
+            }
             let selected = invocation.request.model.model_id.clone();
+            let fault = faults.lookup(&selected);
             // 两条分支只负责装配 Recorder 与 Provider 流;
             // 事件消费(空闲超时看门狗、记录、错误规范化)对两者完全一致。
             let (recorder, _cancel_on_drop, mut stream): (CallRecorder, CancelOnDrop, ProviderStream) =
@@ -75,16 +90,23 @@ impl Provider for ProviderRouter {
                     let plan = plugins.plan_model(&selected).await?;
                     let recorder = start_recorder(&store, &invocation, &selected, &plan.model.display_name, ProviderType::Plugin, &plan.request_url, &plan.model.model_id).await?;
                     let guard = recorder.cancel_on_drop();
-                    let mut routed = invocation.clone();
-                    routed.request.model.display_name = Some(plan.model.display_name.clone());
-                    if let Some(tokens) = plan.model.max_output_tokens {
-                        routed.request.model.max_output_tokens.get_or_insert(tokens);
-                    }
-                    let provider: Arc<dyn Provider> = Arc::new(NormalizedProvider::new(Arc::new(PluginModelProvider {
-                        registry: plugins.clone(),
-                        recorder: recorder.clone(),
-                    })));
-                    (recorder, guard, provider.stream(routed, cancellation.clone()))
+                    let stream = if let Some(stream) = fault.as_ref().and_then(|rule| {
+                        rule.substitute(&recorder, &invocation.call_id, &cancellation)
+                    }) {
+                        stream
+                    } else {
+                        let mut routed = invocation.clone();
+                        routed.request.model.display_name = Some(plan.model.display_name.clone());
+                        if let Some(tokens) = plan.model.max_output_tokens {
+                            routed.request.model.max_output_tokens.get_or_insert(tokens);
+                        }
+                        let provider = NormalizedProvider::new(Arc::new(PluginModelProvider {
+                            registry: plugins.clone(),
+                            recorder: recorder.clone(),
+                        }));
+                        provider.stream(routed, cancellation.clone())
+                    };
+                    (recorder, guard, stream)
                 } else {
                     let mut routed = invocation.clone();
                     let model = store.configured_model(&selected).await?.ok_or_else(|| Error::Provider(format!("unknown model: {selected}")))?;
@@ -102,11 +124,15 @@ impl Provider for ProviderRouter {
                     routed.request.model.model_id = model.model_id.clone();
                     let recorder = start_recorder(&store, &routed, &model.model_hash, &model.display_name, provider_type, &request_url, &model.model_id).await?;
                     let guard = recorder.cancel_on_drop();
-                    let provider: Arc<dyn Provider> = if provider_type == ProviderType::Acp {
-                        Arc::new(NormalizedProvider::new(Arc::new(
+                    let stream = if let Some(stream) = fault.as_ref().and_then(|rule| {
+                        rule.substitute(&recorder, &invocation.call_id, &cancellation)
+                    }) {
+                        stream
+                    } else if provider_type == ProviderType::Acp {
+                        NormalizedProvider::new(Arc::new(
                             super::acp::AcpProvider::new(acp, acp_mcp.clone())
                                 .with_recorder(Some(recorder.clone())),
-                        )))
+                        )).stream(routed, cancellation.clone())
                     } else {
                         let config = ProviderConfig {
                             kind: provider_kind(provider_type),
@@ -124,9 +150,9 @@ impl Provider for ProviderRouter {
                                 Err(error)?
                             }
                         };
-                        build_observed(&config, recorder.clone(), client)?
+                        build_observed(&config, recorder.clone(), client)?.stream(routed, cancellation.clone())
                     };
-                    (recorder, guard, provider.stream(routed, cancellation.clone()))
+                    (recorder, guard, stream)
                 };
 
             let stream_started = std::time::Instant::now();
@@ -139,7 +165,19 @@ impl Provider for ProviderRouter {
             let mut last_event_time = std::time::Instant::now();
             let mut event_count: u64 = 0;
             loop {
-                let event = match next_provider_event(&mut stream, stream_idle_timeout).await {
+                let event = match if fault.as_ref().is_some_and(|rule| rule.mode() != FaultMode::Stall) {
+                    // Synthetic streams own their clock. In particular, timeout drills
+                    // stay pending until the caller cancels, not until the idle watchdog.
+                    Ok(stream.next().await)
+                } else if fault.is_some() {
+                    tokio::select! {
+                        biased;
+                        _ = cancellation.cancelled() => Ok(None),
+                        event = next_provider_event(&mut stream, stream_idle_timeout) => event,
+                    }
+                } else {
+                    next_provider_event(&mut stream, stream_idle_timeout).await
+                } {
                     Ok(Some(event)) => event,
                     Ok(None) => break,
                     Err(_) => {
@@ -155,6 +193,11 @@ impl Provider for ProviderRouter {
                         Err(error)
                     }
                 };
+                if let Some(rule) = fault.as_ref() {
+                    if !rule.before_event(&cancellation).await {
+                        break;
+                    }
+                }
                 let now = std::time::Instant::now();
                 let gap_ms = now.duration_since(last_event_time).as_millis() as u64;
                 let elapsed_ms = now.duration_since(stream_started).as_millis() as u64;

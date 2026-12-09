@@ -2,8 +2,10 @@
 import type { EChartsCoreOption } from "echarts/core";
 import { useMemo } from "react";
 import type { LlmCall } from "../../shared/api";
-import { Card } from "../../shared/ui/Card";
+import { StatCard } from "../../shared/ui/StatCard";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import { TitledCard } from "../../shared/ui/TitledCard";
+import { useChartTheme } from "../../shared/theme/useChartTheme";
 import { EChart } from "../home/charts/EChart";
 import { cacheMetrics, callTokens, median } from "./callMetrics";
 import { compactTokens, duration, isFailed, outputSpeed, tokenColors, tokenLabel, type TokenPart } from "./tokenParts";
@@ -40,7 +42,7 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
   ];
 
   const colors = tokenColors(dark);
-  const muted = dark ? "#ffffff80" : "#00000080";
+  const {muted,pointer,grid,line} = useChartTheme(dark);
   const dense = ordered.length > DENSE_BARS;
   const option = useMemo<EChartsCoreOption>(() => ({
     animation: false,
@@ -56,7 +58,7 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
       borderColor: "var(--vscode-editorHoverWidget-border)",
       textStyle: { color: "var(--vscode-foreground)" },
       extraCssText: "border-radius: 8px; box-shadow: var(--oa-tooltip-shadow); line-height: 1.6; font-size: var(--call-chart-tooltip-font-size);",
-      axisPointer: { type: "shadow", shadowStyle: { color: dark ? "#ffffff10" : "#0000000a" } },
+      axisPointer: { type: "shadow", shadowStyle: { color: pointer } },
       formatter: (params: unknown) => {
         const index = (params as TooltipItem[])[0]?.dataIndex;
         if (index === undefined || !ordered[index]) return "";
@@ -69,21 +71,21 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
         }).join("");
         return `<div style="opacity:.7">${callTimelineHeading(call.created_at_ms, call.display_name)}</div>`
           + rows
-          + `<div style="display:flex;justify-content:space-between;margin-top:4px;padding-top:4px;border-top:1px solid ${dark ? "#ffffff1a" : "#0000001a"}"><span>${t("上下文")}</span><b>${context.toLocaleString()}</b></div>`;
+          + `<div style="display:flex;justify-content:space-between;margin-top:4px;padding-top:4px;border-top:1px solid ${line}"><span>${t("上下文")}</span><b>${context.toLocaleString()}</b></div>`;
       },
     },
     xAxis: {
       type: "category",
       data: ordered.map(call => new Date(call.created_at_ms).toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit" })),
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: dark ? "#ffffff1f" : "#0000001f" } },
+      axisLine: { lineStyle: { color: line } },
       axisLabel: { color: muted, hideOverlap: true, margin: 10 },
     },
     yAxis: {
       type: "value",
       splitNumber: 4,
       axisLabel: { color: muted, formatter: (value: number) => compactTokens(value) },
-      splitLine: { lineStyle: { color: dark ? "#ffffff12" : "#00000010" } },
+      splitLine: { lineStyle: { color: grid } },
     },
     series: INPUT_PARTS.map((part, index) => ({
       name: tokenLabel(part),
@@ -97,20 +99,15 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
       emphasis: { focus: "series" },
       data: samples.map(sample => sample[part] ?? 0),
     })),
-  }), [colors, dark, dense, muted, ordered, samples]);
+  }), [colors, dense, grid, line, muted, ordered, pointer, samples]);
 
   return <div className={styles.root}>
-    <Card className={styles.tiles}>
-      {tiles.map(([label, value, detail]) => <div key={label} className={styles.tile}>
-        <span className={styles.label}>{label}</span>
-        <strong className={styles.value}>{value}</strong>
-        <small className={styles.detail}>{detail}</small>
-      </div>)}
-    </Card>
+    <div className={styles.tiles}>{tiles.map(([label,value,detail])=>
+      <StatCard key={label} label={label} value={value} detail={detail}/>)}</div>
     <TitledCard title={t("本页上下文走势")}>
       {samples.length > 0
         ? <EChart option={option} className={styles.chart} />
-        : <div className={styles.empty}>{t("暂无上下文数据")}</div>}
+        : <EmptyState>{t("暂无上下文数据")}</EmptyState>}
     </TitledCard>
   </div>;
 }

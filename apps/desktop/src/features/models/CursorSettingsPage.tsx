@@ -11,6 +11,7 @@ import { PageContent } from "../../shell/layout/PageContent";
 import { AcpPage, acpGroupName, acpSummary, useAcpCatalog } from "./AcpProvider";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { MagpiePage, magpieGroupName, magpieSummary, useMagpieCatalog } from "./MagpieProvider";
+import { ProviderWorkbench } from "./ProviderWorkbench";
 import { ProviderList, protocolLabel } from "./ProviderList";
 import { ProviderPage } from "./ProviderPage";
 import { ProviderIcon, ProviderTitle } from "./ProviderParts";
@@ -389,6 +390,7 @@ export function CursorSettingsPage() {
   </TooltipTrigger>;
 
   return <>
+    <ProviderWorkbench models={models} targets={testTargets}/>
     <PageActions position="left">
       <div className={styles.takeoverActions}>
         <span className={styles.takeoverStatus}>{cursorTakenOver ? t("已接管") : t("未接管")}</span>

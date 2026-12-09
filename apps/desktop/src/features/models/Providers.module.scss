@@ -285,28 +285,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.textButton {
-  flex: none;
-  padding: 2px 6px;
-  color: var(--vscode-textLink-foreground);
-  background: none;
-  border: 0;
-  border-radius: 4px;
-  font-size: type.$font-size-2xs;
-  cursor: pointer;
-
-  &:hover { background: var(--vscode-list-hoverBackground); }
-}
-
-// --- Empty and intro states ------------------------------------------------
-
-.empty {
-  padding: 28px 16px;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-xs;
-  text-align: center;
-}
-
 .intro {
   display: flex;
   flex-direction: column;

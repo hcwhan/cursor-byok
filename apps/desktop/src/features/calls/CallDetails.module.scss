@@ -133,21 +133,6 @@
 
 .spacer { flex: 1 1 auto; }
 
-.textButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-  color: var(--vscode-descriptionForeground);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  font-size: type.$font-size-2xs;
-  text-decoration: none;
-
-  &:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
-}
-
 .headers,
 .emptyBody {
   padding: 10px 12px;

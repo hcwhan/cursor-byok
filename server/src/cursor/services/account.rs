@@ -1,6 +1,6 @@
 //! Implements Cursor account information services.
 use axum::{
-    body::{to_bytes, Body},
+    body::Body,
     extract::Extension,
     http::{header, HeaderValue, Request, Response},
 };
@@ -9,7 +9,10 @@ use serde_json::Value;
 
 use crate::{api::cursor::proxy, local_app, Result};
 
-use super::entitlement::FreeEntitlementCache;
+use super::{
+    compatibility::respond::{consume_body, json, proto},
+    entitlement::FreeEntitlementCache,
+};
 
 const LOCAL_AUTH_ID: &str = "cursor-local-user";
 const LOCAL_EMAIL: &str = "cursor@ai.com";
@@ -375,38 +378,6 @@ async fn local_or_forward(
         return local();
     }
     proxy::forward(Extension(upstream), request).await
-}
-
-async fn consume_body(request: Request<Body>) -> Result<()> {
-    to_bytes(request.into_body(), usize::MAX)
-        .await
-        .map_err(|error| crate::Error::Protocol(format!("cannot read request body: {error}")))?;
-    Ok(())
-}
-
-fn proto(message: impl Message) -> Result<Response<Body>> {
-    response("application/proto", message.encode_to_vec())
-}
-
-fn json(value: Value) -> Result<Response<Body>> {
-    response("application/json", serde_json::to_vec(&value)?)
-}
-
-fn response(content_type: &'static str, body: Vec<u8>) -> Result<Response<Body>> {
-    let length = body.len();
-    let mut response = Response::new(Body::from(body));
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        axum::http::HeaderValue::from_static(content_type),
-    );
-    response.headers_mut().insert(
-        header::CONTENT_LENGTH,
-        length
-            .to_string()
-            .parse()
-            .expect("body length is always a valid header value"),
-    );
-    Ok(response)
 }
 
 fn ultra_profile() -> Value {

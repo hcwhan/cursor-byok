@@ -1,3 +1,4 @@
+import { TextButton } from "../../shared/ui/TextButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, pluginText, type CommitSettingsView } from "../../shared/api";
 import { commitPromptLocale } from "../../i18n/runtime";
@@ -173,12 +174,12 @@ export function CommitSettingsCard() {
     </div>
   ) : (
     <div className={styles.actionGroup}>
-      <button type="button" className={styles.textButton} disabled={!view} onClick={openPrompt}>
+      <TextButton  disabled={!view} onClick={openPrompt}>
         {t("提示词设置")}
-      </button>
-      <button type="button" className={styles.textButton} disabled={!view} onClick={editModel}>
+      </TextButton>
+      <TextButton  disabled={!view} onClick={editModel}>
         {t("编辑")}
-      </button>
+      </TextButton>
     </div>
   );
 

@@ -1,0 +1,49 @@
+@use "../../styles/typography" as type;
+.trigger kbd,
+.option kbd {
+  font: inherit;
+  font-family: var(--oa-code-font);
+  font-size: type.$font-size-2xs;
+}
+.lamp {
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 999px;
+}
+.body {
+  display: grid;
+  gap: var(--oa-space-2);
+  min-width: 0;
+}
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 34px;
+  gap: var(--oa-space-2);
+  border: 0;
+  background: none;
+  text-align: start;
+  padding: 0 var(--oa-space-2);
+  border-radius: 4px;
+}
+.option span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.option[aria-selected="true"] {
+  background: var(--oa-badge-accent);
+  box-shadow: inset 2px 0 var(--oa-accent);
+}
+.hint {
+  color: var(--oa-muted);
+  font-size: type.$font-size-2xs;
+}
+
+.trigger {
+  width: 100%;
+  justify-content: space-between;
+}

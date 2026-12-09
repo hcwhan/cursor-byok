@@ -1,7 +1,6 @@
 //! Implements the Anthropic provider adapter.
 use async_stream::try_stream;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::{
@@ -10,40 +9,19 @@ use std::{
 };
 
 use crate::{
-    config::ProviderConfig,
+    config::ProviderKind,
     model::{ContentPart, ModelInvocation, ProjectedContent, ProjectedMessage, Role, Usage},
     Error, Result,
 };
 
 use super::{
-    attempt::{send_once, Attempt},
-    map_sse_error, merge_extra_params, provider_event_error,
-    recorder::recorded_headers,
-    CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
+    attempt::Attempt, event_json, merge_extra_params, send_json, sse_events, FinishReason,
+    ModelEvent, Provider, ProviderStream,
 };
 
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 65_000;
 
-pub struct AnthropicProvider {
-    client: reqwest::Client,
-    config: ProviderConfig,
-    recorder: Option<CallRecorder>,
-}
-
-impl AnthropicProvider {
-    pub fn new(client: reqwest::Client, config: ProviderConfig) -> Self {
-        Self {
-            client,
-            config,
-            recorder: None,
-        }
-    }
-
-    pub fn with_recorder(mut self, recorder: Option<CallRecorder>) -> Self {
-        self.recorder = recorder;
-        self
-    }
-}
+http_provider!(AnthropicProvider);
 
 impl Provider for AnthropicProvider {
     fn stream(
@@ -66,12 +44,14 @@ impl Provider for AnthropicProvider {
             let max_tokens = request.model.max_output_tokens.or(config.max_output_tokens)
                 .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
             let mut body = json!({
-                "model": request.model.model_id, "system": system, "messages": messages,
+                "model": request.model.model_id, "system": null, "messages": null,
                 "max_tokens": max_tokens, "stream": true
             });
+            body["messages"] = Value::Array(messages);
+            body["system"] = system;
             if !request.prompt.tools.is_empty() {
                 let tool_count = request.prompt.tools.len();
-                body["tools"] = json!(request.prompt.tools.iter().enumerate().map(|(index, tool)| {
+                body["tools"] = Value::Array(request.prompt.tools.iter().enumerate().map(|(index, tool)| {
                     let mut value = json!({
                         "name": tool.name, "description": tool.description, "input_schema": tool.parameters
                     });
@@ -79,65 +59,28 @@ impl Provider for AnthropicProvider {
                         value["cache_control"] = cache_control();
                     }
                     value
-                }).collect::<Vec<_>>());
+                }).collect());
             }
             apply_model(&mut body, &request.model)?;
             merge_extra_params(&mut body, &request.model.extra_params)?;
-            let request_headers = recorded_headers(
-                &config,
-                &[("content-type", "application/json"), ("anthropic-version", "2023-06-01")],
-            );
             // A gateway that rejected the ttl once keeps rejecting it; skip the
             // field for every later call on this endpoint.
             let ttl_accepted = !ttl_unsupported(&config.request_url);
             if !ttl_accepted {
                 strip_cache_ttl(&mut body);
             }
-            if let Some(recorder) = &recorder {
-                recorder.request(request_headers.clone(), &body).await?;
-            }
-            let attempt = send_once(
-                "Anthropic",
-                || client.post(&config.request_url)
-                    .header("x-api-key", &config.api_key).header("anthropic-version", "2023-06-01")
-                    .headers(config.custom_headers.clone())
-                    .json(&body),
-                &cancellation,
-                recorder.as_ref(),
-            ).await;
+            let attempt = send_json(ProviderKind::Anthropic, &client, &config, &body, &cancellation, recorder.as_ref()).await;
             let attempt = match attempt {
                 Err(error) if ttl_accepted && ttl_rejected(&error) => {
                     ttl_mark_unsupported(&config.request_url);
                     strip_cache_ttl(&mut body);
-                    if let Some(recorder) = &recorder {
-                        recorder.request(request_headers.clone(), &body).await?;
-                    }
-                    send_once(
-                        "Anthropic",
-                        || client.post(&config.request_url)
-                            .header("x-api-key", &config.api_key).header("anthropic-version", "2023-06-01")
-                            .headers(config.custom_headers.clone())
-                            .json(&body),
-                        &cancellation,
-                        recorder.as_ref(),
-                    ).await?
+                    send_json(ProviderKind::Anthropic, &client, &config, &body, &cancellation, recorder.as_ref()).await?
                 }
                 attempt => attempt?,
             };
             let Attempt::Response(response) = attempt else { return };
             yield ModelEvent::Start { model_call_id: call_id };
-            let chunk_recorder = recorder.clone();
-            let chunks = response.bytes_stream()
-                .map(|chunk| chunk.map_err(Error::from))
-                .then(move |chunk| {
-                    let recorder = chunk_recorder.clone();
-                    async move {
-                        let chunk = chunk?;
-                        if let Some(recorder) = recorder { recorder.response_chunk(&chunk).await?; }
-                        Ok::<_, Error>(chunk)
-                    }
-                });
-            let source = chunks.eventsource();
+            let source = sse_events("Anthropic", response, recorder.as_ref());
             futures_util::pin_mut!(source);
             let mut block_types = std::collections::BTreeMap::<usize, String>::new();
             let mut thinking_text = std::collections::HashMap::<usize, String>::new();
@@ -153,11 +96,8 @@ impl Provider for AnthropicProvider {
                 _ = cancellation.cancelled() => { return; }
                 event = source.next() => event,
             } {
-                let event = event.map_err(|error| map_sse_error("Anthropic", error))?;
-                let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("Anthropic", &value) {
-                    Err(error)?;
-                }
+                let event = event?;
+                let mut value = event_json("Anthropic", &event.data)?;
                 let data_kind = value.get("type").and_then(Value::as_str);
                 let kind = match event.event.as_str() {
                     "" | "message" => data_kind.unwrap_or(event.event.as_str()),
@@ -180,7 +120,7 @@ impl Provider for AnthropicProvider {
                                 thinking_signatures.insert(index, String::new());
                                 yield ModelEvent::ThinkingStart;
                             }
-                            "redacted_thinking" => thinking_blocks.push(block.clone()),
+                            "redacted_thinking" => thinking_blocks.push(value["content_block"].take()),
                             "tool_use" => {
                                 saw_tool = true;
                                 yield ModelEvent::ToolCallStart {
@@ -228,7 +168,7 @@ impl Provider for AnthropicProvider {
                     "content_block_stop" => {
                         let index = required_u64(&value, "index")? as usize;
                         if let Some(kind) = block_types.remove(&index) {
-                            for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
+                            if let Some(event) = close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
                                 yield event;
                             }
                         }
@@ -256,7 +196,7 @@ impl Provider for AnthropicProvider {
                     }
                     "message_stop" => {
                         for (index, kind) in std::mem::take(&mut block_types) {
-                            for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
+                            if let Some(event) = close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
                                 yield event;
                             }
                         }
@@ -279,7 +219,7 @@ impl Provider for AnthropicProvider {
             }
             if !terminal && finish.is_some() {
                 for (index, kind) in std::mem::take(&mut block_types) {
-                    for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
+                    if let Some(event) = close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
                         yield event;
                     }
                 }
@@ -327,9 +267,9 @@ fn close_anthropic_block(
     thinking_text: &mut std::collections::HashMap<usize, String>,
     thinking_signatures: &mut std::collections::HashMap<usize, String>,
     thinking_blocks: &mut Vec<Value>,
-) -> Vec<ModelEvent> {
+) -> Option<ModelEvent> {
     match kind {
-        "text" => vec![ModelEvent::TextEnd],
+        "text" => Some(ModelEvent::TextEnd),
         "thinking" => {
             let thinking = thinking_text.remove(&index).unwrap_or_default();
             let signature = thinking_signatures.remove(&index).unwrap_or_default();
@@ -340,10 +280,10 @@ fn close_anthropic_block(
                     "signature": signature,
                 }));
             }
-            vec![ModelEvent::ThinkingEnd]
+            Some(ModelEvent::ThinkingEnd)
         }
-        "tool_use" => vec![ModelEvent::ToolCallEnd { index }],
-        _ => Vec::new(),
+        "tool_use" => Some(ModelEvent::ToolCallEnd { index }),
+        _ => None,
     }
 }
 
@@ -640,6 +580,7 @@ fn context_input_tokens(usage: &Usage) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ProviderConfig;
     use crate::model::{
         project_messages, MessageContent, ModelRequest, ModelSpec, PromptSpec, ToolCallContent,
         ToolResultContent,

@@ -1,4 +1,5 @@
 //! Built-in semantic-search entry in the plugin list; toggles the tool and installs the Cursor workspace-search extension.
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useEffect, useState } from "react";
 import { api } from "../../shared/api";
 import { appStore, useAppStore } from "../../shared/store/appStore";
@@ -61,18 +62,18 @@ export function WorkspaceSearchEntry() {
 
   const stateBadge =
     entry.kind === "current" ? (
-      <span className={`${styles.stateBadge} ${styles.stateReady}`}>
+      <StatusBadge tone="success">
         {t("已安装 v{version}", { version: versionOrQuestion(entry.version) })}
-      </span>
+      </StatusBadge>
     ) : entry.kind === "outdated" ? (
-      <span className={`${styles.stateBadge} ${styles.stateAttention}`}>
+      <StatusBadge tone="warn">
         {t("可更新 v{installed} → v{expected}", {
           installed: versionOrQuestion(entry.installed),
           expected: entry.expected,
         })}
-      </span>
+      </StatusBadge>
     ) : entry.kind === "missing" ? (
-      <span className={`${styles.stateBadge} ${styles.stateAttention}`}>{t("未安装")}</span>
+      <StatusBadge tone="warn">{t("未安装")}</StatusBadge>
     ) : null;
 
   const note = missingCli

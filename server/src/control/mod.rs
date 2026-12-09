@@ -2,6 +2,8 @@
 mod acp;
 mod browser_devtools;
 mod calls;
+mod diagnostics;
+mod faults;
 mod harness;
 mod magpie;
 mod migration;
@@ -9,9 +11,11 @@ mod model_prices;
 mod models;
 mod overview;
 mod plugins;
+mod presets;
 mod remote;
 mod service;
 mod settings;
+mod snapshot;
 
 use axum::{
     body::{to_bytes, Body},
@@ -157,6 +161,16 @@ pub fn api_router(service: ControlService) -> Router {
         )
         .route("/__byok-api__/api/models/order", put(models::reorder))
         .route("/__byok-api__/api/overview", get(overview::get))
+        .route("/__byok-api__/api/snapshot", get(snapshot::get))
+        .route("/__byok-api__/api/provider/faults", get(faults::list).put(faults::update))
+        .route("/__byok-api__/api/provider/faults/{model_hash}", axum::routing::delete(faults::remove))
+        .route("/__byok-api__/api/provider/faults/clear", post(faults::clear))
+        .route("/__byok-api__/api/provider/presets", get(presets::list).post(presets::create))
+        .route("/__byok-api__/api/provider/presets/{id}", put(presets::update).delete(presets::remove))
+        .route("/__byok-api__/api/provider/presets/{id}/activate", post(presets::activate))
+        .route("/__byok-api__/api/llm-calls/{call_id}/flame", get(diagnostics::flame))
+        .route("/__byok-api__/api/conversations/{conversation_id}/cost", get(diagnostics::cost))
+        .route("/__byok-api__/api/conversations/{conversation_id}/diagnostic-pack", get(diagnostics::diagnostic_pack))
         .route(
             "/__byok-api__/api/models/{model_hash}",
             put(models::update).delete(models::remove),

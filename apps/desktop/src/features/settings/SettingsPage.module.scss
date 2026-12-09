@@ -48,14 +48,6 @@
   flex-shrink: 0;
 }
 
-.textButton {
-  padding: 4px;
-  color: var(--vscode-textLink-foreground);
-  background: transparent;
-  border: 0;
-
-  &:hover { color: var(--vscode-textLink-activeForeground); }
-}
 
 .importRow {
   display: flex;

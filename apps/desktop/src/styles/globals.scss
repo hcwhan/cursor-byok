@@ -1,5 +1,6 @@
 @use "./typography" as type;
 @use "./themes";
+@use "./tokens";
 
 @font-face {
   font-family: "PingFang Medium";

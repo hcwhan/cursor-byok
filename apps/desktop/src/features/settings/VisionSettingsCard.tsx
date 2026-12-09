@@ -1,3 +1,4 @@
+import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
 import { api, pluginText, type VisionSettings } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
@@ -56,7 +57,7 @@ export function VisionSettingsCard() {
   return <TitledCard title={t("图片识别")} action={draft ? <div className={styles.actionGroup}>
     <Button size="small" disabled={saving} onClick={() => setDraft(null)}>{t("取消")}</Button>
     <Button size="small" variant="primary" disabled={!canSave || saving} onClick={() => void save()}>{t("保存")}</Button>
-  </div> : <button className={styles.textButton} disabled={!saved} onClick={() => setDraft(saved)}>{t("编辑")}</button>}>
+  </div> : <TextButton  disabled={!saved} onClick={() => setDraft(saved)}>{t("编辑")}</TextButton>}>
     <div className={styles.content}>
       <div className={styles.row}>
         <div className={styles.details}>

@@ -1,10 +1,6 @@
 //! Overview stat cards: one headline number per metric with its trend over the selected range.
-import type { ReactNode } from "react";
 import type { OverviewBucket, OverviewGranularity, OverviewMetrics } from "../../../shared/api";
-import { Card } from "../../../shared/ui/Card";
-import { Icon } from "../../../shared/ui/Icon";
-import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
-import { informationOutlineIcon } from "../../../shared/ui/icons";
+import { StatCard } from "../../../shared/ui/StatCard";
 import { formatCompactInteger, formatInteger, formatMoney } from "../../../shared/utils/numberFormat";
 import { metricSeries, primaryCurrency } from "./overviewSeries";
 import { Sparkline } from "./Sparkline";
@@ -30,48 +26,6 @@ function formatLatency(ms: number) {
 
 function formatSpeed(value: number) {
   return `${value.toFixed(value < 100 ? 1 : 0)} tok/s`;
-}
-
-function elementAnchor(element: HTMLElement): TooltipAnchor {
-  return {
-    contextElement: element,
-    getBoundingClientRect: () => element.getBoundingClientRect(),
-  };
-}
-
-function InfoTooltip({ content }: { content: string }) {
-  const { show, hide } = useTooltip();
-  const open = (element: HTMLElement) => show(elementAnchor(element), undefined, <div className={styles.tooltipText}>{content}</div>);
-
-  return <button
-    type="button"
-    className={styles.info}
-    aria-label={t("查看说明")}
-    onMouseEnter={(event) => open(event.currentTarget)}
-    onMouseLeave={hide}
-    onFocus={(event) => open(event.currentTarget)}
-    onBlur={hide}
-  ><Icon icon={informationOutlineIcon} size="1em" /></button>;
-}
-
-function StatCard({ label, info, value, valueTitle, detail, detailTone, trend }: {
-  label: string;
-  info?: string;
-  value: string;
-  valueTitle?: string;
-  detail: ReactNode;
-  detailTone?: "muted" | "warning" | "danger";
-  trend: ReactNode;
-}) {
-  return <Card as="article" className={styles.card}>
-    <div className={styles.label}>
-      <span>{label}</span>
-      {info && <InfoTooltip content={info} />}
-    </div>
-    <div className={styles.value} title={valueTitle ?? value}>{value}</div>
-    <div className={`${styles.detail} ${detailTone === "warning" ? styles.detailWarning : detailTone === "danger" ? styles.detailDanger : ""}`}>{detail}</div>
-    {trend}
-  </Card>;
 }
 
 export function HomeMetrics({ metrics, series, granularity }: {

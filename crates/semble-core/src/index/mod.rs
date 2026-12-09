@@ -7,7 +7,9 @@ mod lexical;
 mod snapshot;
 mod typed_definitions;
 
-pub(crate) use bm25::{lexical_document, Bm25Index, Bm25Match};
+#[cfg(test)]
+pub(crate) use bm25::lexical_document;
+pub(crate) use bm25::{Bm25Index, Bm25Match};
 pub use builder::IndexRepository;
 pub use lexical::{extract_definitions, tokenize, SymbolIndex};
 pub use snapshot::{

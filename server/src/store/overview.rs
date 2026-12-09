@@ -3,14 +3,15 @@
 use std::collections::BTreeMap;
 
 use chrono::Utc;
-use sqlx::{query::Query, sqlite::SqliteArguments, Row, Sqlite};
+use serde::Serialize;
+use sqlx::{query::Query, sqlite::SqliteArguments, Row, Sqlite, SqliteConnection};
 
 use crate::{
     model::{CurrencyCost, Overview, OverviewBucket, OverviewGranularity, OverviewMetrics},
     Result,
 };
 
-use super::{Store, MODEL_TEST_CALL_PREFIX};
+use super::{llm_calls::CALL_DIAGNOSIS, Store, MODEL_TEST_CALL_PREFIX};
 
 const OVERVIEW_DAYS: u64 = 365;
 const MAX_RANGE_BUCKETS: i64 = 60;
@@ -26,20 +27,42 @@ const SPEED_SQL: &str = "CASE WHEN c.output_tokens IS NOT NULL AND c.duration_ms
 
 /// Non-cached input: Anthropic reports it directly, other protocols include
 /// cache traffic inside `input_tokens`.
-const FRESH_INPUT_SQL: &str = "CASE
+pub(super) const FRESH_INPUT_SQL: &str = "CASE
     WHEN c.request_type = 'anthropic' THEN MAX(0, COALESCE(c.input_tokens, 0))
     ELSE MAX(0, COALESCE(c.input_tokens, 0)
         - COALESCE(c.cache_read_tokens, 0)
         - COALESCE(c.cache_write_tokens, 0))
  END";
 
-fn cost_sql() -> String {
+pub(super) fn cost_sql() -> String {
     format!(
         "(({FRESH_INPUT_SQL}) * p.input_per_million
           + COALESCE(c.cache_read_tokens, 0) * COALESCE(p.cache_read_per_million, p.input_per_million)
           + COALESCE(c.cache_write_tokens, 0) * COALESCE(p.cache_write_per_million, p.input_per_million)
           + COALESCE(c.output_tokens, 0) * p.output_per_million) / 1000000.0"
     )
+}
+
+// The pricing schema admits exactly two currencies. A filtered sum is NULL
+// for an absent currency, unlike a configured price that happens to total zero.
+fn overview_cost_columns(cost: &str) -> String {
+    format!(
+        "SUM({cost}) FILTER (WHERE p.currency = 'CNY') AS cost_cny,
+         SUM({cost}) FILTER (WHERE p.currency = 'USD') AS cost_usd"
+    )
+}
+
+fn overview_costs(row: &sqlx::sqlite::SqliteRow) -> Result<Vec<CurrencyCost>> {
+    let mut costs = Vec::new();
+    for (currency, column) in [("CNY", "cost_cny"), ("USD", "cost_usd")] {
+        if let Some(amount) = row.try_get(column)? {
+            costs.push(CurrencyCost {
+                currency: currency.into(),
+                amount,
+            });
+        }
+    }
+    Ok(costs)
 }
 
 #[derive(Clone, Copy)]
@@ -92,7 +115,145 @@ impl<'q> CallFilter<'q> {
     }
 }
 
+#[derive(Default, sqlx::FromRow)]
+pub(crate) struct ProviderWindow {
+    pub(crate) calls_24h: i64,
+    pub(crate) success_rate_24h: Option<f64>,
+    pub(crate) p50_ttft_ms_24h: Option<i64>,
+    pub(crate) p95_ttft_ms_24h: Option<i64>,
+    pub(crate) cache_read_ratio_24h: Option<f64>,
+    pub(crate) total_tokens_24h: i64,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(crate) struct ErrorSample {
+    pub(crate) error_kind: String,
+    count: i64,
+    pub(crate) sample_call_id: String,
+    pub(crate) sample_message: Option<String>,
+    #[serde(skip)]
+    pub(crate) headers_json: Option<String>,
+    #[serde(skip)]
+    pub(crate) request_url: String,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(crate) struct ActivityWindow {
+    running_runs: i64,
+    running_calls: i64,
+    calls_1h: i64,
+    calls_24h: i64,
+    error_calls_24h: i64,
+    active_conversations_1h: i64,
+    #[sqlx(skip)]
+    pub(crate) top_errors_24h: Vec<ErrorSample>,
+}
+
 impl Store {
+    pub(crate) async fn snapshot_provider_window(
+        tx: &mut SqliteConnection,
+        now: i64,
+    ) -> Result<BTreeMap<String, ProviderWindow>> {
+        let sql = format!(
+            "WITH recent AS MATERIALIZED (
+                SELECT model_hash, status, ttft_ms, {FRESH_INPUT_SQL} AS fresh_input,
+                    max(COALESCE(cache_read_tokens, 0), 0) AS cache_read,
+                    max(COALESCE(cache_write_tokens, 0), 0) AS cache_write,
+                    max(COALESCE(output_tokens, 0), 0) AS output,
+                    total_tokens
+                FROM llm_calls c
+                WHERE created_at_ms BETWEEN ?1 AND ?2 AND model_hash IS NOT NULL
+                    AND call_id NOT LIKE ?3 || '%'
+             ), usage AS (
+                SELECT model_hash, COUNT(*) AS calls_24h,
+                    SUM(status = 'completed') * 1.0 / NULLIF(SUM(status != 'running'), 0)
+                        AS success_rate_24h,
+                    SUM(cache_read) * 1.0 / NULLIF(SUM(fresh_input + cache_read + cache_write), 0)
+                        AS cache_read_ratio_24h,
+                    SUM(COALESCE(total_tokens, fresh_input + cache_read + cache_write + output))
+                        AS total_tokens_24h
+                FROM recent GROUP BY model_hash
+             ), latencies AS (
+                SELECT model_hash, ttft_ms,
+                    ROW_NUMBER() OVER (PARTITION BY model_hash ORDER BY ttft_ms) AS rank,
+                    COUNT(*) OVER (PARTITION BY model_hash) AS samples
+                FROM recent WHERE ttft_ms IS NOT NULL
+             ), percentiles AS (
+                SELECT model_hash,
+                    MAX(CASE WHEN rank = (samples + 1) / 2 THEN ttft_ms END) AS p50_ttft_ms_24h,
+                    MAX(CASE WHEN rank = (samples * 95 + 99) / 100 THEN ttft_ms END) AS p95_ttft_ms_24h
+                FROM latencies GROUP BY model_hash
+             )
+             SELECT usage.model_hash, calls_24h, success_rate_24h, p50_ttft_ms_24h,
+                p95_ttft_ms_24h, cache_read_ratio_24h, total_tokens_24h
+             FROM usage LEFT JOIN percentiles USING (model_hash)"
+        );
+        let rows = sqlx::query(&sql)
+            .bind(now.saturating_sub(DAY_MS))
+            .bind(now)
+            .bind(MODEL_TEST_CALL_PREFIX)
+            .fetch_all(tx)
+            .await?;
+        use sqlx::FromRow;
+        rows.iter()
+            .map(|row| Ok((row.try_get("model_hash")?, ProviderWindow::from_row(row)?)))
+            .collect()
+    }
+
+    pub(crate) async fn snapshot_activity(
+        tx: &mut SqliteConnection,
+        now: i64,
+    ) -> Result<ActivityWindow> {
+        let mut activity = sqlx::query_as::<_, ActivityWindow>(
+            "SELECT (SELECT COUNT(*) FROM runs WHERE status = 'running') AS running_runs,
+                (SELECT COUNT(*) FROM llm_calls WHERE status = 'running'
+                    AND call_id NOT LIKE ?4 || '%') AS running_calls,
+                COALESCE(SUM(created_at_ms >= ?3), 0) AS calls_1h,
+                COUNT(*) AS calls_24h,
+                COALESCE(SUM(status IN ('error', 'failed')), 0) AS error_calls_24h,
+                COUNT(DISTINCT CASE WHEN created_at_ms >= ?3 AND conversation_id != ''
+                    THEN conversation_id END) AS active_conversations_1h
+             FROM llm_calls
+             WHERE created_at_ms BETWEEN ?1 AND ?2 AND call_id NOT LIKE ?4 || '%'",
+        )
+        .bind(now.saturating_sub(DAY_MS))
+        .bind(now)
+        .bind(now.saturating_sub(HOUR_MS))
+        .bind(MODEL_TEST_CALL_PREFIX)
+        .fetch_one(&mut *tx)
+        .await?;
+        let sql = format!(
+            "WITH errors AS (
+                SELECT call_id, created_at_ms, error_message, {CALL_DIAGNOSIS} AS diagnosis
+                FROM llm_calls WHERE created_at_ms BETWEEN ?1 AND ?2
+                   AND status IN ('error', 'failed') AND call_id NOT LIKE ?3 || '%'
+             ), samples AS (
+                SELECT diagnosis AS error_kind,
+                    COUNT(*) OVER (PARTITION BY diagnosis) AS count,
+                    call_id AS sample_call_id, error_message AS sample_message,
+                    ROW_NUMBER() OVER (PARTITION BY diagnosis
+                        ORDER BY created_at_ms DESC, call_id DESC) AS rank
+                FROM errors
+             ), leading AS (
+                SELECT error_kind, count, sample_call_id, sample_message FROM samples
+                WHERE rank = 1 ORDER BY count DESC, error_kind LIMIT 8
+             )
+             SELECT leading.error_kind, leading.count, leading.sample_call_id,
+                leading.sample_message, r.headers_json, c.request_url
+             FROM leading
+             JOIN llm_calls c ON c.call_id = leading.sample_call_id
+             LEFT JOIN llm_call_requests r ON r.call_id = leading.sample_call_id
+             ORDER BY leading.count DESC, leading.error_kind"
+        );
+        activity.top_errors_24h = sqlx::query_as(&sql)
+            .bind(now.saturating_sub(DAY_MS))
+            .bind(now)
+            .bind(MODEL_TEST_CALL_PREFIX)
+            .fetch_all(tx)
+            .await?;
+        Ok(activity)
+    }
+
     pub async fn overview(
         &self,
         start_ms: Option<i64>,
@@ -108,73 +269,34 @@ impl Store {
             models: model_hashes,
         };
         let predicate = filter.predicate();
+        let cost_columns = overview_cost_columns(&cost_sql());
         let call_sql = format!(
             "SELECT
-                COUNT(*) AS llm_calls,
+                COALESCE(SUM(c.status != 'running'), 0) AS llm_calls,
                 COALESCE(SUM(c.status = 'completed'), 0) AS successful_calls,
-                COALESCE(SUM(c.status != 'completed'), 0) AS failed_calls,
-                AVG(c.ttft_ms) AS avg_ttft_ms,
-                AVG({SPEED_SQL}) AS output_tokens_per_second
+                COALESCE(SUM(c.status NOT IN ('running', 'completed')), 0) AS failed_calls,
+                AVG(CASE WHEN c.status != 'running' THEN c.ttft_ms END) AS avg_ttft_ms,
+                AVG(CASE WHEN c.status != 'running' THEN {SPEED_SQL} END) AS output_tokens_per_second,
+                COALESCE(SUM({FRESH_INPUT_SQL}), 0) AS input_tokens,
+                COALESCE(SUM(COALESCE(c.cache_read_tokens, 0)), 0) AS cache_read_tokens,
+                COALESCE(SUM(COALESCE(c.cache_write_tokens, 0)), 0) AS cache_write_tokens,
+                COALESCE(SUM(COALESCE(c.output_tokens, 0)), 0) AS output_tokens,
+                COUNT(*) FILTER (WHERE p.currency IS NULL) AS unpriced_calls,
+                {cost_columns}
              FROM llm_calls c
-             WHERE c.status != 'running' AND {predicate}"
+             LEFT JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
+             WHERE {predicate}"
         );
         let call_row = filter
             .bind(sqlx::query(&call_sql))
             .fetch_one(&mut *snapshot)
             .await?;
-        let token_sql = format!(
-            "SELECT
-                COALESCE(SUM({FRESH_INPUT_SQL}), 0) AS input_tokens,
-                COALESCE(SUM(COALESCE(c.cache_read_tokens, 0)), 0) AS cache_read_tokens,
-                COALESCE(SUM(COALESCE(c.cache_write_tokens, 0)), 0) AS cache_write_tokens,
-                COALESCE(SUM(COALESCE(c.output_tokens, 0)), 0) AS output_tokens
-             FROM llm_calls c
-             WHERE {predicate}"
-        );
-        let token_row = filter
-            .bind(sqlx::query(&token_sql))
-            .fetch_one(&mut *snapshot)
-            .await?;
 
-        let input_tokens = non_negative(token_row.try_get("input_tokens")?);
-        let cache_read_tokens = non_negative(token_row.try_get("cache_read_tokens")?);
-        let cache_write_tokens = non_negative(token_row.try_get("cache_write_tokens")?);
-        let output_tokens = non_negative(token_row.try_get("output_tokens")?);
+        let input_tokens = non_negative(call_row.try_get("input_tokens")?);
+        let cache_read_tokens = non_negative(call_row.try_get("cache_read_tokens")?);
+        let cache_write_tokens = non_negative(call_row.try_get("cache_write_tokens")?);
+        let output_tokens = non_negative(call_row.try_get("output_tokens")?);
         let prompt_tokens = saturating_sum(&[input_tokens, cache_read_tokens, cache_write_tokens]);
-
-        let totals_cost_sql = format!(
-            "SELECT p.currency AS currency, COALESCE(SUM({cost}), 0) AS amount
-             FROM llm_calls c
-             JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
-             WHERE {predicate}
-             GROUP BY p.currency
-             ORDER BY p.currency",
-            cost = cost_sql(),
-        );
-        let costs = filter
-            .bind(sqlx::query(&totals_cost_sql))
-            .fetch_all(&mut *snapshot)
-            .await?
-            .into_iter()
-            .map(|row| {
-                Ok(CurrencyCost {
-                    currency: row.try_get("currency")?,
-                    amount: row.try_get("amount")?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let unpriced_sql = format!(
-            "SELECT COUNT(*) AS unpriced FROM llm_calls c
-             WHERE NOT EXISTS (
-                SELECT 1 FROM model_prices p
-                WHERE p.provider_url = c.provider_url AND p.model_id = c.model_id)
-               AND {predicate}"
-        );
-        let unpriced_calls: i64 = filter
-            .bind(sqlx::query(&unpriced_sql))
-            .fetch_one(&mut *snapshot)
-            .await?
-            .try_get("unpriced")?;
 
         let metrics = OverviewMetrics {
             llm_calls: call_row.try_get("llm_calls")?,
@@ -186,8 +308,8 @@ impl Store {
             cache_read_tokens,
             cache_write_tokens,
             output_tokens,
-            costs,
-            unpriced_calls,
+            costs: overview_costs(&call_row)?,
+            unpriced_calls: call_row.try_get("unpriced_calls")?,
             avg_ttft_ms: call_row.try_get("avg_ttft_ms")?,
             output_tokens_per_second: call_row.try_get("output_tokens_per_second")?,
         };
@@ -212,8 +334,10 @@ impl Store {
                 COALESCE(SUM(c.status != 'running'), 0) AS calls,
                 COALESCE(SUM(c.status NOT IN ('running', 'completed')), 0) AS failed_calls,
                 AVG(CASE WHEN c.status != 'running' THEN c.ttft_ms END) AS avg_ttft_ms,
-                AVG(CASE WHEN c.status != 'running' THEN {SPEED_SQL} END) AS output_tokens_per_second
+                AVG(CASE WHEN c.status != 'running' THEN {SPEED_SQL} END) AS output_tokens_per_second,
+                {cost_columns}
              FROM llm_calls c
+             LEFT JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
              WHERE {predicate}
              GROUP BY bucket_start_ms"
         );
@@ -236,38 +360,12 @@ impl Store {
                         failed_calls: row.try_get("failed_calls")?,
                         avg_ttft_ms: row.try_get("avg_ttft_ms")?,
                         output_tokens_per_second: row.try_get("output_tokens_per_second")?,
-                        costs: Vec::new(),
+                        costs: overview_costs(&row)?,
                     },
                 ))
             })
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let series_cost_sql = format!(
-            "SELECT
-                (c.created_at_ms / {bucket_ms}) * {bucket_ms} AS bucket_start_ms,
-                p.currency AS currency,
-                SUM({cost}) AS amount
-             FROM llm_calls c
-             JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
-             WHERE {predicate}
-             GROUP BY bucket_start_ms, p.currency
-             ORDER BY p.currency",
-            cost = cost_sql(),
-        );
-        let series_costs = filter
-            .bind(sqlx::query(&series_cost_sql))
-            .fetch_all(&mut *snapshot)
-            .await?;
         snapshot.commit().await?;
-        for row in series_costs {
-            let bucket_start_ms: i64 = row.try_get("bucket_start_ms")?;
-            // A priced call always lands in a bucket the series query also saw.
-            if let Some(bucket) = recorded.get_mut(&bucket_start_ms) {
-                bucket.costs.push(CurrencyCost {
-                    currency: row.try_get("currency")?,
-                    amount: row.try_get("amount")?,
-                });
-            }
-        }
         let series = (0..bucket_count)
             .map(|offset| series_start_ms.saturating_add(offset.saturating_mul(bucket_ms)))
             .map(|bucket_start_ms| {

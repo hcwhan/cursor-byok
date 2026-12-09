@@ -23,9 +23,7 @@ use crate::{
     ContentType, Error, Result,
 };
 
-use super::{
-    function_anchors, lexical_document, typed_definitions, IndexSnapshot, IndexedFile, LoadedIndex,
-};
+use super::{function_anchors, typed_definitions, IndexSnapshot, IndexedFile, LoadedIndex};
 
 pub struct IndexRepository {
     config: SembleConfig,
@@ -39,6 +37,7 @@ const SEARCH_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 struct CachedIndex {
     index: Arc<LoadedIndex>,
     checked_at: Instant,
+    refreshing: bool,
 }
 
 impl IndexRepository {
@@ -66,6 +65,7 @@ impl IndexRepository {
             content,
             self.config.desired_chunk_bytes,
         );
+        let _guard = self.build_lock.lock();
         let canonical = crate::source::canonical_source_root(root)?;
         let root = canonical.as_path();
         let files = discover_files(root, content, self.config.max_file_bytes)?;
@@ -75,20 +75,19 @@ impl IndexRepository {
         if let Some(index) = self.checked_if_unchanged(&layout.snapshot, &files) {
             return Ok(index);
         }
-        let _guard = self.build_lock.lock();
-        if let Some(index) = self.checked_if_unchanged(&layout.snapshot, &files) {
-            return Ok(index);
-        }
-        let runtime = load_runtime(&layout.runtime)
-            .ok()
-            .flatten()
-            .filter(|runtime| {
-                runtime.metadata.source_identity == identity
-                    && runtime.metadata.model_id == self.embedder.id()
-                    && runtime.metadata.desired_chunk_bytes == self.config.desired_chunk_bytes
-                    && runtime.metadata.content == content
-                    && unchanged_loaded(&files, &runtime.metadata.files)
-            });
+        let resident = self.loaded.lock().contains(&layout.snapshot);
+        let runtime = if resident {
+            None
+        } else {
+            load_runtime(&layout.runtime).ok().flatten()
+        };
+        let runtime = runtime.filter(|runtime| {
+            runtime.metadata.source_identity == identity
+                && runtime.metadata.model_id == self.embedder.id()
+                && runtime.metadata.desired_chunk_bytes == self.config.desired_chunk_bytes
+                && runtime.metadata.content == content
+                && unchanged_loaded(&files, &runtime.metadata.files)
+        });
         if let Some(runtime) = runtime {
             let loaded = Arc::new(runtime);
             self.store_loaded(layout.snapshot, loaded.clone());
@@ -104,19 +103,15 @@ impl IndexRepository {
                     && snapshot.content == content
             });
         let snapshot_is_current = previous.as_ref().is_some_and(|snapshot| {
-            let stamps = snapshot
-                .files
-                .iter()
-                .map(|file| (file.path.as_str(), file.stamp))
-                .collect::<HashMap<_, _>>();
             files.len() == snapshot.files.len()
                 && files
                     .iter()
-                    .all(|file| stamps.get(file.relative_path.as_str()) == Some(&file.stamp))
+                    .zip(&snapshot.files)
+                    .all(|(a, b)| a.relative_path == b.path && a.stamp == b.stamp)
         });
         if snapshot_is_current {
             let snapshot = previous.expect("current snapshot exists");
-            let loaded = Arc::new(LoadedIndex::from_snapshot(snapshot)?);
+            let loaded = Arc::new(LoadedIndex::from_validated_snapshot(snapshot));
             save_runtime(&layout.runtime, &loaded)?;
             self.store_loaded(layout.snapshot, loaded.clone());
             return Ok(loaded);
@@ -142,9 +137,38 @@ impl IndexRepository {
         // Indexed parallel collection preserves source order for ranking ties and snapshots.
         let indexed = jobs
             .into_par_iter()
-            .map(|(file, cached)| match cached {
-                Some(cached) => Ok(Some(cached)),
-                None => self.index_file(root, file),
+            .chunks(8)
+            .map(|batch| {
+                let mut texts = Vec::new();
+                let mut files = Vec::new();
+                for (source, cached) in batch {
+                    if let Some(file) = cached {
+                        files.push((file, 0));
+                    } else {
+                        let start = texts.len();
+                        if let Some(file) = self.index_file(root, source, &mut texts)? {
+                            files.push((file, texts.len() - start));
+                        }
+                    }
+                }
+                if !texts.is_empty() {
+                    let vectors = self.embedder.encode(&texts)?;
+                    if vectors.len() != texts.len() {
+                        return Err(Error::CorruptIndex(
+                            "embedder returned the wrong vector count".into(),
+                        ));
+                    }
+                    let mut vectors = vectors.into_iter();
+                    for (file, n) in &mut files {
+                        if *n != 0 {
+                            file.vectors = quantize_vectors(
+                                vectors.by_ref().take(*n).collect(),
+                                self.embedder.dimensions(),
+                            )?;
+                        }
+                    }
+                }
+                Ok(files.into_iter().map(|(file, _)| file).collect::<Vec<_>>())
             })
             .collect::<Result<Vec<_>>>()?
             .into_iter()
@@ -163,13 +187,18 @@ impl IndexRepository {
             files: indexed,
         };
         save_snapshot(&layout.snapshot, &snapshot)?;
-        let loaded = Arc::new(LoadedIndex::from_snapshot(snapshot)?);
+        let loaded = Arc::new(LoadedIndex::from_validated_snapshot(snapshot));
         save_runtime(&layout.runtime, &loaded)?;
         self.store_loaded(layout.snapshot, loaded.clone());
         Ok(loaded)
     }
 
-    fn index_file(&self, root: &Path, file: SourceFile) -> Result<Option<IndexedFile>> {
+    fn index_file(
+        &self,
+        root: &Path,
+        file: SourceFile,
+        texts: &mut Vec<String>,
+    ) -> Result<Option<IndexedFile>> {
         let bytes = SourceReader {
             root,
             max_bytes: self.config.max_file_bytes,
@@ -199,25 +228,35 @@ impl IndexRepository {
         }
         // Only the index sees retrieval context; snippets and definition offsets must
         // still refer to the original source, including after reopening a snapshot.
-        let texts = parsed
+        texts.extend(parsed.iter().map(|part| {
+            if part.heading.is_empty() {
+                format!("path: {}\n{}", file.relative_path, part.chunk.content)
+            } else {
+                format!(
+                    "path: {}\nsection: {}\n{}",
+                    file.relative_path, part.heading, part.chunk.content
+                )
+            }
+        }));
+        // Embeddings retain full path context; lexical terms exclude synthetic field labels.
+        let path_terms = super::tokenize(&file.relative_path);
+        let lexical_documents = parsed
             .iter()
             .map(|part| {
-                if part.heading.is_empty() {
-                    format!("path: {}\n{}", file.relative_path, part.chunk.content)
-                } else {
-                    format!(
-                        "path: {}\nsection: {}\n{}",
-                        file.relative_path, part.heading, part.chunk.content
-                    )
-                }
+                super::bm25::document_terms(
+                    path_terms
+                        .iter()
+                        .cloned()
+                        .chain(super::tokenize(&part.heading))
+                        .chain(super::tokenize(&part.chunk.content)),
+                )
             })
-            .collect::<Vec<_>>();
+            .collect();
         let (chunks, boundaries): (Vec<_>, Vec<_>) = parsed
             .into_iter()
             .map(|part| (part.chunk, part.boundary))
             .unzip();
-        let vectors = quantize_vectors(self.embedder.encode(&texts)?, self.embedder.dimensions())?;
-        let lexical_documents = texts.iter().map(|text| lexical_document(text)).collect();
+
         let mut definitions = if file.content_type == ContentType::Code {
             extract_definitions(&chunks)
         } else {
@@ -243,7 +282,7 @@ impl IndexRepository {
             function_anchors,
             lexical_documents,
             chunks,
-            vectors,
+            vectors: Vec::new(),
         }))
     }
 
@@ -273,12 +312,60 @@ impl IndexRepository {
         self.load_or_build(root, identity, content)
     }
 
+    /// Serve the current snapshot while one worker checks stamps. On failure or a
+    /// long-running refresh, the next caller uses the strict synchronous path.
+    pub(crate) fn resident_snapshot(
+        self: &Arc<Self>,
+        root: &Path,
+        identity: &str,
+        content: &[ContentType],
+    ) -> Result<Arc<LoadedIndex>> {
+        let layout = CacheLayout::new(
+            &self.config.cache_dir,
+            identity,
+            self.embedder.id(),
+            content,
+            self.config.desired_chunk_bytes,
+        );
+        let mut loaded = self.loaded.lock();
+        if let Some(entry) = loaded.get_mut(&layout.snapshot) {
+            let age = entry.checked_at.elapsed();
+            if age < SEARCH_REFRESH_INTERVAL {
+                return Ok(entry.index.clone());
+            }
+            if !entry.refreshing || age < SEARCH_REFRESH_INTERVAL * 2 {
+                let index = entry.index.clone();
+                if !entry.refreshing {
+                    entry.refreshing = true;
+                    entry.checked_at = Instant::now();
+                    drop(loaded);
+                    let repo = self.clone();
+                    let (root, id, content) =
+                        (root.to_owned(), identity.to_owned(), content.to_vec());
+                    let key = layout.snapshot;
+                    std::thread::Builder::new()
+                        .name("semble-refresh".into())
+                        .spawn(move || {
+                            if repo.load_or_build(&root, &id, &content).is_err() {
+                                repo.loaded.lock().pop(&key);
+                            }
+                        })
+                        .map_err(|err| Error::io("semble-refresh", err))?;
+                }
+                return Ok(index);
+            }
+        }
+        drop(loaded);
+        self.load_or_build(root, identity, content)
+    }
+
     fn store_loaded(&self, snapshot: std::path::PathBuf, index: Arc<LoadedIndex>) {
         self.loaded.lock().put(
             snapshot,
             CachedIndex {
                 index,
                 checked_at: Instant::now(),
+                refreshing: false,
             },
         );
     }
@@ -292,6 +379,7 @@ impl IndexRepository {
         let cached = loaded.get_mut(snapshot)?;
         if unchanged_loaded(files, &cached.index.metadata.files) {
             cached.checked_at = Instant::now();
+            cached.refreshing = false;
             Some(cached.index.clone())
         } else {
             None
@@ -320,13 +408,11 @@ fn unchanged_loaded(files: &[crate::source::SourceFile], indexed: &[super::Loade
     if files.len() != indexed.len() {
         return false;
     }
-    let stamps = indexed
-        .iter()
-        .map(|file| (file.path.as_str(), file.stamp))
-        .collect::<HashMap<_, _>>();
+    // Both lists preserve discovery's relative-path ordering.
     files
         .iter()
-        .all(|file| stamps.get(file.relative_path.as_str()) == Some(&file.stamp))
+        .zip(indexed)
+        .all(|(a, b)| a.relative_path == b.path && a.stamp == b.stamp)
 }
 
 #[cfg(test)]
@@ -433,6 +519,42 @@ mod tests {
 
         assert!(embedder.0.load(Ordering::SeqCst) > 0);
         assert!(loaded.chunks[0].content.contains("after"));
+    }
+
+    #[test]
+    fn resident_query_returns_before_a_pending_refresh_and_observes_the_edit() {
+        let source = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let path = source.path().join("lib.rs");
+        fs::write(&path, "pub fn before() {}").unwrap();
+        let repo = Arc::new(IndexRepository::new(
+            SembleConfig::new(cache.path()),
+            Arc::new(CountingEmbedder(AtomicUsize::new(0))),
+        ));
+        repo.load_or_build(source.path(), "fixture", &[ContentType::Code])
+            .unwrap();
+        fs::write(path, "pub fn after_the_edit() {}").unwrap();
+        for (_, entry) in repo.loaded.lock().iter_mut() {
+            entry.checked_at = Instant::now() - SEARCH_REFRESH_INTERVAL * 60;
+        }
+        let first = repo
+            .resident_snapshot(source.path(), "fixture", &[ContentType::Code])
+            .unwrap();
+        assert!(first.chunks[0].content.contains("before"));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if repo
+                .resident_snapshot(source.path(), "fixture", &[ContentType::Code])
+                .unwrap()
+                .chunks[0]
+                .content
+                .contains("after_the_edit")
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

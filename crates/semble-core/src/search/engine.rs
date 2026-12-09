@@ -32,7 +32,7 @@ const LEADING_NAME_SHARE: f32 = 0.15;
 
 pub struct SearchEngine {
     config: SembleConfig,
-    repository: IndexRepository,
+    repository: Arc<IndexRepository>,
 }
 
 static EMBEDDERS: LazyLock<Mutex<HashMap<PathBuf, Arc<DefaultEmbedder>>>> =
@@ -61,7 +61,10 @@ impl SearchEngine {
 
     pub fn with_embedder(config: SembleConfig, embedder: Arc<dyn Embedder>) -> Self {
         let repository = IndexRepository::new(config.clone(), embedder);
-        Self { config, repository }
+        Self {
+            config,
+            repository: Arc::new(repository),
+        }
     }
 
     /// Opens a prepared index and incrementally refreshes changed source files.
@@ -86,11 +89,11 @@ impl SearchEngine {
         let content = normalize_content(&request.content);
         let index = self
             .repository
-            .load_for_search(&root, &identity, &content)?;
-        let reader = SourceReader {
+            .resident_snapshot(&root, &identity, &content)?;
+        let mut reader = Snippets::new(SourceReader {
             root: &root,
             max_bytes: self.config.max_file_bytes,
-        };
+        });
         if let Some(locations) = index.declarations.get(request.query.trim()) {
             let results = locations
                 .iter()
@@ -105,7 +108,7 @@ impl SearchEngine {
                         end_line: end,
                         score: 1.0,
                         content: source_span(
-                            reader,
+                            &mut reader,
                             file_path,
                             start,
                             end,
@@ -136,7 +139,7 @@ impl SearchEngine {
                         .collect::<Vec<_>>(),
                     &anchors,
                     &index,
-                    reader,
+                    &mut reader,
                     request.max_snippet_lines,
                 );
             }
@@ -222,7 +225,7 @@ impl SearchEngine {
                 &lexical,
                 &index.chunks,
                 &request.query,
-                reader,
+                &mut reader,
                 request.top_k.min(3),
             )?
         };
@@ -243,7 +246,7 @@ impl SearchEngine {
             ranked,
             &anchors,
             &index,
-            reader,
+            &mut reader,
             request.max_snippet_lines,
         )
     }
@@ -259,11 +262,11 @@ impl SearchEngine {
         let content = normalize_content(&request.content);
         let index = self
             .repository
-            .load_for_search(&root, &identity, &content)?;
-        let reader = SourceReader {
+            .resident_snapshot(&root, &identity, &content)?;
+        let mut reader = Snippets::new(SourceReader {
             root: &root,
             max_bytes: self.config.max_file_bytes,
-        };
+        });
         let normalized = request.file_path.replace('\\', "/");
         let source = index
             .chunks
@@ -310,7 +313,7 @@ impl SearchEngine {
             ranked,
             &HashMap::new(),
             &index,
-            reader,
+            &mut reader,
             request.max_snippet_lines,
         )
     }
@@ -368,7 +371,7 @@ fn strong_lexical_matches(
     lexical: &[Bm25Match],
     chunks: &[crate::Chunk],
     query: &str,
-    reader: SourceReader<'_>,
+    reader: &mut Snippets<'_>,
     limit: usize,
 ) -> Result<Vec<(usize, f32)>> {
     let query_terms = tokenize(query).into_iter().collect::<HashSet<_>>();
@@ -376,12 +379,11 @@ fn strong_lexical_matches(
         return Ok(Vec::new());
     }
     let top_score = lexical[0].score.max(f32::EPSILON);
-    let mut files = HashMap::<String, String>::new();
     let mut strong = Vec::new();
     for matched in lexical {
         let score_ratio = matched.score / top_score;
         let phrase = if matched.coverage >= 0.5 {
-            let content = indexed_chunk_text(&chunks[matched.document], reader, &mut files)?;
+            let content = indexed_chunk_text(&chunks[matched.document], reader)?;
             if path_penalty(&chunks[matched.document].file_path) < 0.5
                 || content.trim_start().starts_with("#[cfg(test)]")
             {
@@ -472,19 +474,12 @@ fn is_literal_query(query: &str) -> bool {
         && !behavior_verbs.contains(&terms[0])
 }
 
-fn indexed_chunk_text(
-    chunk: &crate::Chunk,
-    reader: SourceReader<'_>,
-    files: &mut HashMap<String, String>,
-) -> Result<String> {
+fn indexed_chunk_text(chunk: &crate::Chunk, reader: &mut Snippets<'_>) -> Result<String> {
     if !chunk.content.is_empty() {
         return Ok(chunk.content.clone());
     }
-    if !files.contains_key(&chunk.file_path) {
-        let source = reader.text(&chunk.file_path)?;
-        files.insert(chunk.file_path.clone(), source);
-    }
-    Ok(files[&chunk.file_path]
+    Ok(reader
+        .text(&chunk.file_path)?
         .lines()
         .skip(chunk.start_line.saturating_sub(1))
         .take(chunk.end_line.saturating_sub(chunk.start_line) + 1)
@@ -560,10 +555,20 @@ fn rank_scores(scores: &[f32], limit: usize, exclude_zero: bool) -> Vec<usize> {
 }
 
 fn quantized_dot(left: &[i8], right: &[i8]) -> f32 {
-    left.iter()
-        .zip(right)
-        .map(|(left, right)| i32::from(*left) * i32::from(*right))
-        .sum::<i32>() as f32
+    let mut lanes = [0_i32; 8];
+    let (a, a_tail) = left.as_chunks::<8>();
+    let (b, b_tail) = right.as_chunks::<8>();
+    for (x, y) in a.iter().zip(b) {
+        for i in 0..8 {
+            lanes[i] += i32::from(x[i]) * i32::from(y[i]);
+        }
+    }
+    let tail: i32 = a_tail
+        .iter()
+        .zip(b_tail)
+        .map(|(&x, &y)| i32::from(x) * i32::from(y))
+        .sum();
+    (lanes.into_iter().sum::<i32>() + tail) as f32
 }
 
 fn quantized_cosine(left: &[i8], right: &[i8]) -> f32 {
@@ -582,7 +587,7 @@ fn response(
     ranked: Vec<(usize, f32)>,
     anchors: &HashMap<usize, usize>,
     index: &LoadedIndex,
-    reader: SourceReader<'_>,
+    reader: &mut Snippets<'_>,
     max_lines: Option<usize>,
 ) -> Result<SearchResponse> {
     Ok(SearchResponse {
@@ -614,7 +619,7 @@ fn response(
 }
 
 fn anchored_content(
-    reader: SourceReader<'_>,
+    reader: &mut Snippets<'_>,
     chunk: &crate::Chunk,
     anchor: usize,
     lines: Option<usize>,
@@ -636,7 +641,7 @@ fn anchored_content(
 }
 
 fn chunk_content(
-    reader: SourceReader<'_>,
+    reader: &mut Snippets<'_>,
     chunk: &crate::Chunk,
     lines: Option<usize>,
 ) -> Result<Option<String>> {
@@ -655,8 +660,27 @@ fn chunk_content(
     )
 }
 
+struct Snippets<'a> {
+    reader: SourceReader<'a>,
+    files: HashMap<String, String>,
+}
+impl<'a> Snippets<'a> {
+    fn new(reader: SourceReader<'a>) -> Self {
+        Self {
+            reader,
+            files: HashMap::new(),
+        }
+    }
+    fn text(&mut self, path: &str) -> Result<&str> {
+        if !self.files.contains_key(path) {
+            self.files.insert(path.into(), self.reader.text(path)?);
+        }
+        Ok(&self.files[path])
+    }
+}
+
 fn source_span(
-    reader: SourceReader<'_>,
+    reader: &mut Snippets<'_>,
     path: &str,
     start: usize,
     end: usize,
