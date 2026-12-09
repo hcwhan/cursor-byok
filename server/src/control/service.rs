@@ -32,15 +32,17 @@ use crate::{
 pub struct ControlService {
     pub(super) magpie: crate::provider::magpie::Magpie,
     pub(super) antigravity: crate::provider::acp::Antigravity,
-    remote: crate::remote::RemoteControl,
-    default_prices: crate::pricing::DefaultPrices,
-    store: Store,
-    cursor_harness: CursorHarness,
-    provider: Arc<dyn Provider>,
-    plugin_runtime: PluginRuntime,
-    plugins: PluginRegistry,
-    clients: crate::network::NetworkClients,
-    app_version: String,
+    pub(super) remote: crate::remote::RemoteControl,
+    pub(super) default_prices: crate::pricing::DefaultPrices,
+    pub(super) store: Store,
+    pub(super) cursor_harness: CursorHarness,
+    pub(super) provider: Arc<dyn Provider>,
+    pub(super) plugin_runtime: PluginRuntime,
+    pub(super) plugins: PluginRegistry,
+    pub(super) clients: crate::network::NetworkClients,
+    pub(super) app_version: String,
+    pub(super) faults: crate::provider::fault::FaultRegistry,
+    pub(super) started_at_ms: i64,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
 }
 
@@ -170,8 +172,15 @@ impl ControlService {
             plugins,
             clients,
             app_version,
+            faults: crate::provider::fault::FaultRegistry::default(),
+            started_at_ms: crate::store::now_ms(),
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
         })
+    }
+
+    pub fn with_faults(mut self, faults: crate::provider::fault::FaultRegistry) -> Self {
+        self.faults = faults;
+        self
     }
 
     pub(crate) fn magpie(&self) -> &crate::provider::magpie::Magpie {

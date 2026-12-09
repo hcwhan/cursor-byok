@@ -4,6 +4,7 @@ mod anthropic;
 mod attempt;
 mod compat;
 mod event;
+pub mod fault;
 pub(crate) mod images;
 pub(crate) mod magpie;
 mod normalize;
