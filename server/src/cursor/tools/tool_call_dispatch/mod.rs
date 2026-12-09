@@ -8,8 +8,6 @@ mod local;
 #[cfg(test)]
 mod devtools_tests;
 
-use std::collections::BTreeMap;
-
 pub(super) use devtools::is_local_run;
 
 use crate::{
@@ -50,10 +48,10 @@ pub(super) async fn start(
     store: Option<&Store>,
     call: &ToolCall,
     message_index: usize,
-    dynamic_mcp: &BTreeMap<String, pb::McpToolDefinition>,
+    dynamic_mcp: Option<&pb::McpToolDefinition>,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    if let Some(definition) = dynamic_mcp.get(&call.name) {
+    if let Some(definition) = dynamic_mcp {
         return exec::start_dynamic(runtime, call, definition, context).await;
     }
 

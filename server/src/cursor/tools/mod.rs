@@ -137,6 +137,16 @@ impl ToolDispatcher {
                 dispatched.push(validation_failure(call, error.clone()));
                 continue;
             }
+            if context.minimal_mode
+                && !matches!(call.name.as_str(), "Shell" | "SemanticSearch")
+                && !dynamic_mcp.contains_key(&call.name)
+            {
+                dispatched.push(validation_failure(
+                    call,
+                    format!("{} is not available in Minimal Mode", call.name),
+                ));
+                continue;
+            }
             let edit_path = if dynamic_mcp.contains_key(&call.name) {
                 None
             } else {
@@ -246,9 +256,14 @@ impl ToolDispatcher {
         dynamic_mcp: &BTreeMap<String, pb::McpToolDefinition>,
         context: &ExecContext,
     ) -> Result<DispatchedTool> {
-        let call = context.prepare_call(call)?;
+        let mut call = context.prepare_call(call)?;
+        let mut definition = dynamic_mcp.get(&call.name);
+        if let Some(routed) = definition.and_then(|wire| context.route_minimal_mcp(&call, wire)) {
+            call = routed;
+            definition = None;
+        }
         let mut messages = if publish_started && !tool_call_dispatch::is_local_run(&call) {
-            vec![codec::tool_started(&call, dynamic_mcp.get(&call.name))?]
+            vec![codec::tool_started(&call, definition)?]
         } else {
             Vec::new()
         };
@@ -259,7 +274,7 @@ impl ToolDispatcher {
             self.store.as_ref(),
             &call,
             message_index,
-            dynamic_mcp,
+            definition,
             context,
         )
         .await?;

@@ -174,6 +174,27 @@ pub async fn update_cache_warmup(
     Ok(Json(settings))
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct MinimalModeSettings {
+    pub enabled: bool,
+}
+
+pub async fn get_minimal_mode(
+    State(service): State<ControlService>,
+) -> Result<Json<MinimalModeSettings>> {
+    Ok(Json(MinimalModeSettings {
+        enabled: service.minimal_mode_enabled().await?,
+    }))
+}
+
+pub async fn update_minimal_mode(
+    State(service): State<ControlService>,
+    Json(settings): Json<MinimalModeSettings>,
+) -> Result<Json<MinimalModeSettings>> {
+    service.set_minimal_mode_enabled(settings.enabled).await?;
+    Ok(Json(settings))
+}
+
 pub async fn get_vision(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::VisionSettings>> {

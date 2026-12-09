@@ -316,6 +316,243 @@ async fn automatic_compaction_preflights_provider_input_and_records_rebuilt_toke
         }));
 }
 
+#[tokio::test]
+async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let assets = PromptAssets::embedded().unwrap();
+    let compiler = PromptCompiler::new(assets);
+    let registry =
+        TransportRegistry::new(store.clone(), Arc::new(provider.clone()), compiler.clone());
+    let make_request = |conversation, id, state| {
+        let mut message =
+            user_request(conversation, id, "Inspect the fixture", "test-model", state);
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = message.message.as_mut()
+        else {
+            unreachable!()
+        };
+        run.mcp_tools = Some(pb::McpTools {
+            mcp_tools: [
+                (
+                    "extension-symbols-fixture-123456abcd-find_symbol",
+                    "extension-symbols-fixture-123456abcd",
+                    "find_symbol",
+                ),
+                ("unrelated_search", "unrelated", "search"),
+            ]
+            .map(|(name, provider, tool)| pb::McpToolDefinition {
+                name: name.into(),
+                provider_identifier: provider.into(),
+                tool_name: tool.into(),
+                input_schema_json: Some(r#"{"type":"object"}"#.into()),
+                ..Default::default()
+            })
+            .to_vec(),
+        });
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            run.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action
+            .request_context
+            .as_mut()
+            .unwrap()
+            .mcp_meta_tool_options = Some(pb::McpMetaToolOptions {
+            mcp_descriptors: vec![pb::McpDescriptor {
+                server_identifier: "semble".into(),
+                server_name: "Semble for this workspace".into(),
+                tools: vec![pb::McpToolDescriptor {
+                    tool_name: "search".into(),
+                    input_schema_json: Some(r#"{"type":"object"}"#.into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        message
+    };
+
+    provider.push(text_response("default", 40, 8));
+    run(
+        &registry,
+        "mode-default",
+        make_request("default", "u1", None),
+    )
+    .await;
+    store.set_minimal_mode_enabled(true).await.unwrap();
+
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "minimal-tool".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "minimal-shell".into(),
+            name: "Shell".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: r#"{"command":"printf minimal-fixture"}"#.into(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::ToolCallStart {
+            index: 1,
+            call_id: "minimal-search".into(),
+            name: "semble-search".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 1,
+            delta: r#"{"query":"fixture"}"#.into(),
+        },
+        ModelEvent::ToolCallEnd { index: 1 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(text_response("first", 40, 8));
+    provider.push(text_response("second", 50, 8));
+    let first = run_with_exec(
+        &registry,
+        "mode-first",
+        make_request("minimal", "u1", None),
+        |exec| {
+            let replies = match exec.message.as_ref().unwrap() {
+                pb::exec_server_message::Message::ShellStreamArgs(args) => {
+                    assert_eq!(args.command, "printf minimal-fixture");
+                    assert!(args.close_stdin);
+                    [
+                        pb::shell_stream::Event::Stdout(pb::ShellStreamStdout {
+                            data: "minimal-fixture".into(),
+                        }),
+                        pb::shell_stream::Event::Exit(pb::ShellStreamExit::default()),
+                    ]
+                    .into_iter()
+                    .map(|event| {
+                        pb::exec_client_message::Message::ShellStream(pb::ShellStream {
+                            event: Some(event),
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                }
+                pb::exec_server_message::Message::McpArgs(args) => {
+                    assert_eq!(args.server_identifier, "semble");
+                    assert_eq!(args.provider_identifier, "Semble for this workspace");
+                    assert_eq!(args.tool_name, "search");
+                    vec![pb::exec_client_message::Message::McpResult(pb::McpResult {
+                        result: Some(pb::mcp_result::Result::Success(pb::McpSuccess {
+                            content: vec![pb::McpToolResultContentItem {
+                                content: Some(pb::mcp_tool_result_content_item::Content::Text(
+                                    pb::McpTextContent {
+                                        text: "search fixture result".into(),
+                                        ..Default::default()
+                                    },
+                                )),
+                            }],
+                            ..Default::default()
+                        })),
+                    })]
+                }
+                other => panic!("unexpected exec request: {other:?}"),
+            };
+            replies
+                .into_iter()
+                .map(|message| pb::AgentClientMessage {
+                    message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                        pb::ExecClientMessage {
+                            id: exec.id,
+                            exec_id: exec.exec_id.clone(),
+                            message: Some(message),
+                            ..Default::default()
+                        },
+                    )),
+                })
+                .collect()
+        },
+    )
+    .await;
+    assert_eq!(first.turn_ended, 1);
+    let second_turn = run(
+        &registry,
+        "mode-second",
+        make_request("minimal", "u2", first.checkpoints.last().cloned()),
+    )
+    .await;
+
+    store.set_minimal_mode_enabled(false).await.unwrap();
+    provider.push(text_response("restored", 40, 8));
+    run(
+        &registry,
+        "mode-restored",
+        make_request("minimal", "u3", second_turn.checkpoints.last().cloned()),
+    )
+    .await;
+
+    let requests = provider.requests();
+    let [default, start, continued, second, restored] = requests.as_slice() else {
+        panic!("expected default, tool round, continuation, follow-up and restored default")
+    };
+    assert_eq!(default.prompt, restored.prompt);
+    assert!(restored.history.starts_with(&second.history));
+    assert_eq!(
+        default.prompt.instructions,
+        compiler
+            .prompt_spec(
+                cursor_server::cursor::prompting::Mode::Agent,
+                &default.model,
+                &[],
+                false
+            )
+            .unwrap()
+            .instructions
+    );
+    assert!(default.prompt.tools.iter().any(|tool| tool.name == "Read"));
+    assert!(default
+        .prompt
+        .tools
+        .iter()
+        .any(|tool| tool.name == "unrelated_search"));
+    assert!(start.prompt.instructions.len() * 4 < default.prompt.instructions.len());
+    assert_eq!(
+        start
+            .prompt
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Shell",
+            "SemanticSearch",
+            "extension-symbols-fixture-123456abcd-find_symbol",
+            "semble-search"
+        ]
+    );
+    assert!(continued.history.iter().any(|message| matches!(
+        &message.content, ProjectedContent::ToolResult(result)
+            if result.call_id == "minimal-shell" && result.content.contains("minimal-fixture")
+    )));
+    assert!(continued.history.iter().any(|message| matches!(
+        &message.content, ProjectedContent::ToolResult(result)
+            if result.call_id == "minimal-search" && result.content.contains("search fixture result")
+    )));
+    for (earlier, later) in [(start, continued), (continued, second)] {
+        assert_shares_prefix(earlier, later);
+        assert_eq!(
+            serde_json::to_vec(&earlier.prompt).unwrap(),
+            serde_json::to_vec(&later.prompt).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_vec(&earlier.history).unwrap(),
+            serde_json::to_vec(&later.history[..earlier.history.len()]).unwrap()
+        );
+    }
+    assert!(!second.history.iter().any(|message| matches!(
+        &message.content, ProjectedContent::Parts(parts)
+            if parts.iter().any(|part| matches!(part, ContentPart::Text { text }
+                if text.contains("CallMcpTool") || text.contains("You have EXITED")))
+    )));
+    registry.shutdown().await;
+}
+
 /// The provider cache is keyed by tools, system, model settings and history in
 /// that order, so a later request reads it back only when all of them repeat.
 fn assert_shares_prefix(
@@ -890,6 +1127,15 @@ async fn run(
     request_id: &str,
     request: pb::AgentClientMessage,
 ) -> Output {
+    run_with_exec(registry, request_id, request, |_| Vec::new()).await
+}
+
+async fn run_with_exec(
+    registry: &TransportRegistry,
+    request_id: &str,
+    request: pb::AgentClientMessage,
+    mut respond: impl FnMut(&pb::ExecServerMessage) -> Vec<pb::AgentClientMessage>,
+) -> Output {
     let handle = registry.get_or_create(request_id).await.unwrap();
     let mut receiver = handle.subscribe();
     handle
@@ -924,6 +1170,18 @@ async fn run(
                     .await
                     .unwrap();
                 append_seqno += 1;
+            }
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                for reply in respond(&exec) {
+                    handle
+                        .command(TransportCommand::Append {
+                            seqno: append_seqno,
+                            message: Box::new(reply),
+                        })
+                        .await
+                        .unwrap();
+                    append_seqno += 1;
+                }
             }
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
                 output.checkpoints.push(state)

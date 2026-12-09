@@ -261,7 +261,11 @@ pub(crate) fn inject(context: &mut pb::RequestContext) {
     options
         .mcp_descriptors
         .retain(|server| server.server_identifier != SERVER);
-    options.mcp_descriptors.push(pb::McpDescriptor {
+    options.mcp_descriptors.push(descriptor());
+}
+
+pub(crate) fn descriptor() -> pb::McpDescriptor {
+    pb::McpDescriptor {
         server_name: "Cursor DevTools (desktop)".into(),
         server_identifier: SERVER.into(),
         server_use_instructions: Some(include_str!("../../../prompt/cursor/devtools.md").into()),
@@ -275,5 +279,5 @@ pub(crate) fn inject(context: &mut pb::RequestContext) {
             })
             .collect(),
         ..Default::default()
-    });
+    }
 }

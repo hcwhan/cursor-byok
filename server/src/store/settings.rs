@@ -18,6 +18,7 @@ const REMOTE_IDENTITY_KEY: &str = "remote_identity";
 const REMOTE_DEVICES_KEY: &str = "remote_devices";
 const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
+const MINIMAL_MODE_KEY: &str = "minimal_mode";
 const RETENTION_SETTINGS_KEY: &str = "retention";
 const LOCAL_RUN_SETTINGS_KEY: &str = "local_run";
 
@@ -489,6 +490,14 @@ impl Store {
     pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
         self.set_setting(SEMANTIC_SEARCH_ENABLED_KEY, &enabled)
             .await
+    }
+
+    pub async fn minimal_mode_enabled(&self) -> Result<bool> {
+        Ok(self.setting(MINIMAL_MODE_KEY).await?.unwrap_or(false))
+    }
+
+    pub async fn set_minimal_mode_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(MINIMAL_MODE_KEY, &enabled).await
     }
 
     pub async fn cache_warmup_enabled(&self) -> Result<bool> {

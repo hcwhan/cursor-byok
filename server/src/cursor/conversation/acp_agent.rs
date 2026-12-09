@@ -75,6 +75,7 @@ pub(crate) fn may_plan_natively(
     is_subagent: bool,
 ) -> bool {
     prepared.model.model_id.starts_with(acp::PREFIX)
+        && !context.exec.minimal_mode
         && request.subagent_type_name.is_none()
         && !is_subagent
         && prepared.action == RunAction::Start

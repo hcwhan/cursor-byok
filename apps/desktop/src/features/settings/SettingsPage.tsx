@@ -50,11 +50,14 @@ export function SettingsPage() {
   const [savingTab, setSavingTab] = useState(false);
   const [cacheWarmup, setCacheWarmup] = useState<boolean | null>(null);
   const [savingCacheWarmup, setSavingCacheWarmup] = useState(false);
+  const [minimalMode, setMinimalMode] = useState<boolean | null>(null);
+  const [savingMinimalMode, setSavingMinimalMode] = useState(false);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
     void api.retentionSettings().then((next) => { setRetention(next); setRetentionDraft(next); }).catch(report);
     void api.cacheWarmupSettings().then(({ enabled }) => setCacheWarmup(enabled)).catch(report);
+    void api.minimalModeSettings().then(({ enabled }) => setMinimalMode(enabled)).catch(report);
     void api.proxySettings().then((next) => {
       setOutboundProxy(next);
       setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
@@ -205,12 +208,36 @@ export function SettingsPage() {
       setSavingCacheWarmup(false);
     }
   };
+  const updateMinimalMode = async (enabled: boolean) => {
+    setSavingMinimalMode(true);
+    try {
+      setMinimalMode((await api.setMinimalMode(enabled)).enabled);
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingMinimalMode(false);
+    }
+  };
   const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
   const clearDescription = clearScope === "all"
     ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
     : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
   const content = (
     <div className={styles.page}>
+      <TitledCard title={t("Agent 设置")}>
+        <div className={styles.settingRow}>
+          <div>
+            <strong>{t("极简模式")}</strong>
+            <small>{t("从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。")}</small>
+          </div>
+          <Checkbox
+            label={t("极简模式")}
+            checked={minimalMode === true}
+            disabled={minimalMode === null || savingMinimalMode}
+            onChange={(checked) => void updateMinimalMode(checked)}
+          />
+        </div>
+      </TitledCard>
       <TitledCard title={t("调用观测")}>
         <div className={styles.settingRow}>
           <div>

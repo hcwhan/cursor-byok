@@ -1,7 +1,5 @@
 //! Covers the injected MCP routing and desktop command approval boundary.
 
-use std::collections::BTreeMap;
-
 use serde_json::json;
 
 use super::*;
@@ -115,7 +113,7 @@ async fn start_with_context(
         store,
         call,
         0,
-        &BTreeMap::new(),
+        None,
         context,
     )
     .await

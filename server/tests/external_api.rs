@@ -197,6 +197,36 @@ async fn management_settings_enable_the_external_route_without_restart() {
 }
 
 #[tokio::test]
+async fn minimal_mode_defaults_off_and_survives_reopening_the_database() {
+    let (router, _, store, directory) = setup().await;
+    let path = "/__byok-api__/api/settings/minimal-mode";
+    for (method, request, expected) in [
+        ("GET", json!({}), false),
+        ("PUT", json!({"enabled": true}), true),
+        ("GET", json!({}), true),
+        ("PUT", json!({"enabled": false}), false),
+        ("GET", json!({}), false),
+        ("PUT", json!({"enabled": true}), true),
+    ] {
+        let (status, body) = send(router.clone(), method, path, None, request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"enabled": expected})
+        );
+    }
+    drop(router);
+    store.pool().close().await;
+    let reopened = cursor_server::store::Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    assert!(reopened.minimal_mode_enabled().await.unwrap());
+}
+
+#[tokio::test]
 async fn magpie_is_an_opt_in_provider_without_changing_manual_models() {
     let (router, _, store, _directory) = setup().await;
     let (status, body) = send(
