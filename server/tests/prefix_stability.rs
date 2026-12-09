@@ -293,7 +293,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         &assets,
         Mode::Minimal,
         &["Shell", "SemanticSearch"],
-        "5d4e5fb39657de5b5b86cfd4def558b39f5cf453e6113b93b0d290f3a774fbf2",
+        "7f918d6b94672ddd9f4b44397ced3e6c781453951822f5512c7cc5679c63fccd",
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),

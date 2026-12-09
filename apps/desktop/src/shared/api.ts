@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import type { CommitPromptLocale, Locale } from "../i18n/runtime";
 
 export type ModelType = "openai" | "anthropic";
@@ -722,7 +723,6 @@ export const api = {
   cancelPluginRuntimeInitialization: () => request<PluginRuntimeStatus>("/plugins/runtime", { method: "DELETE" }),
   openCursorCaInstallTerminal: async (command: string) => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中打开终端安装 CA"));
-    const { invoke } = await import("@tauri-apps/api/core");
     await invoke("open_terminal_with_command", { command });
   },
   copyCursorText: async (text: string) => {
