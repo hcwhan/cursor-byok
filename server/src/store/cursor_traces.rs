@@ -23,6 +23,10 @@ impl BufferedCursorTraceChunk {
     }
 }
 
+const TRACE_COLUMNS: &str = "request_id, conversation_id, route, model_id, status,
+    request_bytes, response_bytes, response_event_count, http_status, received_at_ms,
+    first_response_at_ms, finished_at_ms, error_message";
+
 impl Store {
     pub async fn start_cursor_trace_if_detailed(
         &self,
@@ -277,20 +281,22 @@ impl Store {
     }
 
     pub async fn cursor_trace(&self, request_id: &str) -> Result<Option<CursorRunTraceSummary>> {
-        sqlx::query("SELECT * FROM cursor_run_traces WHERE request_id = ?")
-            .bind(request_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(trace_from_row)
-            .transpose()
+        sqlx::query(&format!(
+            "SELECT {TRACE_COLUMNS} FROM cursor_run_traces WHERE request_id = ?"
+        ))
+        .bind(request_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(trace_from_row)
+        .transpose()
     }
 
     pub async fn official_cursor_traces(&self, limit: i64) -> Result<Vec<CursorRunTraceSummary>> {
-        let rows = sqlx::query(
-            "SELECT * FROM cursor_run_traces
+        let rows = sqlx::query(&format!(
+            "SELECT {TRACE_COLUMNS} FROM cursor_run_traces
              WHERE route = 'cursor_official'
-             ORDER BY received_at_ms DESC LIMIT ?",
-        )
+             ORDER BY received_at_ms DESC LIMIT ?"
+        ))
         .bind(limit.clamp(1, 500))
         .fetch_all(&self.pool)
         .await?;

@@ -14,6 +14,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    name: Dependency advisories
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Audit desktop production dependencies
+        if: ${{ !cancelled() }}
+        run: npm --prefix apps/desktop audit --omit=dev --audit-level=high
+      - name: Audit mobile production dependencies
+        if: ${{ !cancelled() }}
+        run: npm --prefix apps/mobile audit --omit=dev --audit-level=high
+
   rust:
     name: Rust (Linux)
     runs-on: ubuntu-22.04
@@ -70,8 +91,14 @@ jobs:
       - name: Check browser DevTools extension
         run: npm --prefix apps/browser-extension run check
 
-      - name: Check release workflow scripts
-        run: node --test .github/scripts/*.test.mjs
+      - name: Check repository contracts and workflow scripts
+        run: make check-repo
+
+      - name: Reject generated translation catalog drift
+        run: |
+          npm --prefix apps/desktop run i18n:scan
+          git diff --exit-code -- apps/desktop/src/i18n
+          test -z "$(git ls-files --others --exclude-standard -- apps/desktop/src/i18n)"
 
   desktop-rust:
     name: Desktop Rust (${{ matrix.os }})

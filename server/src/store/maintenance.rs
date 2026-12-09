@@ -73,7 +73,7 @@ impl Store {
             "pruned dead checkpoint lineages"
         );
         if pruned.estimated_bytes >= VACUUM_THRESHOLD_BYTES {
-            self.vacuum().await?;
+            self.compact_checked(true).await?;
         }
         Ok(())
     }
@@ -88,12 +88,52 @@ impl Store {
     /// VACUUM and report the file size on both sides, so the console can show
     /// what the user's button actually reclaimed.
     pub async fn compact(&self) -> Result<Compaction> {
-        let bytes_before = self.database_bytes().await?;
+        self.compact_checked(false).await
+    }
+
+    async fn compact_checked(&self, automatic: bool) -> Result<Compaction> {
         let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        let (bytes_before, file): (i64, String) = sqlx::query_as(
+            "SELECT page_count*page_size, file FROM pragma_page_count(), pragma_page_size(), pragma_database_list() WHERE name='main'"
+        ).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        let unchanged = Compaction {
+            bytes_before,
+            bytes_after: bytes_before,
+        };
+        if file.is_empty() {
+            session.committed();
+            return Ok(unchanged);
+        }
+        let budget = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            let path = std::path::Path::new(&file).canonicalize()?;
+            let bytes = path.metadata()?.len().max(bytes_before as u64);
+            vacuum_budget(bytes, u64::MAX, automatic)?;
+            let dir = path
+                .parent()
+                .ok_or_else(|| std::io::Error::other("database has no directory"))?;
+            vacuum_budget(bytes, available_disk_bytes(dir)?, automatic)
+        })
+        .await
+        .map_err(|err| crate::Error::Store(format!("VACUUM preflight task: {err}")))?;
+        if let Err(err) = budget {
+            session.committed();
+            if automatic {
+                tracing::info!(%err, "skipping automatic VACUUM");
+                return Ok(unchanged);
+            }
+            return Err(crate::Error::Store(format!("VACUUM preflight: {err}")));
+        }
         session.execute_direct("VACUUM").await?;
+        let mut tx = session.begin().await?;
+        let bytes_after = sqlx::query_scalar(
+            "SELECT page_count*page_size FROM pragma_page_count(), pragma_page_size()",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
         session.committed();
-        drop(session);
-        let bytes_after = self.database_bytes().await?;
         tracing::info!(bytes_before, bytes_after, "database compacted");
         Ok(Compaction {
             bytes_before,
@@ -125,6 +165,7 @@ impl Store {
             .rows_affected();
         tx.commit().await?;
         session.committed();
+        drop(session);
         if removed > 0 {
             tracing::info!(
                 removed,
@@ -135,20 +176,90 @@ impl Store {
             // the freed space is worth the fsync.
             let freed = removed * 1024;
             if freed >= VACUUM_THRESHOLD_BYTES as u64 {
-                self.vacuum().await?;
+                self.compact_checked(true).await?;
             }
         }
         Ok(removed)
     }
+}
 
-    async fn database_bytes(&self) -> Result<i64> {
-        let (pages, size) = sqlx::query_as::<_, (i64, i64)>(
-            "SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()",
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(pages * size)
+fn vacuum_budget(bytes: u64, free: u64, automatic: bool) -> std::io::Result<()> {
+    if automatic && bytes > 512 * 1024 * 1024 {
+        return Err(std::io::Error::other(format!(
+            "database is {bytes} bytes, above automatic 512 MiB limit"
+        )));
     }
+    let required = bytes.saturating_mul(2).saturating_add(32 * 1024 * 1024);
+    if free < required {
+        return Err(std::io::Error::other(format!(
+            "{required} bytes required, {free} available"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn available_disk_bytes(dir: &std::path::Path) -> std::io::Result<u64> {
+    let output = std::process::Command::new("/bin/df")
+        .env("LC_ALL", "C")
+        .current_dir(dir)
+        .args(["-Pk", "."])
+        .output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other("df failed"));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let columns: Vec<_> = text
+        .lines()
+        .nth(1)
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .collect();
+    let mut candidates = columns.windows(4).filter_map(|v| {
+        v[0].parse::<u64>().ok()?;
+        v[1].parse::<u64>().ok()?;
+        v[3].strip_suffix('%')?.parse::<u32>().ok()?;
+        v[2].parse::<i64>().ok()
+    });
+    match (candidates.next(), candidates.next()) {
+        (Some(kib), None) => Ok((kib.max(0) as u64).saturating_mul(1024)),
+        _ => Err(std::io::Error::other(
+            "df returned ambiguous available space",
+        )),
+    }
+}
+
+#[cfg(windows)]
+fn available_disk_bytes(dir: &std::path::Path) -> std::io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            path: *const u16,
+            available: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let mut path: Vec<u16> = dir.as_os_str().encode_wide().collect();
+    if !path.ends_with(&[92]) {
+        path.push(92);
+    }
+    path.push(0);
+    let mut available = 0;
+    // SAFETY: path is NUL terminated and available points to writable storage.
+    if unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(available)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -346,6 +457,17 @@ mod tests {
     }
 
     use crate::model::{ModelSpec, PreparedRun, PromptSpec, RunAction, RunKind};
+
+    #[test]
+    fn automatic_vacuum_requires_both_size_and_disk_budgets() {
+        let limit = 512 * 1024 * 1024;
+        let required = 2 * limit + 32 * 1024 * 1024;
+        assert!(vacuum_budget(limit, required, true).is_ok());
+        assert!(vacuum_budget(limit + 1, u64::MAX, true).is_err());
+        assert!(vacuum_budget(limit, required - 1, true).is_err());
+        assert!(vacuum_budget(limit + 1, u64::MAX, false).is_ok());
+        assert!(vacuum_budget(limit, 0, false).is_err());
+    }
 
     async fn checkpoint_line(store: &Store, conversation: &str, heads: usize) -> Vec<i64> {
         let conversation_id = ConversationId::new(conversation);

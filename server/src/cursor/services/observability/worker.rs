@@ -1,3 +1,4 @@
+//! Buffers and persists ordered Cursor trace events for each request.
 use std::{
     collections::{BTreeMap, HashMap},
     sync::atomic::Ordering,

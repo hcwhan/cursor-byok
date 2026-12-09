@@ -1,3 +1,4 @@
+//! Tests remote web session access and responses.
 use std::collections::HashMap;
 
 use base64::Engine as _;

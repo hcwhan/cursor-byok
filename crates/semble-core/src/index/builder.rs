@@ -179,28 +179,43 @@ impl IndexRepository {
         let tree = language
             .and_then(parser_for)
             .and_then(|mut parser| parser.parse(source.as_ref(), None));
-        let (chunks, boundaries): (Vec<_>, Vec<_>) = chunk_parsed_source(
+        let parsed = chunk_parsed_source(
             &source,
             &file.relative_path,
             language,
             self.config.desired_chunk_bytes,
             tree.as_ref(),
-        )
-        .into_iter()
-        .unzip();
-        if chunks.is_empty() {
+        );
+        if parsed.is_empty() {
             return Ok(None);
         }
-        let texts = chunks
+        // Only the index sees retrieval context; snippets and definition offsets must
+        // still refer to the original source, including after reopening a snapshot.
+        let texts = parsed
             .iter()
-            .map(|chunk| chunk.content.clone())
+            .map(|part| {
+                if part.heading.is_empty() {
+                    format!("path: {}\n{}", file.relative_path, part.chunk.content)
+                } else {
+                    format!(
+                        "path: {}\nsection: {}\n{}",
+                        file.relative_path, part.heading, part.chunk.content
+                    )
+                }
+            })
             .collect::<Vec<_>>();
+        let (chunks, boundaries): (Vec<_>, Vec<_>) = parsed
+            .into_iter()
+            .map(|part| (part.chunk, part.boundary))
+            .unzip();
         let vectors = quantize_vectors(self.embedder.encode(&texts)?, self.embedder.dimensions())?;
-        let lexical_documents = chunks
-            .iter()
-            .map(|chunk| lexical_document(&chunk.content))
-            .collect();
-        let mut definitions = extract_definitions(&chunks);
+        let lexical_documents = texts.iter().map(|text| lexical_document(text)).collect();
+        let mut definitions = if file.content_type == ContentType::Code {
+            extract_definitions(&chunks)
+        } else {
+            // Examples in prose are lexical evidence, not authoritative declarations.
+            Vec::new()
+        };
         let declarations = match (language, tree.as_ref()) {
             (Some(language), Some(tree)) => {
                 typed_definitions::extend(language, tree, &source, &chunks, &mut definitions)

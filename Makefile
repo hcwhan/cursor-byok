@@ -1,14 +1,19 @@
 LOCAL_TAURI_SIGNING_KEY := $(CURDIR)/.tauri/cursor-byok.local.key
 
-.PHONY: check dev-web dev-server dev-desktop build-web build-server build-desktop build-docker
+.PHONY: check check-repo dev-web dev-server dev-desktop build-web build-server build-desktop build-docker
 
-check:
+check: check-repo
 	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace --all-targets
 	npm --prefix apps/desktop run check
 	npm --prefix apps/workspace-symbols run check
 	npm --prefix apps/browser-extension run check
+
+check-repo:
+	node --test .github/scripts/*.test.mjs
+	node .github/scripts/repo-lint.mjs
+	node .github/scripts/docs-check.mjs
 
 dev-web:
 	npm --prefix apps/desktop run dev:web

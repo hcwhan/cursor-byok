@@ -18,6 +18,7 @@ use axum::{
     extract::{Request as AxumRequest, State},
     http::{header, Request, Response, StatusCode},
     middleware::{self, Next},
+    response::IntoResponse,
     routing::{any, get, post, put},
     Router,
 };
@@ -166,6 +167,7 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/llm-calls", get(calls::list))
         .route("/__byok-api__/api/browser-devtools", get(browser_devtools::status))
         .route("/__byok-api__/api/llm-calls/{call_id}", get(calls::detail))
+        .route("/__byok-api__/api/llm-calls/{call_id}/diagnostic", get(calls::diagnostic))
         .route("/__byok-api__/api/plugins", get(plugins::list))
         .route(
             "/__byok-api__/api/plugins/runtime",
@@ -307,36 +309,54 @@ pub fn api_router(service: ControlService) -> Router {
         .with_state(service)
 }
 
-/// Rejects management requests that did not come from the app's own page.
-///
-/// The listener is loopback-only, but a browser page can still reach it: DNS
-/// rebinding makes an attacker's origin resolve to 127.0.0.1, and then
-/// `GET /api/models` hands over every configured API key. The app's own page is
-/// served from `http://127.0.0.1:<port>` and sends `Sec-Fetch-Site:
-/// same-origin`; anything else is refused. Non-browser clients (curl, tests)
-/// omit the header and stay allowed, since they are already running as the user.
-async fn same_origin(request: AxumRequest, next: Next) -> Response<Body> {
+/// Loopback alone does not isolate the API from browser requests or DNS rebinding.
+pub(crate) async fn same_origin(request: AxumRequest, next: Next) -> Response<Body> {
     let headers = request.headers();
-    let trusted_host = headers
-        .get(header::HOST)
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let host = hosts.next();
+    let header_authority = host
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<axum::http::uri::Authority>().ok())
-        .is_none_or(|host| matches!(host.host(), "127.0.0.1" | "[::1]" | "localhost"));
-    let fetch_site = headers
-        .get("sec-fetch-site")
-        .and_then(|value| value.to_str().ok());
-    let browser_same_origin = fetch_site.is_none() || fetch_site == Some("same-origin");
-    if trusted_host && browser_same_origin {
+        .and_then(|value| value.parse::<axum::http::uri::Authority>().ok());
+    let uri_authority = request.uri().authority();
+    let trusted_host = hosts.next().is_none()
+        && host.is_none_or(|_| header_authority.as_ref().is_some_and(local_authority))
+        && uri_authority.is_none_or(local_authority)
+        && header_authority
+            .as_ref()
+            .zip(uri_authority)
+            .is_none_or(|(host, uri)| host == uri);
+
+    let mut fetch_sites = headers.get_all("sec-fetch-site").iter();
+    let browser_same_origin = fetch_sites
+        .next()
+        .is_none_or(|value| value == "same-origin")
+        && fetch_sites.next().is_none();
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin_matches = origins.next().is_none_or(|origin| {
+        uri_authority
+            .or(header_authority.as_ref())
+            .is_some_and(|authority| origin == format!("http://{authority}").as_str())
+    }) && origins.next().is_none();
+    if trusted_host && browser_same_origin && origin_matches {
         return next.run(request).await;
     }
-    tracing::warn!(
-        host = ?headers.get(header::HOST),
-        fetch_site,
-        "rejected a cross-origin management request"
-    );
-    let mut response = Response::new(Body::from("cross-origin request rejected"));
-    *response.status_mut() = StatusCode::FORBIDDEN;
-    response
+    tracing::warn!("rejected a cross-origin management request");
+    (StatusCode::FORBIDDEN, "cross-origin request rejected").into_response()
+}
+
+fn local_authority(authority: &axum::http::uri::Authority) -> bool {
+    let host = authority.host();
+    let valid_port = authority.as_str() == host
+        || authority
+            .as_str()
+            .strip_prefix(host)
+            .is_some_and(|rest| rest.starts_with(':') && authority.port_u16().is_some());
+    valid_port
+        && (host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback()))
 }
 
 #[cfg(test)]
@@ -385,6 +405,23 @@ mod tests {
         // curl and the desktop shell's own fetches send no Sec-Fetch-Site.
         assert_eq!(status(Some("127.0.0.1:3001"), None).await, StatusCode::OK);
         assert_eq!(status(None, None).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn invalid_host_metadata_is_not_equivalent_to_an_absent_header() {
+        assert_eq!(
+            status(Some("invalid host"), None).await,
+            StatusCode::FORBIDDEN
+        );
+        let request = Request::builder()
+            .uri("http://untrusted.invalid/x")
+            .header("host", "127.0.0.1:3001")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            router().oneshot(request).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[tokio::test]

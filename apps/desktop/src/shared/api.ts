@@ -549,9 +549,22 @@ export interface Overview {
   series: OverviewBucket[];
 }
 
+export type CallStatus = "all" | "success" | "error" | "interrupted" | "cancelled" | "running" | "failed";
+
+export interface CallFiltersQuery {
+  limit?: number;
+  offset?: number;
+  from_ms?: number;
+  to_ms?: number;
+  status?: CallStatus;
+  model?: string;
+  error_kind?: string;
+  q?: string;
+}
+
 export interface LlmCall {
   call_kind: "provider_llm" | "cursor_official";
-  route: "local_byok" | "cursor_official";
+  route: "local_byok" | "external_api" | "cursor_official";
   call_id: string;
   run_id: string;
   conversation_id: string;
@@ -584,6 +597,10 @@ export interface LlmCall {
   launched_tool_count: number | null;
   run_kind: string | null;
   subagent_kind: string | null;
+  queue_ms?: number | null;
+  request_bytes?: number | null;
+  response_bytes?: number;
+  stream_event_count?: number;
   http_status: number | null;
   error_kind: string | null;
   error_message: string | null;
@@ -617,7 +634,7 @@ export interface CallDetail {
       metadata: unknown;
       created_at_ms: number;
       byte_count: number;
-      encoding: "utf8" | "base64";
+      encoding: "utf8" | "omitted";
       data: string;
     }>;
   } | null;
@@ -717,7 +734,13 @@ export const api = {
   workspaceExtensionStatus: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/status"),
   installWorkspaceExtension: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install", { method: "POST" }),
   saveWorkspaceExtensionVsix: () => request<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix", { method: "POST" }),
-  calls: () => request<LlmCall[]>("/llm-calls?limit=500"),
+  calls: (filters: CallFiltersQuery = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: "50" });
+    for (const [name, value] of Object.entries(filters)) {
+      if (value !== undefined) params.set(name, String(value));
+    }
+    return request<LlmCall[]>(`/llm-calls?${params}`, { signal });
+  },
   remote: () => request<RemoteStatus>("/remote"),
   setRemote: (enabled: boolean) => request<RemoteStatus>("/remote", { method: "PUT", body: JSON.stringify({ enabled }) }),
   setRemoteRelay: (relay: RelaySettings) => request<RemoteStatus>("/remote/relay", { method: "PUT", body: JSON.stringify(relay) }),
@@ -725,6 +748,7 @@ export const api = {
   removeRemoteDevice: (id: string) => request<void>(`/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   browserDevTools: () => request<{ connected: boolean }>("/browser-devtools"),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
+  callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
   openExternalUrl: (url: string) => request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url }) }),
   observability: () => request<{ detailed: boolean }>("/settings/observability"),
   setObservability: (detailed: boolean) => request<{ detailed: boolean }>("/settings/observability", { method: "PUT", body: JSON.stringify({ detailed }) }),

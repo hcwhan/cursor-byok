@@ -272,22 +272,29 @@ impl SearchEngine {
         let dimensions = index.metadata.dimensions;
         let source_start = source * dimensions;
         let source_vector = &index.vectors[source_start..source_start + dimensions];
-        let mut ranked =
-            rank_semantic(source_vector, &index.vectors, dimensions, request.top_k + 1)
-                .into_iter()
-                .filter(|position| *position != source)
-                .take(request.top_k)
-                .map(|position| {
-                    (
-                        position,
-                        quantized_cosine(
-                            source_vector,
-                            &index.vectors[position * dimensions..(position + 1) * dimensions],
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
-        ranked.sort_by(|left, right| right.1.total_cmp(&left.1));
+        // Apply proximity before truncation: the first k+1 raw matches can all
+        // be neighbours, leaving no cross-file evidence to promote afterwards.
+        let scores = index
+            .vectors
+            .chunks_exact(dimensions)
+            .enumerate()
+            .map(|(position, vector)| {
+                if position == source {
+                    return f32::NEG_INFINITY;
+                }
+                let similarity = quantized_cosine(source_vector, vector);
+                if position.abs_diff(source) <= 2 && index.chunks[position].file_path == normalized
+                {
+                    similarity - 0.1
+                } else {
+                    similarity
+                }
+            })
+            .collect::<Vec<_>>();
+        let ranked = rank_scores(&scores, request.top_k.min(scores.len() - 1), false)
+            .into_iter()
+            .map(|i| (i, scores[i]))
+            .collect();
         response(
             &format!("Chunks related to {}:{}", request.file_path, request.line),
             ranked,
@@ -504,7 +511,7 @@ fn prioritize_evidence(
 
 fn normalize_content(content: &[ContentType]) -> Vec<ContentType> {
     let mut output = if content.is_empty() {
-        vec![ContentType::Code]
+        crate::types::WORKSPACE_CONTENT.to_vec()
     } else {
         content.to_vec()
     };
@@ -711,6 +718,94 @@ mod tests {
     }
 
     #[test]
+    fn chinese_comment_matches_without_a_chinese_embedding_signal() {
+        let (source, _cache, engine) = fixture();
+        fs::write(
+            source.path().join("z.rs"),
+            "// 保留未完成检查点\nfn z() {}\n",
+        )
+        .unwrap();
+        let mut request = SearchRequest::new("检查点", source.path());
+        request.top_k = 1;
+        let hits = engine.search(request).unwrap().results;
+        assert_eq!(hits[0].file_path, "z.rs");
+        assert!(hits[0].content.as_deref().unwrap().contains("检查点"));
+    }
+
+    #[test]
+    fn fenced_document_examples_do_not_claim_code_symbol_definitions() {
+        let (source, _cache, engine) = fixture();
+        fs::write(
+            source.path().join("aardvark.md"),
+            "```rust\nfn aardvark() {}\n```\n",
+        )
+        .unwrap();
+        fs::write(source.path().join("z.rs"), "fn aardvark() {}\n").unwrap();
+        let mut request = SearchRequest::new("aardvark", source.path());
+        request.content = vec![ContentType::Docs, ContentType::Code];
+        let hits = engine.search(request).unwrap().results;
+        assert_eq!(hits[0].file_path, "z.rs");
+    }
+
+    #[test]
+    fn related_search_prefers_equal_evidence_in_another_file_over_adjacent_chunks() {
+        let (source, cache, _) = fixture();
+        let mut config = SembleConfig::new(cache.path());
+        config.desired_chunk_bytes = 38;
+        fs::write(
+            source.path().join("a.rs"),
+            "fn one() { auth(); }\nfn two() { auth(); }\nfn three() { auth(); }\n",
+        )
+        .unwrap();
+        fs::write(source.path().join("z.rs"), "fn four() { auth(); }\n").unwrap();
+        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
+        let hits = engine
+            .find_related(FindRelatedRequest {
+                repo: source.path().into(),
+                file_path: "a.rs".into(),
+                line: 1,
+                top_k: 1,
+                max_snippet_lines: Some(2),
+                content: vec![],
+            })
+            .unwrap()
+            .results;
+        assert_ne!(hits[0].file_path, "a.rs");
+    }
+
+    #[test]
+    fn path_and_parent_headings_retrieve_the_original_passage_after_reopening() {
+        let (source, cache, _) = fixture();
+        fs::write(
+            source.path().join("a.md"),
+            "# Other\n## Steps\nAdd the receipt for scheduled service.\n",
+        )
+        .unwrap();
+        fs::write(
+            source.path().join("zeppelin.md"),
+            "# 归档\n## Steps\nAdd the receipt for scheduled service.\n",
+        )
+        .unwrap();
+        let mut config = SembleConfig::new(cache.path());
+        config.desired_chunk_bytes = 42;
+        for _ in 0..2 {
+            let engine = SearchEngine::with_embedder(config.clone(), Arc::new(KeywordEmbedder));
+            for query in ["归档 receipt", "zeppelin receipt"] {
+                let mut request = SearchRequest::new(query, source.path());
+                request.content = vec![ContentType::Docs];
+                request.top_k = 1;
+                let hit = engine.search(request).unwrap().results.remove(0);
+                assert_eq!(hit.file_path, "zeppelin.md", "{query}");
+                assert!(
+                    hit.content.as_deref().unwrap().contains("Add the receipt"),
+                    "{query}: {hit:?}"
+                );
+                assert!(!hit.content.as_deref().unwrap().contains("path:"));
+            }
+        }
+    }
+
+    #[test]
     fn a_prepared_symbol_lookup_needs_no_embedding_model() {
         struct IndexFixture;
 
@@ -832,7 +927,7 @@ mod tests {
             "// ZWorker.run AReporter.run\nexport const description = 'ZWorker.run';\n",
         )
         .unwrap();
-        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        engine.prepare(source.path(), &[]).unwrap();
         drop(engine);
         let reopened =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
@@ -1210,7 +1305,7 @@ mod tests {
             "pub struct Isolated {\n    id: u32,\n}\n",
         )
         .unwrap();
-        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        engine.prepare(source.path(), &[]).unwrap();
         assert_eq!(
             paths(&engine, source.path(), "Isolated", 2),
             ["src/isolated.rs", "src/attempt.rs"]
@@ -1325,9 +1420,7 @@ mod tests {
         let mut config = SembleConfig::new(cache.path());
         config.desired_chunk_bytes = 120;
         let prepared = SearchEngine::with_embedder(config.clone(), Arc::new(KeywordEmbedder));
-        prepared
-            .prepare(source.path(), &[ContentType::Code])
-            .unwrap();
+        prepared.prepare(source.path(), &[]).unwrap();
         drop(prepared);
         for engine in [
             SearchEngine::with_embedder(config.clone(), Arc::new(KeywordEmbedder)),

@@ -150,11 +150,11 @@ cursor-byok（本机本应用）
 ## 项目结构
 
 ```text
-cursor-byok/
+.
 ├── apps/desktop/          桌面 UI（React）与 Tauri 壳
 ├── server/                本地 Cursor 后端、存储、插件、管理 API
 ├── apps/workspace-symbols/ Cursor 工作区符号搜索扩展
-├── crates/semble-core/    独立检索基准使用，不参与桌面对话
+├── crates/semble-core/    byok-semantic 和检索基准共用的索引与混合检索引擎
 ├── protocols/cursor/      捕获的 Cursor protobuf（唯一来源）
 ├── support/               协议提取、抓包、基准测试
 ├── .agents/skills/        各区域贡献规则
@@ -177,7 +177,7 @@ cursor-byok/
 npm --prefix apps/desktop install
 make dev-web          # 后端 + Vite
 make dev-desktop      # Tauri
-make check            # fmt、clippy、测试、前端检查，与 CI 相同
+make check            # 本地仓库门禁；CI 还运行依赖安全审计
 ```
 
 改代码前请读 [AGENTS.md](./AGENTS.md) 和 [`.agents/skills/`](.agents/skills/)。

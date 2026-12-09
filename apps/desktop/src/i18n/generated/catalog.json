@@ -12,18 +12,6 @@
         }
       ]
     },
-    "0164f80178a2f12a": {
-      "source": "全部模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 55,
-          "column": 101
-        }
-      ]
-    },
     "016bf26f13df5e4a": {
       "source": "测试通过",
       "kind": "text",
@@ -186,6 +174,18 @@
         }
       ]
     },
+    "053461ce86d26572": {
+      "source": "成功",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 31,
+          "column": 28
+        }
+      ]
+    },
     "05468af47054d488": {
       "source": "模型 {model} 连通性测试成功（{duration} ms）",
       "kind": "template",
@@ -208,7 +208,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 111,
+          "line": 113,
           "column": 42
         }
       ]
@@ -234,7 +234,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 35,
+          "line": 36,
           "column": 64
         }
       ]
@@ -291,7 +291,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 37,
+          "line": 38,
           "column": 6
         }
       ]
@@ -366,6 +366,18 @@
         }
       ]
     },
+    "0a379c1e7398fba1": {
+      "source": "全部状态",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 28,
+          "column": 24
+        }
+      ]
+    },
     "0bbb2c0ce279d6d5": {
       "source": "尚未同步模型",
       "kind": "text",
@@ -390,8 +402,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 52,
+          "line": 74,
           "column": 6
+        },
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 32,
+          "column": 26
         }
       ]
     },
@@ -441,18 +458,6 @@
         }
       ]
     },
-    "0db24603a35b481b": {
-      "source": "筛选会话",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 56,
-          "column": 47
-        }
-      ]
-    },
     "0e14d148b46b8c0b": {
       "source": "速度",
       "kind": "text",
@@ -460,7 +465,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 49,
+          "line": 45,
           "column": 67
         }
       ]
@@ -604,6 +609,18 @@
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 100,
           "column": 14
+        }
+      ]
+    },
+    "1276dc61cfdf5353": {
+      "source": "请求大小",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 66,
+          "column": 6
         }
       ]
     },
@@ -805,7 +822,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 49,
+          "line": 70,
           "column": 6
         }
       ]
@@ -819,6 +836,20 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 133,
           "column": 62
+        }
+      ]
+    },
+    "19357492d80684f8": {
+      "source": "筛选（{count}）",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 87,
+          "column": 26
         }
       ]
     },
@@ -870,18 +901,6 @@
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 209,
           "column": 16
-        }
-      ]
-    },
-    "19c6c208f94e3e09": {
-      "source": "全部会话",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 56,
-          "column": 115
         }
       ]
     },
@@ -1095,6 +1114,18 @@
         }
       ]
     },
+    "1d37988d2c824031": {
+      "source": "仅异常",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 85,
+          "column": 78
+        }
+      ]
+    },
     "1ded6559f626109d": {
       "source": "缓存读取",
       "kind": "text",
@@ -1102,7 +1133,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 45,
+          "line": 41,
           "column": 66
         },
         {
@@ -1126,6 +1157,30 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 165,
           "column": 67
+        }
+      ]
+    },
+    "1f0eb99b7ed094be": {
+      "source": "运行中",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 35,
+          "column": 28
+        }
+      ]
+    },
+    "1f7f0db90f932dfa": {
+      "source": "关键词",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 23,
+          "column": 25
         }
       ]
     },
@@ -1185,7 +1240,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 44,
+          "line": 40,
           "column": 66
         },
         {
@@ -1374,11 +1429,28 @@
         }
       ]
     },
+    "26ebf39d48d71244": {
+      "source": "Cursor 官方上游错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 19,
+          "column": 36
+        }
+      ]
+    },
     "28384d7afd2e4fa6": {
       "source": "失败",
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 29,
+          "column": 27
+        },
         {
           "file": "features/calls/CallList.tsx",
           "line": 98,
@@ -1403,6 +1475,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 141,
           "column": 11
+        }
+      ]
+    },
+    "28dad8050cbb13fd": {
+      "source": "筛选状态",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 84,
+          "column": 54
         }
       ]
     },
@@ -1453,7 +1537,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 113,
+          "line": 147,
           "column": 7
         }
       ]
@@ -1508,6 +1592,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 213,
           "column": 73
+        }
+      ]
+    },
+    "2cc27c2a3f938681": {
+      "source": "上游错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 18,
+          "column": 29
         }
       ]
     },
@@ -1660,7 +1756,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 112,
+          "line": 146,
           "column": 56
         }
       ]
@@ -1913,6 +2009,18 @@
         }
       ]
     },
+    "32d89d7ac7b16c63": {
+      "source": "响应协议错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 17,
+          "column": 29
+        }
+      ]
+    },
     "32ea1bb22f5672bd": {
       "source": "成功率 {rate}",
       "kind": "template",
@@ -1954,6 +2062,18 @@
         }
       ]
     },
+    "34aaa1f268222123": {
+      "source": "响应流中途断开",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 13,
+          "column": 39
+        }
+      ]
+    },
     "354b28c853334568": {
       "source": "原文",
       "kind": "text",
@@ -1961,7 +2081,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 137,
+          "line": 162,
           "column": 27
         }
       ]
@@ -1985,8 +2105,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 82,
+          "line": 116,
           "column": 43
+        },
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 101,
+          "column": 63
         }
       ]
     },
@@ -2072,18 +2197,6 @@
         }
       ]
     },
-    "393e1241552b1870": {
-      "source": "请求",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallTimeline.tsx",
-          "line": 36,
-          "column": 6
-        }
-      ]
-    },
     "396ed47f23c7d3a7": {
       "source": "数据库已压缩，当前没有可回收的空间",
       "kind": "text",
@@ -2127,7 +2240,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 114,
+          "line": 148,
           "column": 49
         }
       ]
@@ -2284,6 +2397,18 @@
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 24,
           "column": 97
+        }
+      ]
+    },
+    "3df73865e8bf9448": {
+      "source": "本页上下文走势",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallTimeline.tsx",
+          "line": 110,
+          "column": 24
         }
       ]
     },
@@ -2468,6 +2593,23 @@
         }
       ]
     },
+    "42e1cdf9b522cbfe": {
+      "source": "排队 {queue} · 请求 {request} · 响应 {response} · 事件 {events}",
+      "kind": "template",
+      "placeholders": [
+        "queue",
+        "request",
+        "response",
+        "events"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallList.tsx",
+          "line": 59,
+          "column": 14
+        }
+      ]
+    },
     "43cb41d62de2d179": {
       "source": "代理需要认证",
       "kind": "text",
@@ -2491,6 +2633,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 201,
           "column": 27
+        }
+      ]
+    },
+    "46bf069f5f6ad2bb": {
+      "source": "存储错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 20,
+          "column": 26
         }
       ]
     },
@@ -2685,11 +2839,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 48,
-          "column": 43
-        },
         {
           "file": "features/calls/tokenParts.ts",
           "line": 58,
@@ -3092,20 +3241,6 @@
         }
       ]
     },
-    "58e4b432d8666acb": {
-      "source": "显示更早的 {count} 条",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "features/calls/CallList.tsx",
-          "line": 57,
-          "column": 8
-        }
-      ]
-    },
     "59346e82b3dd2998": {
       "source": "TAB 服务地址",
       "kind": "text",
@@ -3306,13 +3441,25 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 42,
+          "line": 59,
           "column": 6
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 41,
+          "line": 37,
           "column": 16
+        }
+      ]
+    },
+    "5e9f613e07b168ba": {
+      "source": "上游限流",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 11,
+          "column": 31
         }
       ]
     },
@@ -3373,7 +3520,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 97,
+          "line": 131,
           "column": 56
         }
       ]
@@ -3467,7 +3614,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 40,
+          "line": 57,
           "column": 6
         }
       ]
@@ -3479,7 +3626,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 36,
+          "line": 53,
           "column": 6
         }
       ]
@@ -3503,7 +3650,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 140,
+          "line": 165,
           "column": 45
         },
         {
@@ -3539,7 +3686,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 712,
+          "line": 729,
           "column": 43
         }
       ]
@@ -3582,8 +3729,8 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 60,
-          "column": 25
+          "line": 96,
+          "column": 52
         }
       ]
     },
@@ -3620,6 +3767,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 233,
           "column": 21
+        }
+      ]
+    },
+    "6730e73bdb90f340": {
+      "source": "本页请求",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallTimeline.tsx",
+          "line": 37,
+          "column": 6
         }
       ]
     },
@@ -3735,6 +3894,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 31,
+          "column": 27
+        },
+        {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 121,
           "column": 21
@@ -3826,7 +3990,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 70,
+          "line": 72,
           "column": 166
         }
       ]
@@ -3840,6 +4004,18 @@
           "file": "features/settings/MigrationSettingsCard.tsx",
           "line": 75,
           "column": 19
+        }
+      ]
+    },
+    "711400b7589b0dc2": {
+      "source": "超出上下文窗口",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 12,
+          "column": 37
         }
       ]
     },
@@ -3867,12 +4043,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 67,
+          "line": 89,
           "column": 12
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 43,
+          "line": 39,
           "column": 45
         }
       ]
@@ -3961,7 +4137,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 44,
+          "line": 61,
           "column": 6
         }
       ]
@@ -4050,7 +4226,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 707,
+          "line": 724,
           "column": 43
         }
       ]
@@ -4134,7 +4310,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 38,
+          "line": 39,
           "column": 24
         }
       ]
@@ -4187,7 +4363,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 46,
+          "line": 63,
           "column": 6
         }
       ]
@@ -4290,6 +4466,18 @@
         }
       ]
     },
+    "8013e45121adf2b8": {
+      "source": "模型 ID 或名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 27,
+          "column": 25
+        }
+      ]
+    },
     "802b0faf0ceb513e": {
       "source": "{label} 剩余 {percent}%",
       "kind": "template",
@@ -4324,7 +4512,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 639,
+          "line": 656,
           "column": 21
         }
       ]
@@ -4483,6 +4671,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 58,
+          "column": 99
+        },
+        {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
           "line": 40,
           "column": 29
@@ -4544,7 +4737,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 41,
+          "line": 58,
           "column": 50
         },
         {
@@ -4587,6 +4780,23 @@
           "file": "features/models/ProviderList.tsx",
           "line": 66,
           "column": 19
+        }
+      ]
+    },
+    "88cf2dc00c34d3d4": {
+      "source": "已中断",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 15,
+          "column": 32
+        },
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 33,
+          "column": 32
         }
       ]
     },
@@ -4644,6 +4854,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 93,
+          "column": 103
+        },
+        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 447,
           "column": 110
@@ -4667,13 +4882,25 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 34,
+          "line": 51,
           "column": 6
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 40,
+          "line": 36,
           "column": 16
+        }
+      ]
+    },
+    "8b7f52f0dbb6ed9f": {
+      "source": "请求超时",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 16,
+          "column": 28
         }
       ]
     },
@@ -4756,7 +4983,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 122,
+          "line": 27,
           "column": 19
         },
         {
@@ -4948,6 +5175,18 @@
         }
       ]
     },
+    "95789b4801ba4bd5": {
+      "source": "复制诊断 JSON",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 107,
+          "column": 49
+        }
+      ]
+    },
     "95e35aabd9a9ffa8": {
       "source": "内置",
       "kind": "text",
@@ -5028,8 +5267,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 79,
-          "column": 12
+          "line": 102,
+          "column": 14
         }
       ]
     },
@@ -5078,7 +5317,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 48,
+          "line": 69,
           "column": 6
         }
       ]
@@ -5092,7 +5331,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 38,
+          "line": 39,
           "column": 38
         }
       ]
@@ -5130,6 +5369,18 @@
           "file": "features/settings/ExternalApiSettingsCard.tsx",
           "line": 52,
           "column": 44
+        }
+      ]
+    },
+    "9a2cbc0df0bb024b": {
+      "source": "下载诊断 JSON",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 110,
+          "column": 14
         }
       ]
     },
@@ -5188,7 +5439,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 38,
+          "line": 55,
           "column": 6
         },
         {
@@ -5401,8 +5652,8 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 36,
-          "column": 46
+          "line": 37,
+          "column": 48
         }
       ]
     },
@@ -5441,6 +5692,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 247,
           "column": 22
+        }
+      ]
+    },
+    "a1054434857f0a98": {
+      "source": "全部分类",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 40,
+          "column": 41
         }
       ]
     },
@@ -5631,6 +5894,23 @@
         }
       ]
     },
+    "a37778f17c5f3ee5": {
+      "source": "已取消",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 14,
+          "column": 30
+        },
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 34,
+          "column": 30
+        }
+      ]
+    },
     "a380125a40e0ad8c": {
       "source": "暂无调用记录",
       "kind": "text",
@@ -5638,7 +5918,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 34,
+          "line": 30,
           "column": 95
         }
       ]
@@ -5717,7 +5997,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 43,
+          "line": 60,
           "column": 6
         }
       ]
@@ -5832,18 +6112,6 @@
         }
       ]
     },
-    "a87ee639f34b4091": {
-      "source": "筛选代理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 57,
-          "column": 40
-        }
-      ]
-    },
     "a98585871c5313ff": {
       "source": "显示名称",
       "kind": "text",
@@ -5873,7 +6141,19 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 39,
+          "line": 56,
+          "column": 6
+        }
+      ]
+    },
+    "a9f0e9efcbc85d7d": {
+      "source": "排队耗时",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 65,
           "column": 6
         }
       ]
@@ -5989,16 +6269,25 @@
         }
       ]
     },
+    "acac3da6c629ca02": {
+      "source": "第 {page} 页",
+      "kind": "template",
+      "placeholders": [
+        "page"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 91,
+          "column": 63
+        }
+      ]
+    },
     "acd37b4c796c10b9": {
       "source": "子代理",
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 47,
-          "column": 117
-        },
         {
           "file": "features/calls/tokenParts.ts",
           "line": 57,
@@ -6071,6 +6360,18 @@
           "file": "shell/AppLayout.tsx",
           "line": 79,
           "column": 125
+        }
+      ]
+    },
+    "af512e7a651c0c6b": {
+      "source": "响应大小",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 67,
+          "column": 6
         }
       ]
     },
@@ -6182,7 +6483,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 35,
+          "line": 36,
           "column": 6
         }
       ]
@@ -6247,18 +6548,6 @@
         }
       ]
     },
-    "b4de26e01a0514db": {
-      "source": "全部代理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 57,
-          "column": 101
-        }
-      ]
-    },
     "b502b1d414664337": {
       "source": "提示词：{tokens}",
       "kind": "template",
@@ -6300,6 +6589,18 @@
         }
       ]
     },
+    "b5f15473fdc0fefe": {
+      "source": "筛选",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 87,
+          "column": 71
+        }
+      ]
+    },
     "b611f111a5991677": {
       "source": "总耗时 P50 {time}",
       "kind": "template",
@@ -6309,7 +6610,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 34,
+          "line": 35,
           "column": 40
         }
       ]
@@ -6407,7 +6708,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 41,
+          "line": 58,
           "column": 6
         }
       ]
@@ -6448,7 +6749,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 34,
+          "line": 35,
           "column": 6
         }
       ]
@@ -6528,7 +6829,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 99,
+          "line": 133,
           "column": 52
         }
       ]
@@ -6625,6 +6926,28 @@
         }
       ]
     },
+    "c07a09ddc49f664a": {
+      "source": "错误分类",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 73,
+          "column": 6
+        },
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 38,
+          "column": 25
+        },
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 39,
+          "column": 28
+        }
+      ]
+    },
     "c0b3fbff51ccc40b": {
       "source": "完成",
       "kind": "text",
@@ -6642,11 +6965,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 48,
-          "column": 32
-        },
         {
           "file": "features/calls/tokenParts.ts",
           "line": 58,
@@ -6687,7 +7005,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 97,
+          "line": 131,
           "column": 136
         }
       ]
@@ -6708,6 +7026,30 @@
         }
       ]
     },
+    "c449ed9846b3235d": {
+      "source": "未分类错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 22,
+          "column": 28
+        }
+      ]
+    },
+    "c471a3ee402b2a6b": {
+      "source": "内部错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 21,
+          "column": 29
+        }
+      ]
+    },
     "c5090637ff56ae34": {
       "source": "缓存输入占比",
       "kind": "text",
@@ -6715,7 +7057,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 33,
+          "line": 34,
           "column": 6
         }
       ]
@@ -6729,6 +7071,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 115,
           "column": 11
+        }
+      ]
+    },
+    "c556d85b3ab712d6": {
+      "source": "开始时间不得晚于结束时间",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 20,
+          "column": 49
         }
       ]
     },
@@ -6746,6 +7100,18 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 119,
           "column": 110
+        }
+      ]
+    },
+    "c64b23fd8d11bba7": {
+      "source": "流事件数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 68,
+          "column": 6
         }
       ]
     },
@@ -6804,7 +7170,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 32,
+          "line": 33,
           "column": 6
         }
       ]
@@ -6833,12 +7199,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 37,
+          "line": 54,
           "column": 6
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 42,
+          "line": 38,
           "column": 16
         },
         {
@@ -6853,6 +7219,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 90,
+          "column": 119
+        },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 445,
@@ -6908,6 +7279,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 386,
           "column": 37
+        }
+      ]
+    },
+    "cb5d682bac3d1a2d": {
+      "source": "重置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 21,
+          "column": 105
         }
       ]
     },
@@ -7034,7 +7417,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 47,
+          "line": 64,
           "column": 6
         },
         {
@@ -7108,6 +7491,18 @@
           "file": "features/models/MagpieProvider.tsx",
           "line": 189,
           "column": 114
+        }
+      ]
+    },
+    "d268176507c51026": {
+      "source": "调用 ID、会话、模型或错误信息",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 24,
+          "column": 47
         }
       ]
     },
@@ -7451,18 +7846,6 @@
         }
       ]
     },
-    "d9efc03671b14c23": {
-      "source": "筛选模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 55,
-          "column": 40
-        }
-      ]
-    },
     "da2bc5a0bd582d04": {
       "source": "本机网关，无需 API Key；自动发现并每 10 分钟同步模型目录",
       "kind": "text",
@@ -7586,6 +7969,18 @@
         }
       ]
     },
+    "dd0a97ab3653fa82": {
+      "source": "应用筛选",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 19,
+          "column": 18
+        }
+      ]
+    },
     "dd924b3def47b1c4": {
       "source": "输入 {input} · 输出 {output}",
       "kind": "template",
@@ -7608,7 +8003,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 47,
+          "line": 43,
           "column": 67
         }
       ]
@@ -7668,7 +8063,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 143,
+          "line": 170,
           "column": 49
         }
       ]
@@ -7736,7 +8131,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 98,
+          "line": 132,
           "column": 33
         }
       ]
@@ -7760,7 +8155,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 51,
+          "line": 47,
           "column": 42
         },
         {
@@ -8063,18 +8458,6 @@
         }
       ]
     },
-    "e65001dd0b69e84b": {
-      "source": "仅失败",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 58,
-          "column": 66
-        }
-      ]
-    },
     "e6b58f5fe9e78051": {
       "source": "编辑 {model}",
       "kind": "template",
@@ -8123,7 +8506,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 48,
+          "line": 44,
           "column": 42
         }
       ]
@@ -8338,7 +8721,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 49,
+          "line": 70,
           "column": 20
         }
       ]
@@ -8352,6 +8735,30 @@
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 21,
           "column": 20
+        }
+      ]
+    },
+    "f1e024b4a6017793": {
+      "source": "二进制载荷可能包含凭据，已省略原始内容，保留事件信息。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 169,
+          "column": 37
+        }
+      ]
+    },
+    "f1ebf99067dd997c": {
+      "source": "鉴权失败",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 10,
+          "column": 35
         }
       ]
     },
@@ -8412,6 +8819,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 34,
+          "column": 27
+        },
+        {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 122,
           "column": 21
@@ -8439,7 +8851,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 137,
+          "line": 162,
           "column": 16
         },
         {
@@ -8636,7 +9048,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 46,
+          "line": 42,
           "column": 66
         },
         {
@@ -8765,15 +9177,15 @@
         }
       ]
     },
-    "fd313ae7f4c257b9": {
-      "source": "上下文增长",
+    "fceb1feee4f7c7df": {
+      "source": "筛选调用记录",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallTimeline.tsx",
-          "line": 108,
-          "column": 24
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 18,
+          "column": 29
         }
       ]
     },

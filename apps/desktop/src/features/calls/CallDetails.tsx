@@ -6,6 +6,7 @@ import { JsonEditor, formatStructuredText } from "../../shared/ui/JsonEditor";
 import { copyIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
 import { TokenBar } from "./TokenBar";
+import { callErrorLabel, callStatusLabel, formatCallBytes } from "./callDiagnostics";
 import { agentLabel, duration, isFailed, outputSpeed, tokenColors, tokenLabel, tokenParts, tokenTotal } from "./tokenParts";
 import styles from "./CallDetails.module.scss";
 
@@ -14,7 +15,21 @@ type Preview = "headers" | "body" | "response" | "trace";
 const joined = (...parts: Array<string | number | null | undefined | false>) =>
   parts.filter(part => part !== null && part !== undefined && part !== false && part !== "").join(" · ");
 const grouped = (value: number | null) => value === null ? null : value.toLocaleString();
-const bytes = (value: number) => value < 1024 ? `${value} B` : value < 1024 ** 2 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1024 ** 2).toFixed(2)} MB`;
+function useCopyCallText() {
+  const showMessage = useMessage();
+  return async (text: string) => {
+    try {
+      if (navigator.clipboard && !("__TAURI_INTERNALS__" in window)) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        await api.copyCursorText(text);
+      }
+      showMessage(t("已复制"));
+    } catch (cause) {
+      showMessage(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+}
 
 export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
   const [detail, setDetail] = useState<CallDetail | null>(null);
@@ -29,27 +44,34 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
     return () => { cancelled = true; };
   }, [call.call_id, call.status]);
 
+  const copy = useCopyCallText();
   const speed = outputSpeed(call);
+  const category = callErrorLabel(call.error_kind ?? (isFailed(call) ? call.status : null));
   const facts: Array<[string, string | null, boolean?]> = [
     [t("时间"), new Date(call.created_at_ms).toLocaleString(undefined, {
       year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3, hour12: false })],
-    [t("状态"), joined(call.status, call.finish_reason, call.http_status && `HTTP ${call.http_status}`)],
+    [t("状态"), joined(callStatusLabel(call.status), call.finish_reason, call.http_status && `HTTP ${call.http_status}`)],
     [t("模型"), call.display_name === call.model_id ? call.model_id : `${call.display_name} → ${call.model_id}`],
     [t("思考强度"), joined(call.reasoning_effort, call.fast && "fast")],
     [t("上游"), joined(call.provider_type, call.provider_url)],
     [t("最终请求"), joined(call.request_type, call.request_url)],
-    [t("路由"), call.route === "cursor_official" ? t("Cursor 官方") : "BYOK"],
+    [t("路由"), call.route === "cursor_official" ? t("Cursor 官方") : call.route === "external_api" ? t("外部 API") : "BYOK"],
     [t("代理"), agentLabel(call)],
     [t("会话"), call.conversation_id],
     [t("运行"), joined(call.run_id, `#${call.provider_call_index}`)],
     ["TTFB / TTFR", joined(duration(call.ttfb_ms), duration(call.ttfr_ms))],
     [t("首字 / 耗时"), joined(duration(call.ttft_ms), duration(call.duration_ms))],
     [t("输出速度"), speed === null ? null : `${speed.toFixed(1)} tok/s`],
+    [t("排队耗时"), duration(call.queue_ms ?? null)],
+    [t("请求大小"), formatCallBytes(call.request_bytes)],
+    [t("响应大小"), formatCallBytes(call.response_bytes)],
+    [t("流事件数"), call.stream_event_count?.toLocaleString() ?? "—"],
     [t("推理 Token"), grouped(call.reasoning_tokens)],
     [t("消息 / 工具"), t("{messages} 条消息 · {tools} 个工具定义 · 发起 {launched} 次", {
       messages: call.message_count, tools: call.tool_count, launched: call.launched_tool_count ?? "—" })],
     ["Call ID", call.call_id],
-    [t("错误"), joined(call.error_kind, call.error_message), true],
+    [t("错误分类"), category, true],
+    [t("错误"), call.error_message, true],
   ];
   const parts = tokenParts(call).filter(({ value }) => value > 0);
   const total = tokenTotal(call);
@@ -76,7 +98,19 @@ export function CallDetails({ call, dark }: { call: LlmCall; dark: boolean }) {
     </section>}
 
     <section className={styles.section}>
-      <h4>{t("请求与响应")}</h4>
+      <div className={styles.toolbar}>
+        <h4>{t("请求与响应")}</h4>
+        <span className={styles.spacer} />
+        {detail && <>
+          <button type="button" className={styles.textButton}
+            onClick={() => void copy(JSON.stringify(detail, null, 2))}>
+            <Icon icon={copyIcon} size="1em" />{t("复制诊断 JSON")}
+          </button>
+          <a className={styles.textButton} href={api.callDiagnosticUrl(call.call_id)} download>
+            {t("下载诊断 JSON")}
+          </a>
+        </>}
+      </div>
       {error ? <div className={styles.note}>{error}</div>
         : detail ? <TracePreview detail={detail} />
           : <div className={styles.note}>{t("正在加载记录…")}</div>}
@@ -100,7 +134,7 @@ function TracePreview({ detail }: { detail: CallDetail }) {
   ];
   const [tab, setTab] = useState<Preview>(tabs.find(item => item.value === "body") ? "body" : "response");
   const [raw, setRaw] = useState(false);
-  const showMessage = useMessage();
+  const copy = useCopyCallText();
 
   const responseText = chunks.map(chunk => chunk.data).join("");
   const responseBytes = chunks.reduce((sum, chunk) => sum + chunk.byte_count, 0);
@@ -108,22 +142,13 @@ function TracePreview({ detail }: { detail: CallDetail }) {
     : tab === "body" ? JSON.stringify(request?.body)
       : tab === "response" ? responseText
         : JSON.stringify(trace);
-  const meta = tab === "headers" || tab === "body" ? request && bytes(request.byte_count)
-    : tab === "response" ? chunks.length > 0 && joined(t("{count} 个分块", { count: chunks.length }), bytes(responseBytes),
+  const meta = tab === "headers" || tab === "body" ? request && formatCallBytes(request.byte_count)
+    : tab === "response" ? chunks.length > 0 && joined(t("{count} 个分块", { count: chunks.length }), formatCallBytes(responseBytes),
       t("末块 +{time}", { time: duration(chunks.at(-1)?.received_offset_ms ?? null) }))
       : trace && joined(trace.trace.request_id, t("{count} 个工件", { count: trace.artifacts.length }));
   const text = raw ? source : formatStructuredText(source);
   const json = /^\s*[{[]/.test(source);
   const empty = tab === "response" ? chunks.length === 0 : tab !== "trace" && !request;
-
-  const copy = async () => {
-    try {
-      await api.copyCursorText(text);
-      showMessage(t("已复制"));
-    } catch (cause) {
-      showMessage(cause instanceof Error ? cause.message : String(cause));
-    }
-  };
 
   return <div className={styles.preview}>
     <div className={styles.toolbar}>
@@ -136,10 +161,12 @@ function TracePreview({ detail }: { detail: CallDetail }) {
       {!empty && tab !== "headers" && <button type="button" className={styles.textButton} onClick={() => setRaw(value => !value)}>
         {raw ? t("格式化") : t("原文")}
       </button>}
-      {!empty && <button type="button" className={styles.textButton} onClick={() => void copy()}>
+      {!empty && <button type="button" className={styles.textButton} onClick={() => void copy(text)}>
         <Icon icon={copyIcon} size="1em" />{t("复制")}
       </button>}
     </div>
+    {tab === "trace" && trace?.artifacts.some(artifact => artifact.encoding === "omitted") &&
+      <div className={styles.note}>{t("二进制载荷可能包含凭据，已省略原始内容，保留事件信息。")}</div>}
     {empty ? <div className={styles.emptyBody}>{t("未记录该内容。开启「详细记录」后，新的调用会保存请求与响应。")}</div>
       : tab === "headers" ? <div className={styles.headers}>
         {headers.map(([key, value], index) => <div key={`${key}-${index}`}><span>{key}</span><code>{value}</code></div>)}

@@ -5,7 +5,6 @@ use std::{
     time::Instant,
 };
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::StreamExt;
 use reqwest::header::{HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
@@ -15,9 +14,9 @@ use url::Url;
 use crate::{
     local_app::CursorHarness,
     model::{
-        ContentPart, CursorRunTraceArtifact, CursorRunTraceSummary, LlmCallRequest,
-        LlmCallResponseChunk, LlmCallSummary, ModelConfig, ModelConfigInput, ModelInvocation,
-        ModelPrice, ModelPriceEntry, ModelRequest, ModelSpec, ModelType, Overview,
+        ContentPart, CredentialRedactor, CursorRunTraceArtifact, CursorRunTraceSummary,
+        LlmCallRequest, LlmCallResponseChunk, LlmCallSummary, ModelConfig, ModelConfigInput,
+        ModelInvocation, ModelPrice, ModelPriceEntry, ModelRequest, ModelSpec, ModelType, Overview,
         ProjectedContent, ProjectedMessage, PromptSpec, ProviderType, Role,
     },
     plugin::{PluginDescriptor, PluginRegistry, PluginRuntime, PluginRuntimeStatus},
@@ -608,13 +607,10 @@ impl ControlService {
 
     pub async fn discover_models(&self, input: &ModelDiscoveryInput) -> Result<DiscoveredModels> {
         let base_url = crate::model::normalize_request_url(&input.base_url)?;
-        let origin = Url::parse(&base_url)
-            .expect("validated model discovery URL")
-            .origin();
+        let origin = parse_discovery_url(&base_url)?.origin();
         let mut api_key = input.api_key.trim();
         let mut custom_headers = &input.custom_headers;
         let saved;
-        let mut saved_credentials = false;
         let reuse_headers = input.custom_headers_enabled && custom_headers.is_null();
         if let Some(hash) = input
             .model_hash
@@ -629,7 +625,6 @@ impl ControlService {
             let saved_url = Url::parse(&saved.base_url)
                 .map_err(|error| Error::Config(format!("invalid saved model URL: {error}")))?;
             if saved_url.origin() == origin {
-                saved_credentials = true;
                 if api_key.is_empty() {
                     api_key = &saved.api_key;
                 }
@@ -643,14 +638,7 @@ impl ControlService {
                 "API key is required for model discovery".into(),
             ));
         }
-        let client = if saved_credentials {
-            crate::network::client_builder(&self.store)
-                .await?
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?
-        } else {
-            self.clients.default_client().await?
-        };
+        let client = self.clients.default_client().await?;
         discover_models_from_endpoint(
             &client,
             match input.model_type {
@@ -702,61 +690,104 @@ impl ControlService {
         })
     }
 
-    pub async fn calls(&self, limit: i64) -> Result<Vec<CallSummary>> {
-        let mut calls = self
+    pub(super) async fn calls(&self, query: &super::calls::CallQuery) -> Result<Vec<CallSummary>> {
+        let calls = self
             .store
-            .llm_calls(limit)
-            .await?
+            .llm_call_page(
+                (query.limit, query.offset),
+                query.from_ms.unwrap_or(i64::MIN)..=query.to_ms.unwrap_or(i64::MAX),
+                &query.status,
+                query
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+                query
+                    .error_kind
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+                query
+                    .q
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty()),
+            )
+            .await?;
+        let redactor = self.call_redactor(None).await?;
+        Ok(calls
             .into_iter()
-            .map(|call| {
-                let route = call_route(&call.run_id);
-                CallSummary {
-                    call,
-                    call_kind: "provider_llm",
-                    route,
-                }
+            .map(|mut call| {
+                scrub_call_summary(&mut call, &redactor);
+                call_summary(call)
             })
-            .collect::<Vec<_>>();
-        calls.extend(
-            self.store
-                .official_cursor_traces(limit)
-                .await?
-                .into_iter()
-                .map(official_call),
-        );
-        calls.sort_by_key(|call| std::cmp::Reverse(call.call.created_at_ms));
-        calls.truncate(limit.clamp(1, 500) as usize);
-        Ok(calls)
+            .collect())
     }
 
     pub async fn call(&self, call_id: &str) -> Result<CallDetail> {
-        if let Some(call) = self.store.llm_call(call_id).await? {
-            let cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
-            let route = call_route(&call.run_id);
-            return Ok(CallDetail {
-                request: self.store.llm_call_request(call_id).await?,
-                response_chunks: self.store.llm_call_chunks(call_id).await?,
-                call: CallSummary {
-                    call,
-                    call_kind: "provider_llm",
-                    route,
-                },
-                cursor_trace,
-            });
-        }
-        let request_id = call_id.strip_prefix("cursor:").unwrap_or(call_id);
-        let trace = self
+        let mut call = self
             .store
-            .cursor_trace(request_id)
+            .diagnostic_call(call_id)
             .await?
-            .filter(|trace| trace.route == "cursor_official")
             .ok_or_else(|| Error::RunNotFound(format!("call {call_id}")))?;
+        let (mut request, mut response_chunks) = if call.provider_type == "cursor-official" {
+            (None, Vec::new())
+        } else {
+            (
+                self.store.llm_call_request(call_id).await?,
+                self.store.llm_call_chunks(call_id).await?,
+            )
+        };
+        let redactor = self.call_redactor(request.as_ref()).await?;
+        scrub_call_summary(&mut call, &redactor);
+        if let Some(request) = request.as_mut() {
+            scrub_recorded_headers(&mut request.headers, &redactor);
+            scrub_recorded_json(&mut request.body, &redactor);
+        }
+        scrub_text_parts(
+            response_chunks.iter_mut().map(|chunk| &mut chunk.data),
+            &redactor,
+        );
+        let mut cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
+        if let Some(trace) = cursor_trace.as_mut() {
+            scrub_error(&mut trace.trace.error_message, &redactor);
+            for artifact in &mut trace.artifacts {
+                scrub_recorded_json(&mut artifact.metadata, &redactor);
+            }
+            scrub_text_parts(
+                trace
+                    .artifacts
+                    .iter_mut()
+                    .filter(|artifact| artifact.encoding == "utf8")
+                    .map(|artifact| &mut artifact.data),
+                &redactor,
+            );
+        }
         Ok(CallDetail {
-            call: official_call(trace.clone()),
-            request: None,
-            response_chunks: Vec::new(),
-            cursor_trace: Some(self.cursor_trace_detail_from(trace).await?),
+            call: call_summary(call),
+            request,
+            response_chunks,
+            cursor_trace,
         })
+    }
+
+    async fn call_redactor(&self, request: Option<&LlmCallRequest>) -> Result<CredentialRedactor> {
+        let models = self.store.configured_models().await?;
+        let external = self.store.external_api_settings().await?;
+        Ok(CredentialRedactor::new(
+            models
+                .iter()
+                .flat_map(|model| {
+                    std::iter::once(model.api_key.as_str())
+                        .chain(sensitive_headers(&model.custom_headers))
+                })
+                .chain(std::iter::once(external.api_key.as_str()))
+                .chain(
+                    request
+                        .into_iter()
+                        .flat_map(|request| sensitive_headers(&request.headers)),
+                ),
+        ))
     }
 
     async fn cursor_trace_detail(&self, request_id: &str) -> Result<Option<CursorTraceDetail>> {
@@ -978,69 +1009,125 @@ fn call_route(run_id: &str) -> &'static str {
     }
 }
 
-fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
-    let model_id = trace.model_id.clone().unwrap_or_else(|| "Cursor".into());
-    let ttfb = trace
-        .first_response_at_ms
-        .map(|value| (value - trace.received_at_ms).max(0));
-    let duration = trace
-        .finished_at_ms
-        .map(|value| (value - trace.received_at_ms).max(0));
-    let error = trace.error_message.clone();
+fn call_summary(call: LlmCallSummary) -> CallSummary {
+    let (call_kind, route) = if call.provider_type == "cursor-official" {
+        ("cursor_official", "cursor_official")
+    } else {
+        ("provider_llm", call_route(&call.run_id))
+    };
     CallSummary {
-        call: LlmCallSummary {
-            call_id: format!("cursor:{}", trace.request_id),
-            run_id: trace.request_id.clone(),
-            conversation_id: trace
-                .conversation_id
-                .clone()
-                .unwrap_or_else(|| trace.request_id.clone()),
-            provider_call_index: 0,
-            model_hash: None,
-            provider_type: "cursor-official".into(),
-            provider_url: "https://api2.cursor.sh".into(),
-            request_type: "cursor-run-sse".into(),
-            request_url: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE".into(),
-            model_id: model_id.clone(),
-            display_name: model_id,
-            reasoning_effort: None,
-            fast: None,
-            status: trace.status.clone(),
-            finish_reason: None,
-            created_at_ms: trace.received_at_ms,
-            request_started_at_ms: Some(trace.received_at_ms),
-            response_headers_at_ms: trace.first_response_at_ms,
-            first_event_at_ms: trace.first_response_at_ms,
-            first_text_at_ms: None,
-            first_valid_response_at_ms: None,
-            finished_at_ms: trace.finished_at_ms,
-            queue_ms: None,
-            ttfb_ms: ttfb,
-            ttft_ms: None,
-            ttfr_ms: None,
-            duration_ms: duration,
-            input_tokens: None,
-            output_tokens: None,
-            total_tokens: None,
-            cache_read_tokens: None,
-            cache_write_tokens: None,
-            reasoning_tokens: None,
-            usage: None,
-            message_count: 0,
-            tool_count: 0,
-            launched_tool_count: None,
-            run_kind: None,
-            subagent_kind: None,
-            request_bytes: Some(trace.request_bytes),
-            response_bytes: trace.response_bytes,
-            stream_event_count: trace.response_event_count,
-            http_status: trace.http_status,
-            error_kind: error.as_ref().map(|_| "cursor_official".into()),
-            error_message: error,
-            detailed: true,
-        },
-        call_kind: "cursor_official",
-        route: "cursor_official",
+        call,
+        call_kind,
+        route,
+    }
+}
+
+fn sensitive_headers(headers: &serde_json::Value) -> impl Iterator<Item = &str> {
+    headers
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| {
+            crate::model::is_sensitive_header(name)
+                .then(|| value.as_str())
+                .flatten()
+        })
+}
+
+fn scrub_call_summary(call: &mut LlmCallSummary, redactor: &CredentialRedactor) {
+    scrub_error(&mut call.error_message, redactor);
+    for value in [&mut call.provider_url, &mut call.request_url] {
+        let credential_url = Url::parse(value).ok().filter(|url| {
+            !url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some()
+        });
+        if let Some(mut url) = credential_url {
+            if !url.username().is_empty() || url.password().is_some() {
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+            }
+            url.set_query(None);
+            url.set_fragment(None);
+            *value = redactor.redact(url.as_str(), false);
+        } else {
+            *value = redactor.redact(value, false);
+        }
+    }
+}
+
+fn scrub_error(message: &mut Option<String>, redactor: &CredentialRedactor) {
+    if let Some(message) = message {
+        *message = redactor.redact(message, false);
+    }
+}
+
+fn scrub_recorded_headers(headers: &mut serde_json::Value, redactor: &CredentialRedactor) {
+    // Only accept the keyed header shape. An opaque historical payload can
+    // hide a credential with no field name to identify it.
+    if let Some(headers) = headers.as_object_mut() {
+        headers.retain(|name, _| !crate::model::is_sensitive_header(name));
+        for value in headers.values_mut() {
+            scrub_recorded_json(value, redactor);
+        }
+    } else {
+        *headers = serde_json::json!({});
+    }
+}
+
+fn scrub_recorded_json(value: &mut serde_json::Value, redactor: &CredentialRedactor) {
+    match value {
+        serde_json::Value::String(text) => *text = redactor.redact(text, false),
+        serde_json::Value::Array(values) => {
+            for value in values {
+                scrub_recorded_json(value, redactor);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for (name, value) in fields {
+                if crate::model::is_sensitive_header(name) {
+                    *value = "[redacted]".into();
+                } else {
+                    scrub_recorded_json(value, redactor);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn scrub_text_parts<'a>(
+    parts: impl Iterator<Item = &'a mut String>,
+    redactor: &CredentialRedactor,
+) {
+    // Transport boundaries can split a credential. Inspect the combined
+    // text while retaining each original event's sequence and metadata.
+    let parts = parts.collect::<Vec<_>>();
+    let text: String = parts.iter().map(|part| part.as_str()).collect();
+    let mut ranges = redactor.ranges(&text, false).into_iter().peekable();
+    if ranges.peek().is_none() {
+        return;
+    }
+    let mut start = 0;
+    for part in parts {
+        let end = start + part.len();
+        let mut position = start;
+        let mut data = String::new();
+        while let Some(range) = ranges.peek().filter(|range| range.start < end) {
+            if range.start >= position {
+                data.push_str(&text[position..range.start]);
+                data.push_str("[redacted]");
+            }
+            position = range.end.min(end);
+            if range.end > end {
+                break;
+            }
+            ranges.next();
+        }
+        data.push_str(&text[position..end]);
+        *part = data;
+        start = end;
     }
 }
 
@@ -1048,7 +1135,9 @@ fn cursor_artifact(artifact: CursorRunTraceArtifact) -> CursorTraceArtifactDetai
     let byte_count = artifact.data.len();
     let (encoding, data) = match readable_utf8(&artifact.data) {
         Some(value) => ("utf8", value.into()),
-        None => ("base64", STANDARD.encode(&artifact.data)),
+        // Binary wire bodies can contain unauditable credentials. Keep the
+        // event metadata but never include the opaque bytes in a diagnostic.
+        None => ("omitted", String::new()),
     };
     CursorTraceArtifactDetail {
         seq: artifact.seq,
@@ -1100,9 +1189,18 @@ async fn discover_models_from_endpoint(
     Ok(DiscoveredModels { models })
 }
 
-fn model_discovery_url(base_url: &str) -> Result<Url> {
-    let mut url = Url::parse(base_url)
+fn parse_discovery_url(base_url: &str) -> Result<Url> {
+    let url = Url::parse(base_url)
         .map_err(|error| Error::Config(format!("invalid model request URL: {error}")))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(Error::Config(
+            "model discovery URL cannot include credentials".into(),
+        ));
+    }
+    Ok(url)
+}
+
+fn model_discovery_url(mut url: Url) -> Result<Url> {
     if url.host_str().is_none() {
         return Err(Error::Config(
             "model request URL must contain a host".into(),
@@ -1140,8 +1238,7 @@ fn model_discovery_url(base_url: &str) -> Result<Url> {
 }
 
 fn model_discovery_urls(base_url: &str) -> Result<Vec<Url>> {
-    let mut configured = Url::parse(base_url)
-        .map_err(|error| Error::Config(format!("invalid model request URL: {error}")))?;
+    let mut configured = parse_discovery_url(base_url)?;
     let path = configured.path().trim_end_matches('/');
     let tail = path.rsplit('/').next().unwrap_or_default();
     if matches!(tail.to_ascii_lowercase().as_str(), "model" | "models") {
@@ -1150,7 +1247,7 @@ fn model_discovery_urls(base_url: &str) -> Result<Vec<Url>> {
         return Ok(vec![configured]);
     }
 
-    let primary = model_discovery_url(base_url)?;
+    let primary = model_discovery_url(configured.clone())?;
     let versioned = tail.len() > 1
         && tail.starts_with('v')
         && tail[1..].bytes().all(|byte| byte.is_ascii_digit());
@@ -1200,16 +1297,7 @@ async fn openai_models_at(
     if !api_key.is_empty() {
         request = request.bearer_auth(api_key);
     }
-    let response = apply_discovery_headers(request, custom_headers)?
-        .send()
-        .await?;
-    let status = response.status();
-    let body: serde_json::Value = response.json().await?;
-    if !status.is_success() {
-        return Err(Error::Provider(format!(
-            "model discovery failed ({status}): {body}"
-        )));
-    }
+    let body = discovery_response(request, custom_headers).await?;
     Ok(model_ids(body.get("data").unwrap_or(&body)))
 }
 
@@ -1248,16 +1336,7 @@ async fn anthropic_models_at(
         if let Some(after_id) = &after_id {
             request = request.query(&[("after_id", after_id)]);
         }
-        let response = apply_discovery_headers(request, custom_headers)?
-            .send()
-            .await?;
-        let status = response.status();
-        let body: serde_json::Value = response.json().await?;
-        if !status.is_success() {
-            return Err(Error::Provider(format!(
-                "model discovery failed ({status}): {body}"
-            )));
-        }
+        let body = discovery_response(request, custom_headers).await?;
         found.extend(model_ids(body.get("data").unwrap_or(&body)));
         if body.get("has_more").and_then(serde_json::Value::as_bool) != Some(true) {
             break;
@@ -1273,6 +1352,22 @@ async fn anthropic_models_at(
         }
     }
     Ok(found.into_iter().collect())
+}
+
+async fn discovery_response(
+    request: reqwest::RequestBuilder,
+    headers: &serde_json::Value,
+) -> Result<serde_json::Value> {
+    let request = apply_discovery_headers(request, headers)?;
+    let (response, redactor) = crate::network::send_provider_request(request).await?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = crate::network::upstream_error_body(response, &redactor).await?;
+        return Err(Error::Provider(format!(
+            "model discovery failed ({status}): {body}"
+        )));
+    }
+    Ok(response.json().await.map_err(reqwest::Error::without_url)?)
 }
 
 fn model_ids(value: &serde_json::Value) -> Vec<String> {
@@ -1324,4 +1419,98 @@ fn apply_discovery_headers(
         request = request.header(name, value);
     }
     Ok(request)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_payload_keeps_event_order_and_never_exports_opaque_wire_bytes() {
+        let redactor = CredentialRedactor::new(["fixture-secret"]);
+        let mut events = [
+            LlmCallResponseChunk {
+                seq: 1,
+                received_offset_ms: 20,
+                byte_count: 15,
+                data: "first fixture-".into(),
+            },
+            LlmCallResponseChunk {
+                seq: 2,
+                received_offset_ms: 30,
+                byte_count: 11,
+                data: "secret last".into(),
+            },
+        ];
+        scrub_text_parts(events.iter_mut().map(|event| &mut event.data), &redactor);
+        assert_eq!(events[0].data, "first [redacted]");
+        assert_eq!(events[1].data, " last");
+        assert_eq!(events[1].received_offset_ms, 30);
+        assert_eq!(events[1].byte_count, 11);
+
+        let artifact = cursor_artifact(CursorRunTraceArtifact {
+            seq: 2,
+            artifact_type: "response".into(),
+            source: "test".into(),
+            metadata: serde_json::json!({}),
+            created_at_ms: 40,
+            data: b"\x00fixture-secret".to_vec(),
+        });
+        assert_eq!(artifact.encoding, "omitted");
+        assert!(artifact.data.is_empty());
+        assert_eq!(artifact.byte_count, 15);
+    }
+
+    #[test]
+    fn model_discovery_rejects_userinfo_in_every_endpoint_shape() {
+        for url in [
+            "https://fixture-user:fixture-password@example.invalid",
+            "https://fixture-user@example.invalid/v1/models",
+            "https://:fixture-password@example.invalid/v1/messages",
+        ] {
+            let error = model_discovery_urls(url).unwrap_err().to_string();
+            assert!(error.contains("credentials"));
+            assert!(!error.contains("fixture-"));
+        }
+    }
+
+    #[tokio::test]
+    async fn discovery_keeps_http_status_but_drops_credentials_and_excess_body() {
+        use axum::{http::StatusCode, routing::get, Router};
+        let body = format!(
+            "request rejected opaque-model-key private-header-value bEaReR unrelated-token sk-stray-key {} end-marker",
+            "界".repeat(800)
+        );
+        let app = Router::new().route(
+            "/models",
+            get(move || async move { (StatusCode::UNAUTHORIZED, body) }),
+        );
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/models", socket.local_addr().unwrap())).unwrap();
+        let task = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let headers = serde_json::json!({"Private-Token":"private-header-value"});
+        let outcomes = [
+            openai_models_at(&client, url.clone(), "opaque-model-key", &headers).await,
+            anthropic_models_at(&client, url, "opaque-model-key", &headers).await,
+        ];
+        for outcome in outcomes {
+            let Error::Provider(message) = outcome.unwrap_err() else {
+                panic!("expected a discovery HTTP error even for a plain-text body");
+            };
+            let (status, body) = message.split_once(": ").unwrap();
+            assert!(status.contains("401"));
+            assert!(body.starts_with("request rejected") && body.len() <= 2048);
+            for secret in [
+                "opaque-model-key",
+                "private-header-value",
+                "unrelated-token",
+                "sk-stray-key",
+                "end-marker",
+            ] {
+                assert!(!body.contains(secret), "leaked {secret}");
+            }
+        }
+        task.abort();
+    }
 }

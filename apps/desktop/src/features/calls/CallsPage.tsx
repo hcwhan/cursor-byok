@@ -1,66 +1,105 @@
+//! Loads a server-filtered page of call records and refreshes the newest page while visible.
 import { useEffect, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
+import { CallFiltersDialog } from "./CallFiltersDialog";
 import { CallList } from "./CallList";
 import { CallTimeline } from "./CallTimeline";
 import { ModelPricesCard } from "./ModelPricesCard";
+import { callStatusLabel } from "./callDiagnostics";
+import { callPageQuery, EMPTY_CALL_FILTERS, readCallPage, type CallFilters } from "./callPagination";
 import { PageActions } from "../../shell/PageActions";
+import { Button } from "../../shared/ui/Button";
+import { Card } from "../../shared/ui/Card";
 import { Select } from "../../shared/ui/Select";
-import { Checkbox } from "../../shared/ui/Checkbox";
 import { PageContent } from "../../shell/layout/PageContent";
+import { api, type CallStatus, type LlmCall } from "../../shared/api";
 import { appStore, useAppStore } from "../../shared/store/appStore";
+import styles from "./CallList.module.scss";
 
 const CALL_REFRESH_INTERVAL_MS = 2_000;
+const STATUSES: CallStatus[] = ["all", "failed", "success", "error", "interrupted", "cancelled", "running"];
+
+type View = { filters: CallFilters; page: number; cutoff?: number };
+type Page = { view: View; calls: LlmCall[]; hasMore: boolean; cutoff: number };
 
 export function CallsPage() {
-  const { calls, theme } = useAppStore();
+  const { theme } = useAppStore();
+  const { active } = useKeepAliveContext();
   const dark = theme === "default-dark";
-  const [model, setModel] = useState("");
-  const [conversation, setConversation] = useState("");
-  const [agent, setAgent] = useState("");
-  const [failures, setFailures] = useState(false);
+  const [view, setView] = useState<View>({ filters: EMPTY_CALL_FILTERS, page: 1 });
+  const [data, setData] = useState<Page | null>(null);
+  const [failure, setFailure] = useState<{ view: View; message: string } | null>(null);
+  const [editing, setEditing] = useState(false);
 
-  // Default prices are filled in after startup, and new models appear as they are called.
   useEffect(() => void appStore.refreshModelPrices(), []);
 
   useEffect(() => {
-    let disposed = false;
-    const refreshCalls = () => {
-      if (!disposed && document.visibilityState === "visible") {
-        void appStore.refreshCalls();
+    if (!active) return;
+    const controller = new AbortController();
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight || controller.signal.aborted || document.visibilityState !== "visible") return;
+      inFlight = true;
+      const cutoff = view.cutoff ?? Date.now();
+      const query = callPageQuery(view.filters, view.page, cutoff);
+      try {
+        const rows = query.from_ms != null && query.to_ms != null && query.from_ms > query.to_ms
+          ? [] : await api.calls(query, controller.signal);
+        if (!controller.signal.aborted) {
+          setData({ view, cutoff, ...readCallPage(rows) });
+          setFailure(null);
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setFailure({ view, message: cause instanceof Error ? cause.message : String(cause) });
+        }
+      } finally {
+        inFlight = false;
       }
     };
 
-    refreshCalls();
-    const interval = window.setInterval(refreshCalls, CALL_REFRESH_INTERVAL_MS);
-    window.addEventListener("focus", refreshCalls);
-    document.addEventListener("visibilitychange", refreshCalls);
+    void refresh();
+    const interval = view.page === 1 ? window.setInterval(refresh, CALL_REFRESH_INTERVAL_MS) : undefined;
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      disposed = true;
+      controller.abort();
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshCalls);
-      document.removeEventListener("visibilitychange", refreshCalls);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [active, view]);
 
-  const models = [...new Map(calls.map(call => [call.model_id, call.display_name])).entries()];
-  const conversations = [...new Set(calls.map(call => call.conversation_id).filter(Boolean))];
-  const agentId = (call: (typeof calls)[number]) => call.run_kind === "subagent" ? `subagent:${call.subagent_kind ?? ""}` : call.run_kind ?? "unknown";
-  const agents = [...new Map(calls.map(call => [agentId(call), call.run_kind === "subagent" ? call.subagent_kind || t("子代理") :
-    call.run_kind === "root" ? t("主代理") : t("未记录代理")])).entries()];
-  const filtered = calls.filter(call => (!model || call.model_id === model)
-    && (!agent || agentId(call) === agent)
-    && (!conversation || call.conversation_id === conversation)
-    && (!failures || ["failed", "error"].includes(call.status)));
+  const current = data?.view === view ? data : null;
+  const error = failure?.view === view ? failure.message : null;
+  const calls = current?.calls ?? [];
+  const advancedCount = [view.filters.from, view.filters.to, view.filters.model.trim(), view.filters.error_kind, view.filters.q.trim()].filter(Boolean).length;
+  const apply = (filters: CallFilters) => {
+    setView({ filters, page: 1 });
+    setEditing(false);
+  };
+
   return <>
     <PageActions>
-      <Select value={model} ariaLabel={t("筛选模型")} onChange={setModel} options={[{ value: "", label: t("全部模型") }, ...models.map(([value, label]) => ({ value, label }))]} />
-      <Select value={conversation} ariaLabel={t("筛选会话")} onChange={setConversation} options={[{ value: "", label: t("全部会话") }, ...conversations.map(value => ({ value, label: value.slice(0, 12) }))]} />
-      <Select value={agent} ariaLabel={t("筛选代理")} onChange={setAgent} options={[{ value: "", label: t("全部代理") }, ...agents.map(([value, label]) => ({ value, label }))]} />
-      <Checkbox checked={failures} onChange={setFailures} label={t("仅失败")} />
+      <Select value={view.filters.status} ariaLabel={t("筛选状态")} onChange={status => apply({ ...view.filters, status: status as CallStatus })}
+        options={STATUSES.map(value => ({ value, label: value === "failed" ? t("仅异常") : callStatusLabel(value) }))} />
+      <Button size="small" aria-haspopup="dialog" onClick={() => setEditing(true)}>
+        {advancedCount ? t("筛选（{count}）", { count: advancedCount }) : t("筛选")}
+      </Button>
+      <Button size="small" disabled={view.page === 1}
+        onClick={() => setView({ ...view, page: view.page - 1, cutoff: view.page === 2 ? undefined : view.cutoff })}>{t("上一页")}</Button>
+      <span className={styles.pageNumber} aria-live="polite">{t("第 {page} 页", { page: view.page })}</span>
+      <Button size="small" disabled={!current?.hasMore}
+        onClick={() => current && setView({ ...view, page: view.page + 1, cutoff: current.cutoff })}>{t("下一页")}</Button>
     </PageActions>
-    <PageContent title={t("调用")} sections={[
-      { key: "timeline", estimatedHeight: 400, content: <CallTimeline calls={filtered} dark={dark} /> },
-      { key: "calls", estimatedHeight: 1_600, content: <CallList calls={filtered} dark={dark} /> },
-      { key: "prices", estimatedHeight: 220, content: <ModelPricesCard calls={filtered} /> },
+    {editing && active && <CallFiltersDialog filters={view.filters} onApply={apply} onClose={() => setEditing(false)} />}
+    <PageContent key={JSON.stringify(view)} title={t("调用")} sections={[
+      ...(calls.length ? [{ key: "timeline", estimatedHeight: 400, content: <CallTimeline calls={calls} dark={dark} /> }] : []),
+      ...(error ? [{ key: "error", estimatedHeight: 75, content: <Card className={styles.empty}><span role="alert">{error}</span></Card> }] : []),
+      ...(current || !error ? [{ key: "calls", estimatedHeight: 2_500, content: current
+        ? <CallList calls={calls} dark={dark} />
+        : <Card className={styles.empty}><span role="status">{t("正在加载记录…")}</span></Card> }] : []),
+      { key: "prices", estimatedHeight: 220, content: <ModelPricesCard calls={calls} /> },
     ]} />
   </>;
 }

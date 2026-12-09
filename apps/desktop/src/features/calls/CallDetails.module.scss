@@ -143,6 +143,7 @@
   border: 0;
   border-radius: 4px;
   font-size: type.$font-size-2xs;
+  text-decoration: none;
 
   &:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
 }
