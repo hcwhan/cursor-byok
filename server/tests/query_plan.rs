@@ -29,13 +29,33 @@ async fn latest_conversation_calls_seek_in_final_order() {
     .unwrap();
     let installed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND name='llm_calls_conversation_created'").fetch_one(store.pool()).await.unwrap();
     assert_eq!(installed, 1, "fresh Store is missing the 0014 index");
+    // Seed realistic multi-conversation fan-out and ANALYZE so SQLite never
+    // treats an empty table as cheaper to full-scan than to seek the index.
+    sqlx::raw_sql(
+        "WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<200)
+         INSERT INTO llm_calls(
+             call_id, run_id, conversation_id, provider_call_index, model_hash,
+             provider_type, provider_url, request_type, request_url, model_id, display_name,
+             status, created_at_ms, request_started_at_ms, queue_ms, message_count, tool_count,
+             detailed, usage_json
+         )
+         SELECT 'call-' || n, 'run-' || n, 'conv-' || (n % 50), 0, 'model-' || (n % 5),
+                'openai', 'https://api.example.test', 'openai_responses', 'https://api.example.test',
+                'gpt-test', 'GPT Test', 'completed', n * 1000, n * 1000, 0, 2, 0, 0,
+                '{\"context_input_tokens\":100}'
+         FROM ids;
+         ANALYZE",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
     for (projection, extra, binds) in [
-        ("model_id, display_name", "", vec!["conv"]),
-        ("model_hash", "AND status != 'cancelled'", vec!["conv"]),
+        ("model_id, display_name", "", vec!["conv-1"]),
+        ("model_hash", "AND status != 'cancelled'", vec!["conv-1"]),
         (
             "usage_json, message_count",
             "AND model_hash = ? AND json_extract(usage_json, '$.context_input_tokens') > 0",
-            vec!["conv", "model"],
+            vec!["conv-1", "model-1"],
         ),
     ] {
         let sql = format!("SELECT {projection} FROM llm_calls WHERE conversation_id = ? AND call_id NOT LIKE '%:vision' {extra} ORDER BY created_at_ms DESC, rowid DESC LIMIT 1");
