@@ -149,6 +149,14 @@ async function discover(signal) {
   }
 }
 
+function withTimeout(ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  }, ms);
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
 async function ask({ origin, token }, path, { signal, ...options }) {
   const timeout = path.startsWith('next?') ? 25_000 : 5_000;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
@@ -372,8 +380,8 @@ async function replyTo(request, connectionSignal) {
   const remaining = expires - Date.now();
   if (!Number.isFinite(remaining) || remaining <= 0) return JSON.stringify({ id, error: 'Browser request expired.' });
   // Leave a small reply window before the server drops the pending request.
-  const deadline = AbortSignal.timeout(Math.floor(Math.min(40_000, remaining > 1000 ? remaining - 250 : remaining)));
-  const signal = AbortSignal.any([connectionSignal, deadline]);
+  const budget = withTimeout(Math.floor(Math.min(40_000, remaining > 1000 ? remaining - 250 : remaining)));
+  const signal = AbortSignal.any([connectionSignal, budget.signal]);
   let used;
   const target = async id => {
     used = tabs.get(id);
@@ -395,7 +403,9 @@ async function replyTo(request, connectionSignal) {
     return body;
   } catch (error) {
     if (signal.aborted && used && tabs.get(used.target.tabId) === used) letGo(used.target.tabId);
-    return JSON.stringify({ id, error: deadline.aborted ? 'Browser request expired.' : String(error?.message ?? error).slice(0, 2000) });
+    return JSON.stringify({ id, error: budget.signal.aborted ? 'Browser request expired.' : String(error?.message ?? error).slice(0, 2000) });
+  } finally {
+    budget.clear();
   }
 }
 
