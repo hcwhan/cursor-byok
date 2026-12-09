@@ -132,7 +132,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 128,
+          "line": 131,
           "column": 15
         }
       ]
@@ -159,7 +159,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 244,
+          "line": 271,
           "column": 82
         },
         {
@@ -424,7 +424,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 113,
+          "line": 116,
           "column": 38
         }
       ]
@@ -472,7 +472,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 344,
+          "line": 371,
           "column": 26
         }
       ]
@@ -970,7 +970,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 348,
+          "line": 375,
           "column": 131
         }
       ]
@@ -1032,17 +1032,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 83,
+          "line": 86,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 249,
+          "line": 276,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 276,
+          "line": 303,
           "column": 58
         }
       ]
@@ -1216,7 +1216,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 321,
+          "line": 348,
           "column": 43
         }
       ]
@@ -1252,7 +1252,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 167,
+          "line": 170,
           "column": 15
         }
       ]
@@ -1264,7 +1264,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 425,
+          "line": 452,
           "column": 24
         }
       ]
@@ -1304,7 +1304,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 360,
+          "line": 387,
           "column": 22
         }
       ]
@@ -1369,7 +1369,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 361,
+          "line": 388,
           "column": 265
         }
       ]
@@ -1401,7 +1401,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 141,
+          "line": 144,
           "column": 11
         }
       ]
@@ -1413,7 +1413,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 409,
+          "line": 436,
           "column": 27
         }
       ]
@@ -1568,12 +1568,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 240,
+          "line": 267,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 417,
+          "line": 444,
           "column": 22
         },
         {
@@ -1698,7 +1698,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 191,
+          "line": 194,
           "column": 15
         }
       ]
@@ -1949,7 +1949,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 333,
           "column": 27
         }
       ]
@@ -2038,7 +2038,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 427,
+          "line": 454,
           "column": 42
         }
       ]
@@ -2091,7 +2091,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 142,
+          "line": 145,
           "column": 11
         }
       ]
@@ -2139,7 +2139,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 355,
+          "line": 382,
           "column": 14
         }
       ]
@@ -2178,7 +2178,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 333,
           "column": 39
         }
       ]
@@ -2255,12 +2255,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 313,
+          "line": 340,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 319,
+          "line": 346,
           "column": 26
         }
       ]
@@ -2393,7 +2393,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 208,
+          "line": 221,
           "column": 66
         }
       ]
@@ -2405,7 +2405,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 339,
+          "line": 366,
           "column": 52
         }
       ]
@@ -2865,7 +2865,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 370,
+          "line": 397,
           "column": 43
         },
         {
@@ -2954,7 +2954,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 238,
+          "line": 265,
           "column": 26
         }
       ]
@@ -3087,7 +3087,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 299,
+          "line": 326,
           "column": 78
         }
       ]
@@ -3147,12 +3147,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 232,
+          "line": 259,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 235,
+          "line": 262,
           "column": 28
         }
       ]
@@ -3164,7 +3164,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 303,
+          "line": 330,
           "column": 21
         }
       ]
@@ -3265,7 +3265,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 361,
+          "line": 388,
           "column": 139
         },
         {
@@ -3347,7 +3347,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 229,
+          "line": 256,
           "column": 26
         }
       ]
@@ -3618,7 +3618,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 233,
+          "line": 260,
           "column": 21
         }
       ]
@@ -3659,7 +3659,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 113,
+          "line": 116,
           "column": 55
         }
       ]
@@ -3901,7 +3901,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 246,
           "column": 16
         }
       ]
@@ -4014,7 +4014,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 331,
+          "line": 358,
           "column": 26
         }
       ]
@@ -4086,7 +4086,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 418,
+          "line": 445,
           "column": 23
         }
       ]
@@ -4213,7 +4213,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 185,
+          "line": 188,
           "column": 83
         }
       ]
@@ -4336,7 +4336,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 369,
+          "line": 396,
           "column": 45
         }
       ]
@@ -4474,6 +4474,18 @@
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 60,
           "column": 20
+        }
+      ]
+    },
+    "8532a0fa68dbcd90": {
+      "source": "Agent 设置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 227,
+          "column": 26
         }
       ]
     },
@@ -4696,7 +4708,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 302,
+          "line": 329,
           "column": 22
         }
       ]
@@ -4835,7 +4847,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 211,
+          "line": 224,
           "column": 7
         }
       ]
@@ -5325,7 +5337,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 371,
+          "line": 398,
           "column": 46
         }
       ]
@@ -5363,7 +5375,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 361,
+          "line": 388,
           "column": 33
         }
       ]
@@ -5375,7 +5387,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 310,
+          "line": 337,
           "column": 26
         }
       ]
@@ -5425,7 +5437,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 75,
+          "line": 78,
           "column": 34
         }
       ]
@@ -5504,7 +5516,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 409,
+          "line": 436,
           "column": 39
         }
       ]
@@ -5563,12 +5575,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 241,
+          "line": 268,
           "column": 133
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 394,
+          "line": 421,
           "column": 46
         },
         {
@@ -5832,6 +5844,18 @@
         }
       ]
     },
+    "a81f09868b60270c": {
+      "source": "从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 231,
+          "column": 21
+        }
+      ]
+    },
     "a87ee639f34b4091": {
       "source": "筛选代理",
       "kind": "text",
@@ -5885,7 +5909,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 368,
+          "line": 395,
           "column": 44
         }
       ]
@@ -6025,7 +6049,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 400,
+          "line": 427,
           "column": 22
         }
       ]
@@ -6333,7 +6357,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 208,
+          "line": 221,
           "column": 45
         }
       ]
@@ -6371,7 +6395,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 347,
+          "line": 374,
           "column": 22
         }
       ]
@@ -6555,7 +6579,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 348,
+          "line": 375,
           "column": 31
         }
       ]
@@ -6567,7 +6591,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 339,
+          "line": 366,
           "column": 40
         }
       ]
@@ -6797,6 +6821,23 @@
         }
       ]
     },
+    "c89246ea218fd87f": {
+      "source": "极简模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 230,
+          "column": 22
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 234,
+          "column": 20
+        }
+      ]
+    },
     "c8b72077acebce6e": {
       "source": "有缓存读取的请求",
       "kind": "text",
@@ -6877,7 +6918,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 380,
+          "line": 407,
           "column": 29
         }
       ]
@@ -6990,12 +7031,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 217,
+          "line": 244,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 250,
           "column": 20
         }
       ]
@@ -7007,7 +7048,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 263,
+          "line": 290,
           "column": 21
         }
       ]
@@ -7075,7 +7116,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 210,
+          "line": 223,
           "column": 7
         }
       ]
@@ -7540,7 +7581,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 366,
+          "line": 393,
           "column": 26
         }
       ]
@@ -7719,7 +7760,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 437,
+          "line": 464,
           "column": 30
         },
         {
@@ -8034,7 +8075,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 89,
+          "line": 92,
           "column": 17
         }
       ]
@@ -8236,7 +8277,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 214,
+          "line": 241,
           "column": 26
         }
       ]
@@ -8296,7 +8337,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 282,
+          "line": 309,
           "column": 16
         }
       ]
@@ -8322,7 +8363,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 401,
+          "line": 428,
           "column": 21
         }
       ]
@@ -8492,7 +8533,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 314,
+          "line": 341,
           "column": 21
         }
       ]
@@ -8595,7 +8636,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 250,
+          "line": 277,
           "column": 21
         }
       ]
@@ -8837,7 +8878,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 428,
+          "line": 455,
           "column": 38
         }
       ]
@@ -8864,12 +8905,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 241,
+          "line": 268,
           "column": 121
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 394,
+          "line": 421,
           "column": 34
         },
         {
@@ -8898,17 +8939,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 84,
+          "line": 87,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 262,
+          "line": 289,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 277,
+          "line": 304,
           "column": 58
         }
       ]

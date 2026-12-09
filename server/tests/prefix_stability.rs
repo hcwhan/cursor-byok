@@ -289,6 +289,12 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         ],
         "40cf1e60a798e8e9bef5ba2ff687848524376eab00ed98b36504adfff1a0af31",
     );
+    assert_mode(
+        &assets,
+        Mode::Minimal,
+        &["Shell", "SemanticSearch"],
+        "5d4e5fb39657de5b5b86cfd4def558b39f5cf453e6113b93b0d290f3a774fbf2",
+    );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
         "39d364578280f1069f0725f807ea58636c4fa8ed4a42da93d6377e4160c4c89c"

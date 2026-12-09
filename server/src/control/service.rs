@@ -895,6 +895,14 @@ impl ControlService {
         self.store.set_local_run_settings(settings).await
     }
 
+    pub async fn minimal_mode_enabled(&self) -> Result<bool> {
+        self.store.minimal_mode_enabled().await
+    }
+
+    pub async fn set_minimal_mode_enabled(&self, enabled: bool) -> Result<()> {
+        self.store.set_minimal_mode_enabled(enabled).await
+    }
+
     pub async fn cache_warmup_enabled(&self) -> Result<bool> {
         self.store.cache_warmup_enabled().await
     }

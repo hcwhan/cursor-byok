@@ -76,7 +76,8 @@ pub(crate) async fn native_plan(
     bridge: Option<BridgeEndpoint>,
 ) -> Option<NativeRun> {
     let manager = agent_manager?.clone();
-    if context.exec.workspace_location != WorkspaceLocation::Local
+    if context.exec.minimal_mode
+        || context.exec.workspace_location != WorkspaceLocation::Local
         || !prepared.model.model_id.starts_with(acp::PREFIX)
         || request.subagent_type_name.is_some()
         || is_subagent

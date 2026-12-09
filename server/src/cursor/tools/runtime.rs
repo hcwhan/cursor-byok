@@ -87,8 +87,11 @@ pub struct ExecContext {
     pub workspace_paths: Vec<String>,
     pub workspace_location: WorkspaceLocation,
     pub admin_command_denylist: Vec<String>,
-    pub mcp_routes: HashMap<(String, String), McpRoute>,
+    pub mcp_routes: McpRoutes,
+    pub minimal_mode: bool,
 }
+
+pub type McpRoutes = HashMap<(String, String), McpRoute>;
 
 #[derive(Clone, Debug)]
 pub struct McpRoute {
@@ -115,6 +118,34 @@ pub struct SubagentChoice {
 }
 
 impl ExecContext {
+    /// Keep the direct function name in model history, but dispatch descriptor-only
+    /// tools via the existing MCP RPC and browser cards.
+    pub(super) fn route_minimal_mcp(
+        &self,
+        call: &ToolCall,
+        definition: &pb::McpToolDefinition,
+    ) -> Option<ToolCall> {
+        if !self.minimal_mode {
+            return None;
+        }
+        let ((server, tool), _) = self.mcp_routes.iter().find(|(_, route)| {
+            route.name == definition.name
+                && route.provider_identifier == definition.provider_identifier
+                && route.tool_name == definition.tool_name
+        })?;
+        let arguments = serde_json::json!({
+            "server": server,
+            "toolName": tool,
+            "arguments": call.arguments,
+        });
+        Some(ToolCall {
+            name: "CallMcpTool".into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            ..call.clone()
+        })
+    }
+
     pub fn task_disabled(&self, call: &ToolCall) -> bool {
         if !call.name.eq_ignore_ascii_case("Task") {
             return false;
