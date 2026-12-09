@@ -1,0 +1,15 @@
+# Local HTTP proxy on a remote host that multiplexes Cursor traffic over iroh QUIC
+# to desktop BYOK while chaining all other domains to the host's own local proxy.
+[package]
+name = "byok-remote-proxy"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+remote-link = { path = "../../crates/remote-link" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"

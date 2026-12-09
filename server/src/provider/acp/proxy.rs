@@ -36,11 +36,23 @@ pub(crate) const SERVER_NAME: &str = "client";
 pub(crate) const TOOL_PREFIX: &str = "mcp_client_";
 
 const MAX_PROXY_SESSIONS: usize = 8;
-const SESSION_TTL: Duration = Duration::from_secs(300);
+/// Keep idle ACP sessions alive across normal user pauses so follow-up turns
+/// send only the new user delta instead of replaying full history.
+const SESSION_TTL: Duration = Duration::from_secs(3_600);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 /// Coalesces parallel `tools/call` HTTP requests emitted by a single agy turn
 /// before ending the OpenAI/Anthropic response with `FinishReason::ToolUse`.
 const TOOL_BATCH_WINDOW: Duration = Duration::from_millis(60);
+/// Hard UTF-8 byte ceiling across all text blocks in one `session/prompt`.
+/// `agy acp` hard-truncates `USER_INPUT` text at ~159 KB by chopping off the
+/// tail, which would silently drop the user's latest prompt if unbounded.
+pub(crate) const ACP_MAX_PROMPT_BYTES: usize = 135_000;
+const RECENT_FULL_MESSAGES: usize = 6;
+const RECENT_TOOL_RESULT_MAX_CHARS: usize = 4_000;
+const OLD_TOOL_RESULT_MAX_CHARS: usize = 600;
+const OLD_TOOL_ARGS_MAX_CHARS: usize = 400;
+const OLD_TEXT_PART_MAX_CHARS: usize = 4_000;
+const MAX_SUMMARY_HEADER_BYTES: usize = 12_000;
 
 #[derive(Clone, PartialEq, Eq)]
 struct SessionKeySpec {
@@ -357,7 +369,10 @@ async fn run_inner(
     sessions.reap_expired().await;
 
     let ModelInvocation {
-        call_id, request, ..
+        call_id,
+        conversation_id,
+        request,
+        ..
     } = invocation;
     let spec = SessionKeySpec::from_request(&request);
 
@@ -460,7 +475,11 @@ async fn run_inner(
                     return Err(error);
                 }
             };
-        let prompt = render_messages(&request.history)?;
+        let prompt = render_messages_with_handoff(
+            &request.history,
+            pool.handoff_dir(),
+            Some(conversation_id.as_str()),
+        )?;
         (connection, session_id, tool_calls_rx, mcp_guard, prompt)
     };
 
@@ -729,11 +748,12 @@ async fn finish_completed(
     };
     close_blocks(thinking_open, text_open, output).await?;
     let mut usage = result.get("usage").map(acp_usage);
-    if let Some(used) = active.latest_context_used {
+    if let Some(used) = active.latest_context_used.filter(|used| *used > 0) {
+        // `agy acp`'s `usage_update.used` reports the real context window
+        // occupancy; `result.usage.inputTokens` only reports uncached tokens
+        // on cached turns (or sums across internal tool steps).
         let entry = usage.get_or_insert_with(Usage::default);
-        if entry.context_input_tokens.is_none() {
-            entry.context_input_tokens = Some(used);
-        }
+        entry.context_input_tokens = Some(used);
     }
     if let Some(usage) = usage {
         emit(output, ModelEvent::Usage(usage)).await?;
@@ -1102,98 +1122,646 @@ fn tool_result_to_mcp(result: &ToolResultContent) -> Value {
 /// blocks. Single plain user turns are sent verbatim (text + images) so they
 /// look identical to typing in the official Antigravity CLI.
 pub(crate) fn render_messages(messages: &[ProjectedMessage]) -> Result<Vec<Value>> {
+    render_messages_with_handoff(messages, None, None)
+}
+
+/// Renders `messages` into ACP `session/prompt` content blocks within
+/// `ACP_MAX_PROMPT_BYTES`, omitting stale images from earlier turns and saving a
+/// lossless Markdown transcript into `handoff_dir` when replay compaction drops
+/// or trims older history.
+pub(crate) fn render_messages_with_handoff(
+    messages: &[ProjectedMessage],
+    handoff_dir: Option<&std::path::Path>,
+    conversation_id: Option<&str>,
+) -> Result<Vec<Value>> {
     if let [single] = messages {
         if single.role == Role::User {
             if let ProjectedContent::Parts(parts) = &single.content {
-                let blocks = parts_to_blocks(parts);
+                let blocks = parts_to_blocks_budgeted(parts, ACP_MAX_PROMPT_BYTES);
                 if !blocks.is_empty() {
                     return Ok(blocks);
                 }
             }
         }
     }
+
+    let last_user_idx = messages.iter().rposition(|msg| {
+        msg.role == Role::User && matches!(msg.content, ProjectedContent::Parts(_))
+    });
+    let include_images_from = last_user_idx.unwrap_or_else(|| messages.len().saturating_sub(1));
+
+    let verbatim = render_verbatim_slice(messages, messages.len() > 1, include_images_from);
+    if verbatim.is_empty() {
+        return Err(Error::Protocol("ACP prompt has no content".into()));
+    }
+    if text_blocks_bytes(&verbatim) <= ACP_MAX_PROMPT_BYTES {
+        return Ok(verbatim);
+    }
+
+    render_budgeted_blocks(messages, include_images_from, handoff_dir, conversation_id)
+}
+
+fn render_verbatim_slice(
+    messages: &[ProjectedMessage],
+    label_parts: bool,
+    include_images_from: usize,
+) -> Vec<Value> {
     let mut blocks = Vec::new();
     let mut text = String::new();
-    let flush = |blocks: &mut Vec<Value>, text: &mut String| {
-        if !text.is_empty() {
-            blocks.push(json!({"type": "text", "text": std::mem::take(text)}));
-        }
-    };
-    for message in messages {
-        match &message.content {
-            ProjectedContent::Parts(parts) => {
-                let label = match message.role {
-                    Role::System => "System",
-                    Role::User => "User",
-                    Role::Assistant => "Assistant",
-                    Role::Tool => "Tool",
-                };
-                if messages.len() > 1 {
-                    text.push_str(&format!("[{label}]\n"));
-                }
-                for part in parts {
-                    match part {
-                        ContentPart::Text { text: part } => {
-                            text.push_str(part);
-                            text.push('\n');
-                        }
-                        ContentPart::Image { mime_type, data } => {
-                            flush(&mut blocks, &mut text);
-                            blocks.push(json!({
-                                "type": "image",
-                                "mimeType": mime_type,
-                                "data": STANDARD.encode(data),
-                            }));
+    for (idx, message) in messages.iter().enumerate() {
+        let include_images = idx >= include_images_from;
+        append_projected_message(&mut blocks, &mut text, message, label_parts, include_images);
+    }
+    flush_text_block(&mut blocks, &mut text);
+    blocks
+}
+
+fn append_projected_message(
+    blocks: &mut Vec<Value>,
+    text: &mut String,
+    message: &ProjectedMessage,
+    label_parts: bool,
+    include_images: bool,
+) {
+    match &message.content {
+        ProjectedContent::Parts(parts) => {
+            if label_parts {
+                text.push_str(&format!("[{}]\n", role_label(&message.role)));
+            }
+            for part in parts {
+                match part {
+                    ContentPart::Text { text: part } => {
+                        text.push_str(part);
+                        text.push('\n');
+                    }
+                    ContentPart::Image { mime_type, data } => {
+                        if include_images {
+                            flush_text_block(blocks, text);
+                            blocks.push(image_block(mime_type, data));
+                        } else {
+                            text.push_str("[earlier image omitted]\n");
                         }
                     }
                 }
             }
-            ProjectedContent::Assistant {
-                text: reply, calls, ..
-            } => {
-                text.push_str("[Assistant]\n");
-                if !reply.is_empty() {
-                    text.push_str(reply);
-                    text.push('\n');
-                }
-                for call in calls {
-                    text.push_str(&format!(
-                        "[Tool call {} ({}): {}]\n",
-                        call.name,
-                        call.call_id,
-                        serde_json::to_string(&call.arguments).unwrap_or_default()
-                    ));
-                }
+        }
+        ProjectedContent::Assistant {
+            text: reply, calls, ..
+        } => {
+            text.push_str("[Assistant]\n");
+            if !reply.is_empty() {
+                text.push_str(reply);
+                text.push('\n');
             }
-            ProjectedContent::ToolResult(result) => {
+            for call in calls {
                 text.push_str(&format!(
-                    "[Tool result {} ({}) error={}]: {}\n",
-                    result.name, result.call_id, result.is_error, result.content
+                    "[Tool call {} ({}): {}]\n",
+                    call.name,
+                    call.call_id,
+                    serde_json::to_string(&call.arguments).unwrap_or_default()
                 ));
-                for part in &result.provider_parts {
-                    match part {
-                        ContentPart::Text { text: part } => {
-                            text.push_str(part);
-                            text.push('\n');
-                        }
-                        ContentPart::Image { mime_type, data } => {
-                            flush(&mut blocks, &mut text);
-                            blocks.push(json!({
-                                "type": "image",
-                                "mimeType": mime_type,
-                                "data": STANDARD.encode(data),
-                            }));
+            }
+        }
+        ProjectedContent::ToolResult(result) => {
+            text.push_str(&format!(
+                "[Tool result {} ({}) error={}]: {}\n",
+                result.name, result.call_id, result.is_error, result.content
+            ));
+            for part in &result.provider_parts {
+                match part {
+                    ContentPart::Text { text: part } => {
+                        text.push_str(part);
+                        text.push('\n');
+                    }
+                    ContentPart::Image { mime_type, data } => {
+                        if include_images {
+                            flush_text_block(blocks, text);
+                            blocks.push(image_block(mime_type, data));
+                        } else {
+                            text.push_str("[earlier image omitted]\n");
                         }
                     }
                 }
             }
         }
     }
-    flush(&mut blocks, &mut text);
+}
+
+struct CompactMessage {
+    text: String,
+    compacted: bool,
+    had_image: bool,
+}
+
+fn render_budgeted_blocks(
+    messages: &[ProjectedMessage],
+    tail_start: usize,
+    handoff_dir: Option<&std::path::Path>,
+    conversation_id: Option<&str>,
+) -> Result<Vec<Value>> {
+    let transcript_path = handoff_dir
+        .and_then(|dir| write_proxy_transcript(dir, conversation_id.unwrap_or("chat"), messages));
+
+    // Always pin the trailing turn verbatim so `<user_query>` and its own
+    // screenshots are preserved even when the prior conversation is huge.
+    let mut tail_blocks = render_verbatim_slice(&messages[tail_start..], messages.len() > 1, 0);
+    let max_tail_bytes = ACP_MAX_PROMPT_BYTES.saturating_sub(1_024);
+    cap_text_blocks_preserving_tail(&mut tail_blocks, max_tail_bytes);
+    let tail_bytes = text_blocks_bytes(&tail_blocks);
+
+    let has_summary_header = tail_start > 0 && message_contains_conversation_summary(&messages[0]);
+    let mut header_text = String::new();
+    if has_summary_header {
+        let header_budget = ACP_MAX_PROMPT_BYTES
+            .saturating_sub(tail_bytes)
+            .saturating_sub(512)
+            .min(MAX_SUMMARY_HEADER_BYTES);
+        if header_budget >= 256 {
+            let rendered = render_compact_message(&messages[0], false);
+            header_text = truncate_head_tail_bytes(&rendered.text, header_budget);
+        }
+    }
+    let prefix_start = usize::from(!header_text.is_empty());
+
+    let mut prefix_items = Vec::with_capacity(tail_start.saturating_sub(prefix_start));
+    for (idx, msg) in messages[prefix_start..tail_start].iter().enumerate() {
+        let abs_idx = prefix_start + idx;
+        let is_recent = tail_start.saturating_sub(abs_idx) <= RECENT_FULL_MESSAGES;
+        prefix_items.push(render_compact_message(msg, is_recent));
+    }
+
+    let base_budget = ACP_MAX_PROMPT_BYTES
+        .saturating_sub(tail_bytes)
+        .saturating_sub(header_text.len());
+    let any_prefix_image = prefix_items.iter().any(|item| item.had_image);
+    let total_prefix_bytes: usize = prefix_items.iter().map(|item| item.text.len()).sum();
+
+    let (kept_texts, notice) = if total_prefix_bytes <= base_budget {
+        let any_compacted = prefix_items.iter().any(|item| item.compacted);
+        let optional_notice = if any_compacted {
+            transcript_path.as_deref().map(|path| {
+                format!(
+                    "[Note: Older tool outputs were shortened to fit the ACP prompt limit; complete lossless transcript saved at: {}]\n",
+                    path.display()
+                )
+            })
+        } else {
+            None
+        }
+        .filter(|note| total_prefix_bytes + note.len() <= base_budget)
+        .unwrap_or_default();
+        let texts: Vec<String> = prefix_items.into_iter().map(|item| item.text).collect();
+        (texts, optional_notice)
+    } else {
+        let max_notice = format_omission_notice(
+            prefix_items.len(),
+            any_prefix_image,
+            transcript_path.as_deref(),
+        );
+        let pack_budget = base_budget.saturating_sub(max_notice.len());
+        let mut kept_indices = Vec::new();
+        let mut kept_rev = Vec::new();
+        let mut used = 0usize;
+        for (idx, item) in prefix_items.iter().enumerate().rev() {
+            if used + item.text.len() <= pack_budget {
+                used += item.text.len();
+                kept_rev.push(item.text.clone());
+                kept_indices.push(idx);
+            } else if kept_rev.is_empty() && pack_budget >= 512 {
+                let trimmed = truncate_head_tail_bytes(&item.text, pack_budget);
+                kept_rev.push(trimmed);
+                kept_indices.push(idx);
+                break;
+            } else {
+                break;
+            }
+        }
+        kept_rev.reverse();
+        let first_kept = kept_indices.into_iter().min().unwrap_or(prefix_items.len());
+        let omitted_count = first_kept;
+        let omitted_image = prefix_items[..first_kept].iter().any(|item| item.had_image);
+        let kept_already_has_image_marker = kept_rev
+            .iter()
+            .any(|text| text.contains("[earlier image omitted]"));
+        let notice = if omitted_count > 0 {
+            format_omission_notice(
+                omitted_count,
+                omitted_image && !kept_already_has_image_marker,
+                transcript_path.as_deref(),
+            )
+        } else {
+            String::new()
+        };
+        (kept_rev, notice)
+    };
+
+    let mut kept_texts = kept_texts;
+    let notice = if notice.len() > base_budget {
+        String::new()
+    } else {
+        notice
+    };
+    let max_kept_bytes = base_budget.saturating_sub(notice.len());
+    let mut kept_bytes: usize = kept_texts.iter().map(String::len).sum();
+    if kept_bytes > max_kept_bytes {
+        let mut dropped = 0usize;
+        while kept_bytes > max_kept_bytes && dropped < kept_texts.len() {
+            kept_bytes = kept_bytes.saturating_sub(kept_texts[dropped].len());
+            dropped += 1;
+        }
+        if dropped > 0 {
+            kept_texts.drain(..dropped);
+        }
+    }
+
+    let mut blocks = Vec::new();
+    let mut pending_text = String::new();
+    if !header_text.is_empty() {
+        pending_text.push_str(&header_text);
+    }
+    if !notice.is_empty() {
+        pending_text.push_str(&notice);
+    }
+    for item in kept_texts {
+        pending_text.push_str(&item);
+    }
+    for block in tail_blocks {
+        match block.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                if let Some(text) = block.get("text").and_then(Value::as_str) {
+                    pending_text.push_str(text);
+                }
+            }
+            _ => {
+                flush_text_block(&mut blocks, &mut pending_text);
+                blocks.push(block);
+            }
+        }
+    }
+    flush_text_block(&mut blocks, &mut pending_text);
+
     if blocks.is_empty() {
         return Err(Error::Protocol("ACP prompt has no content".into()));
     }
     Ok(blocks)
+}
+
+fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> CompactMessage {
+    let mut text = String::new();
+    let mut compacted = false;
+    let mut had_image = false;
+    let text_char_limit = if is_recent {
+        usize::MAX
+    } else {
+        OLD_TEXT_PART_MAX_CHARS
+    };
+    let tool_result_char_limit = if is_recent {
+        RECENT_TOOL_RESULT_MAX_CHARS
+    } else {
+        OLD_TOOL_RESULT_MAX_CHARS
+    };
+
+    match &message.content {
+        ProjectedContent::Parts(parts) => {
+            text.push_str(&format!("[{}]\n", role_label(&message.role)));
+            for part in parts {
+                match part {
+                    ContentPart::Text { text: chunk } => {
+                        let (formatted, trimmed) = truncate_head_tail_chars(chunk, text_char_limit);
+                        compacted |= trimmed;
+                        text.push_str(&formatted);
+                        text.push('\n');
+                    }
+                    ContentPart::Image { .. } => {
+                        had_image = true;
+                        text.push_str("[earlier image omitted]\n");
+                    }
+                }
+            }
+        }
+        ProjectedContent::Assistant {
+            text: reply, calls, ..
+        } => {
+            text.push_str("[Assistant]\n");
+            if !reply.is_empty() {
+                let (formatted, trimmed) = truncate_head_tail_chars(reply, text_char_limit);
+                compacted |= trimmed;
+                text.push_str(&formatted);
+                text.push('\n');
+            }
+            for call in calls {
+                let raw_args = serde_json::to_string(&call.arguments).unwrap_or_default();
+                let (args, trimmed) = if is_recent {
+                    (raw_args, false)
+                } else {
+                    truncate_chars_with_ellipsis(&raw_args, OLD_TOOL_ARGS_MAX_CHARS)
+                };
+                compacted |= trimmed;
+                text.push_str(&format!(
+                    "[Tool call {} ({}): {}]\n",
+                    call.name, call.call_id, args
+                ));
+            }
+        }
+        ProjectedContent::ToolResult(result) => {
+            let (content, trimmed) =
+                truncate_head_tail_chars(&result.content, tool_result_char_limit);
+            compacted |= trimmed;
+            text.push_str(&format!(
+                "[Tool result {} ({}) error={}]: {}\n",
+                result.name, result.call_id, result.is_error, content
+            ));
+            for part in &result.provider_parts {
+                match part {
+                    ContentPart::Text { text: chunk } => {
+                        let (formatted, trimmed) =
+                            truncate_head_tail_chars(chunk, tool_result_char_limit);
+                        compacted |= trimmed;
+                        text.push_str(&formatted);
+                        text.push('\n');
+                    }
+                    ContentPart::Image { .. } => {
+                        had_image = true;
+                        text.push_str("[earlier image omitted]\n");
+                    }
+                }
+            }
+        }
+    }
+
+    CompactMessage {
+        text,
+        compacted,
+        had_image,
+    }
+}
+
+fn format_omission_notice(
+    omitted: usize,
+    include_image_note: bool,
+    transcript_path: Option<&std::path::Path>,
+) -> String {
+    let mut note = format!(
+        "[Earlier conversation history omitted ({omitted} messages) to stay under ACP prompt limit"
+    );
+    if include_image_note {
+        note.push_str("; [earlier image omitted]");
+    }
+    if let Some(path) = transcript_path {
+        note.push_str(&format!(
+            "; complete lossless transcript saved at: {}",
+            path.display()
+        ));
+    }
+    note.push_str("]\n");
+    note
+}
+
+fn message_contains_conversation_summary(message: &ProjectedMessage) -> bool {
+    let ProjectedContent::Parts(parts) = &message.content else {
+        return false;
+    };
+    parts.iter().any(|part| match part {
+        ContentPart::Text { text } => text.contains("<conversation_summary>"),
+        ContentPart::Image { .. } => false,
+    })
+}
+
+fn write_proxy_transcript(
+    handoff_dir: &std::path::Path,
+    conversation_id: &str,
+    messages: &[ProjectedMessage],
+) -> Option<std::path::PathBuf> {
+    let mut sections = Vec::new();
+    for (idx, message) in messages.iter().enumerate() {
+        let turn = idx + 1;
+        match &message.content {
+            ProjectedContent::Parts(parts) => {
+                let mut body = Vec::new();
+                for part in parts {
+                    match part {
+                        ContentPart::Text { text } if !text.trim().is_empty() => {
+                            body.push(text.trim().to_owned());
+                        }
+                        ContentPart::Image { .. } => body.push("[image]".to_owned()),
+                        _ => {}
+                    }
+                }
+                if !body.is_empty() {
+                    sections.push(format!(
+                        "## [{turn}] {}\n\n{}",
+                        role_label(&message.role),
+                        body.join("\n\n")
+                    ));
+                }
+            }
+            ProjectedContent::Assistant { text, calls, .. } => {
+                let mut body = Vec::new();
+                if !text.trim().is_empty() {
+                    body.push(text.trim().to_owned());
+                }
+                for call in calls {
+                    let args = serde_json::to_string_pretty(&call.arguments)
+                        .unwrap_or_else(|_| "{}".to_owned());
+                    body.push(format!(
+                        "### Tool Call: {} ({})\n```json\n{}\n```",
+                        call.name, call.call_id, args
+                    ));
+                }
+                if !body.is_empty() {
+                    sections.push(format!("## [{turn}] Assistant\n\n{}", body.join("\n\n")));
+                }
+            }
+            ProjectedContent::ToolResult(result) => {
+                let flag = if result.is_error { " [ERROR]" } else { "" };
+                let mut body = format!(
+                    "### Tool Result {} ({}){}\n{}",
+                    result.name,
+                    result.call_id,
+                    flag,
+                    result.content.trim()
+                );
+                for part in &result.provider_parts {
+                    match part {
+                        ContentPart::Text { text } if !text.trim().is_empty() => {
+                            body.push_str("\n\n");
+                            body.push_str(text.trim());
+                        }
+                        ContentPart::Image { .. } => body.push_str("\n\n[image]"),
+                        _ => {}
+                    }
+                }
+                sections.push(body);
+            }
+        }
+    }
+    if sections.is_empty() {
+        return None;
+    }
+    std::fs::create_dir_all(handoff_dir).ok()?;
+    let slug: String = conversation_id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .take(48)
+        .collect();
+    let slug = if slug.is_empty() { "chat" } else { &slug };
+    let mut index = 1usize;
+    let path = loop {
+        let candidate = handoff_dir.join(format!("{slug}-proxy-{index}.md"));
+        if !candidate.exists() {
+            break candidate;
+        }
+        index += 1;
+    };
+    let markdown = format!(
+        "# Conversation Handoff Transcript\n\nLossless history exported for ACP replay.\n\n{}\n",
+        sections.join("\n\n---\n\n")
+    );
+    std::fs::write(&path, markdown).ok()?;
+    Some(path)
+}
+
+fn parts_to_blocks_budgeted(parts: &[ContentPart], max_text_bytes: usize) -> Vec<Value> {
+    let total_text_bytes: usize = parts
+        .iter()
+        .filter_map(|part| match part {
+            ContentPart::Text { text } if !text.is_empty() => Some(text.len()),
+            _ => None,
+        })
+        .sum();
+    let mut blocks = parts_to_blocks(parts);
+    if total_text_bytes > max_text_bytes {
+        cap_text_blocks_preserving_tail(&mut blocks, max_text_bytes);
+    }
+    blocks
+}
+
+fn cap_text_blocks_preserving_tail(blocks: &mut Vec<Value>, max_bytes: usize) {
+    let mut remaining = max_bytes;
+    let mut keep = vec![true; blocks.len()];
+    for (idx, block) in blocks.iter_mut().enumerate().rev() {
+        if block.get("type").and_then(Value::as_str) != Some("text") {
+            continue;
+        }
+        let Some(text) = block.get("text").and_then(Value::as_str) else {
+            continue;
+        };
+        if text.len() <= remaining {
+            remaining -= text.len();
+        } else if remaining > 0 {
+            let capped = truncate_head_tail_bytes(text, remaining);
+            *block = json!({"type": "text", "text": capped});
+            remaining = 0;
+        } else {
+            keep[idx] = false;
+        }
+    }
+    let mut iter = keep.into_iter();
+    blocks.retain(|_| iter.next().unwrap_or(true));
+}
+
+fn text_blocks_bytes(blocks: &[Value]) -> usize {
+    blocks
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|block| block.get("text").and_then(Value::as_str))
+        .map(str::len)
+        .sum()
+}
+
+fn truncate_head_tail_bytes(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    const GAP: &str = "\n...[truncated]...\n";
+    if max_bytes <= GAP.len() {
+        return text[..floor_char_boundary(text, max_bytes)].to_owned();
+    }
+    let avail = max_bytes - GAP.len();
+    let head_budget = (avail * 3) / 10;
+    let tail_budget = avail - head_budget;
+    let head_end = floor_char_boundary(text, head_budget);
+    let tail_start = ceil_char_boundary(text, text.len().saturating_sub(tail_budget));
+    format!("{}{GAP}{}", &text[..head_end], &text[tail_start..])
+}
+
+fn truncate_head_tail_chars(text: &str, max_chars: usize) -> (String, bool) {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return (text.to_owned(), false);
+    }
+    const GAP: &str = "\n…[truncated]…\n";
+    let gap_chars = GAP.chars().count();
+    if max_chars <= gap_chars + 4 {
+        let kept: String = text.chars().take(max_chars).collect();
+        return (kept, true);
+    }
+    let avail = max_chars - gap_chars;
+    let head_chars = (avail * 4) / 10;
+    let tail_chars = avail - head_chars;
+    let head: String = text.chars().take(head_chars).collect();
+    let tail_rev: String = text.chars().rev().take(tail_chars).collect();
+    let tail: String = tail_rev.chars().rev().collect();
+    (format!("{head}{GAP}{tail}"), true)
+}
+
+fn truncate_chars_with_ellipsis(text: &str, max_chars: usize) -> (String, bool) {
+    let mut chars = text.chars();
+    let kept: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        (format!("{kept}…"), true)
+    } else {
+        (kept, false)
+    }
+}
+
+fn floor_char_boundary(text: &str, mut index: usize) -> usize {
+    if index >= text.len() {
+        return text.len();
+    }
+    while index > 0 && !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+fn ceil_char_boundary(text: &str, mut index: usize) -> usize {
+    if index >= text.len() {
+        return text.len();
+    }
+    while index < text.len() && !text.is_char_boundary(index) {
+        index += 1;
+    }
+    index
+}
+
+fn role_label(role: &Role) -> &'static str {
+    match role {
+        Role::System => "System",
+        Role::User => "User",
+        Role::Assistant => "Assistant",
+        Role::Tool => "Tool",
+    }
+}
+
+fn flush_text_block(blocks: &mut Vec<Value>, text: &mut String) {
+    if !text.is_empty() {
+        blocks.push(json!({"type": "text", "text": std::mem::take(text)}));
+    }
+}
+
+fn image_block(mime_type: &str, data: &[u8]) -> Value {
+    json!({
+        "type": "image",
+        "mimeType": mime_type,
+        "data": STANDARD.encode(data),
+    })
 }
 
 fn parts_to_blocks(parts: &[ContentPart]) -> Vec<Value> {
@@ -1204,11 +1772,7 @@ fn parts_to_blocks(parts: &[ContentPart]) -> Vec<Value> {
                 blocks.push(json!({"type": "text", "text": text}));
             }
             ContentPart::Image { mime_type, data } => {
-                blocks.push(json!({
-                    "type": "image",
-                    "mimeType": mime_type,
-                    "data": STANDARD.encode(data),
-                }));
+                blocks.push(image_block(mime_type, data));
             }
             _ => {}
         }

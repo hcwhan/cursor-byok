@@ -27,7 +27,10 @@ use super::{
     mcp_server::AcpMcpServer,
     pool::AcpPool,
     provider::session_new,
-    proxy::{matching_user_suffix, render_messages, tool_fingerprint},
+    proxy::{
+        matching_user_suffix, render_messages, render_messages_with_handoff, tool_fingerprint,
+        ACP_MAX_PROMPT_BYTES,
+    },
     AcpModel, Antigravity, Catalog, Connect, Customize, PREFIX, PROVIDER_URL,
 };
 
@@ -56,6 +59,9 @@ enum Prompt {
     /// `session/resume` always errors — the manager must fall back to
     /// `session/new` on a live process.
     RefuseResume,
+    /// Emits `usage_update` with full context occupancy while `result.usage`
+    /// only carries uncached `inputTokens` (e.g. after `/compact` or caching).
+    CachedUsage,
 }
 
 fn test_connection() -> (AcpConnection, AgentSide) {
@@ -292,6 +298,35 @@ async fn run_agent(mut agent: AgentSide, prompt: Prompt) {
                         break;
                     }
                 },
+                Prompt::CachedUsage => {
+                    agent
+                        .write_line(json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": session,
+                                "update": {"sessionUpdate": "usage_update", "used": 89_211, "size": 1_048_576},
+                            },
+                        }))
+                        .await;
+                    agent
+                        .update(&session, "agent_message_chunk", "cached ok")
+                        .await;
+                    agent
+                        .reply(
+                            id,
+                            json!({
+                                "stopReason": "end_turn",
+                                "usage": {
+                                    "inputTokens": 3_485,
+                                    "cachedReadTokens": 85_726,
+                                    "outputTokens": 100,
+                                    "totalTokens": 89_311,
+                                },
+                            }),
+                        )
+                        .await;
+                }
             },
             _ => {}
         }
@@ -503,6 +538,74 @@ async fn a_tool_prefix_policy_approves_only_its_own_tools() {
     assert_eq!(answer["result"]["outcome"]["optionId"], "once-id");
 
     agent.write_line(request(22, "run_shell_command")).await;
+    let answer = agent.read_line().await;
+    assert_eq!(answer["result"]["outcome"]["outcome"], "cancelled");
+
+    // Real `agy acp` bridges MCP tools via `call_mcp_tool` with `ServerName`
+    // in `rawInput` (sometimes JSON-quoted) or `title` like `mcp(client/Shell)`.
+    agent
+        .write_line(json!({
+            "jsonrpc": "2.0", "id": 23,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": {
+                    "name": "call_mcp_tool",
+                    "rawInput": {"ServerName": "\"client\"", "ToolName": "\"Shell\""}
+                },
+                "options": [{"optionId": "once-id", "kind": "allow_once"}],
+            },
+        }))
+        .await;
+    let answer = agent.read_line().await;
+    assert_eq!(answer["result"]["outcome"]["optionId"], "once-id");
+
+    agent
+        .write_line(json!({
+            "jsonrpc": "2.0", "id": 24,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": {
+                    "title": "mcp(client/Read)",
+                    "kind": "other"
+                },
+                "options": [{"optionId": "once-id", "kind": "allow_once"}],
+            },
+        }))
+        .await;
+    let answer = agent.read_line().await;
+    assert_eq!(answer["result"]["outcome"]["optionId"], "once-id");
+
+    // Other MCP servers and built-in tools mentioning `client/` remain denied.
+    agent
+        .write_line(json!({
+            "jsonrpc": "2.0", "id": 25,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": {
+                    "name": "call_mcp_tool",
+                    "rawInput": {"ServerName": "github", "ToolName": "list_issues"}
+                },
+                "options": [{"optionId": "once-id", "kind": "allow_once"}],
+            },
+        }))
+        .await;
+    let answer = agent.read_line().await;
+    assert_eq!(answer["result"]["outcome"]["outcome"], "cancelled");
+
+    agent
+        .write_line(json!({
+            "jsonrpc": "2.0", "id": 26,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": {
+                    "name": "run_shell_command",
+                    "kind": "execute",
+                    "title": "client/Shell"
+                },
+                "options": [{"optionId": "once-id", "kind": "allow_once"}],
+            },
+        }))
+        .await;
     let answer = agent.read_line().await;
     assert_eq!(answer["result"]["outcome"]["outcome"], "cancelled");
 }
@@ -1108,7 +1211,8 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
         })
         .expect("usage event");
     assert_eq!(usage.input_tokens, Some(12));
-    assert_eq!(usage.context_input_tokens, Some(12));
+    // Live `usage_update.used` is authoritative over `result.usage.inputTokens`.
+    assert_eq!(usage.context_input_tokens, Some(4321));
     assert_eq!(usage.reasoning_tokens, Some(3));
     assert_eq!(
         resumed_events.last(),
@@ -1143,6 +1247,167 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
     assert!(
         system_append.contains("<user_info>") && system_append.contains("Workspace Path"),
         "client-tool proxy prompt must guide tool paths to <user_info> Workspace Path: {system_append}"
+    );
+}
+
+#[tokio::test]
+async fn finish_completed_prefers_live_usage_update_over_uncached_input_tokens() {
+    let (_dir, _store, _test, router, models) = connected_router(Prompt::CachedUsage).await;
+    let model = models
+        .iter()
+        .find(|model| model.model_id == "gemini-3-pro")
+        .unwrap();
+    let stream = router.stream(
+        invocation(&model.model_hash, Vec::new(), None),
+        CancellationToken::new(),
+    );
+    futures_util::pin_mut!(stream);
+    let mut events = Vec::new();
+    while let Some(event) = stream.next().await {
+        events.push(event.unwrap());
+    }
+    assert_eq!(text_of(&events), "cached ok");
+    let final_usage = events
+        .iter()
+        .filter_map(|event| match event {
+            ModelEvent::Usage(usage) => Some(usage),
+            _ => None,
+        })
+        .next_back()
+        .expect("final usage event");
+    assert_eq!(final_usage.input_tokens, Some(3_485));
+    assert_eq!(final_usage.cache_read_tokens, Some(85_726));
+    assert_eq!(final_usage.context_input_tokens, Some(89_211));
+}
+
+#[test]
+fn render_messages_preserves_latest_user_prompt_and_omits_stale_images() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    let temp = tempfile::tempdir().unwrap();
+    let mut messages = vec![
+        ProjectedMessage {
+            message_id: "summary-0".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![ContentPart::Text {
+                text:
+                    "<conversation_summary>\nKeep Durable Context Intact\n</conversation_summary>"
+                        .into(),
+            }]),
+        },
+        ProjectedMessage {
+            message_id: "ancient-img-1".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![
+                ContentPart::Text {
+                    text: "ancient screenshot upload".into(),
+                },
+                ContentPart::Image {
+                    mime_type: "image/png".into(),
+                    data: b"OLD_IMAGE_PAYLOAD".to_vec(),
+                },
+            ]),
+        },
+    ];
+
+    // Exceed ACP_MAX_PROMPT_BYTES even after compacting individual turns so
+    // prefix omission + handoff transcript export are both exercised.
+    for idx in 0..60 {
+        let filler = format!("turn-{idx} {}", "x".repeat(3_500));
+        messages.push(ProjectedMessage {
+            message_id: format!("u-{idx}"),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![ContentPart::Text { text: filler }]),
+        });
+        let call_id = format!("call-{idx}");
+        messages.push(ProjectedMessage {
+            message_id: format!("a-{idx}"),
+            role: Role::Assistant,
+            content: ProjectedContent::Assistant {
+                text: format!("checking step {idx}"),
+                thinking: String::new(),
+                replay_state: None,
+                calls: vec![ToolCallContent {
+                    index: 0,
+                    call_id: call_id.clone(),
+                    name: "Read".into(),
+                    arguments: json!({"path": format!("src/file_{idx}.ts")}),
+                }],
+            },
+        });
+        messages.push(ProjectedMessage {
+            message_id: format!("t-{idx}"),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(ToolResultContent {
+                call_id,
+                name: "Read".into(),
+                content: "tool output ".repeat(500),
+                is_error: false,
+                image: None,
+                provider_parts: Vec::new(),
+            }),
+        });
+    }
+
+    messages.push(ProjectedMessage {
+        message_id: "final-user".into(),
+        role: Role::User,
+        content: ProjectedContent::Parts(vec![
+            ContentPart::Text {
+                text: "FINAL_QUERY_MUST_SURVIVE: adjust model-picker.tsx".into(),
+            },
+            ContentPart::Image {
+                mime_type: "image/jpeg".into(),
+                data: b"NEW_IMAGE_PAYLOAD".to_vec(),
+            },
+        ]),
+    });
+
+    let blocks =
+        render_messages_with_handoff(&messages, Some(temp.path()), Some("conv-trunc-test"))
+            .expect("budgeted render should succeed");
+
+    let text_bytes: usize = blocks
+        .iter()
+        .filter(|b| b["type"] == "text")
+        .filter_map(|b| b["text"].as_str())
+        .map(str::len)
+        .sum();
+    assert!(
+        text_bytes <= ACP_MAX_PROMPT_BYTES,
+        "text_bytes={text_bytes} exceeded ACP_MAX_PROMPT_BYTES={ACP_MAX_PROMPT_BYTES}"
+    );
+
+    let combined_text: String = blocks
+        .iter()
+        .filter(|b| b["type"] == "text")
+        .filter_map(|b| b["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        combined_text.contains("FINAL_QUERY_MUST_SURVIVE: adjust model-picker.tsx"),
+        "trailing user query was lost: {combined_text}"
+    );
+    assert!(combined_text.contains("<conversation_summary>"));
+    assert!(combined_text.contains("[earlier image omitted]"));
+
+    let transcript_files: Vec<_> = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
+        .collect();
+    assert_eq!(transcript_files.len(), 1);
+    let transcript_path = transcript_files[0].path();
+    assert!(combined_text.contains(&transcript_path.display().to_string()));
+    let transcript_body = std::fs::read_to_string(&transcript_path).unwrap();
+    assert!(transcript_body.contains("ancient screenshot upload"));
+    assert!(transcript_body.contains("FINAL_QUERY_MUST_SURVIVE: adjust model-picker.tsx"));
+
+    let image_blocks: Vec<_> = blocks.iter().filter(|b| b["type"] == "image").collect();
+    assert_eq!(image_blocks.len(), 1);
+    assert_eq!(
+        image_blocks[0]["data"],
+        STANDARD.encode(b"NEW_IMAGE_PAYLOAD")
     );
 }
 

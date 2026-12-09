@@ -20,6 +20,10 @@ pub(super) fn authorization(secret: &str) -> HeaderValue {
 pub(super) struct Binding {
     pub port: u16,
     pub secret: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quic_key: Option<[u8; 32]>,
+    #[serde(default)]
+    pub quic_port: u16,
 }
 
 impl Binding {
@@ -56,17 +60,36 @@ pub struct SshAgentSetup {
     pub forward: String,
     pub shell_setup: String,
     pub ca_pem: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quic_ticket: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_proxy_command: Option<String>,
 }
 
-pub(super) fn setup(port: u16, secret: &str, ca_pem: String) -> SshAgentSetup {
+pub(super) fn setup(
+    port: u16,
+    secret: &str,
+    ca_pem: String,
+    quic_ticket: Option<String>,
+) -> SshAgentSetup {
     let proxy = format!("http://byok:{secret}@127.0.0.1:{REMOTE_PORT}");
     // Only the SSH connection that creates the reverse forward opts into this environment.
-    let shell_setup = format!("if [ \"${{LC_BYOK_SSH_AGENT:-}}\" = 1 ]; then\n  export HTTPS_PROXY='{proxy}' https_proxy='{proxy}'\n  export HTTP_PROXY='{proxy}' http_proxy='{proxy}'\n  export NODE_EXTRA_CA_CERTS=\"$HOME/.grok/byok-ssh-ca.crt\"\n  export NODE_USE_ENV_PROXY=1\nfi");
-    let forward = format!("RemoteForward 127.0.0.1:{REMOTE_PORT} 127.0.0.1:{port}\nSetEnv LC_BYOK_SSH_AGENT=1\nExitOnForwardFailure yes");
+    // Unset ALL_PROXY so servers with a pre-existing local proxy do not split traffic inconsistently.
+    let shell_setup = format!(
+        "if [ \"${{LC_BYOK_SSH_AGENT:-}}\" = 1 ]; then\n  unset ALL_PROXY all_proxy\n  export HTTPS_PROXY='{proxy}' https_proxy='{proxy}'\n  export HTTP_PROXY='{proxy}' http_proxy='{proxy}'\n  export NODE_EXTRA_CA_CERTS=\"$HOME/.grok/byok-ssh-ca.crt\"\n  export NODE_USE_ENV_PROXY=1\nfi"
+    );
+    let forward = format!(
+        "RemoteForward 127.0.0.1:{REMOTE_PORT} 127.0.0.1:{port}\nSetEnv LC_BYOK_SSH_AGENT=1\nExitOnForwardFailure yes"
+    );
+    let remote_proxy_command = quic_ticket.as_ref().map(|ticket| {
+        format!("byok-remote-proxy --listen 127.0.0.1:{REMOTE_PORT} --ticket '{ticket}'")
+    });
     SshAgentSetup {
         forward,
         shell_setup,
         ca_pem,
+        quic_ticket,
+        remote_proxy_command,
     }
 }
 
@@ -83,26 +106,42 @@ mod tests {
         Binding {
             port: 57106,
             secret: secret.clone(),
+            quic_key: Some([7u8; 32]),
+            quic_port: 44556,
         }
         .save(&path)
         .unwrap();
         let restored = Binding::load(&path).unwrap().unwrap();
         assert_eq!(restored.port, 57106);
+        assert_eq!(restored.quic_key, Some([7u8; 32]));
+        assert_eq!(restored.quic_port, 44556);
         assert_eq!(authorization(&restored.secret), authorization(&secret));
     }
 
     #[test]
     fn ssh_setup_uses_reverse_loopback_and_only_opts_in_marked_login_shells() {
-        let setup = setup(49321, "test-secret", "public cert".into());
+        let setup = setup(
+            49321,
+            "test-secret",
+            "public cert".into(),
+            Some("byok-tunnel://abc".into()),
+        );
         assert!(setup.forward.contains("127.0.0.1:26510 127.0.0.1:49321"));
         assert!(setup.forward.contains("SetEnv LC_BYOK_SSH_AGENT=1"));
         assert!(setup
             .shell_setup
             .starts_with("if [ \"${LC_BYOK_SSH_AGENT:-}\" = 1 ]"));
+        assert!(setup.shell_setup.contains("unset ALL_PROXY all_proxy"));
         assert!(setup
             .shell_setup
             .contains("byok:test-secret@127.0.0.1:26510"));
         assert!(setup.shell_setup.contains("export NODE_USE_ENV_PROXY=1"));
         assert_eq!(setup.ca_pem, "public cert");
+        assert_eq!(setup.quic_ticket.as_deref(), Some("byok-tunnel://abc"));
+        assert!(setup
+            .remote_proxy_command
+            .as_deref()
+            .unwrap()
+            .contains("byok-remote-proxy --listen 127.0.0.1:26510"));
     }
 }

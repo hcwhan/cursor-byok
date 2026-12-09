@@ -29,6 +29,11 @@ use crate::{
     Result,
 };
 
+#[derive(Clone, Copy)]
+struct RouteWaitTimeout(std::time::Duration);
+
+const DEFAULT_ROUTE_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub fn router(
     registry: TransportRegistry,
     clients: crate::network::NetworkClients,
@@ -43,6 +48,20 @@ fn router_with_proxy(
     registry: TransportRegistry,
     proxy: CursorProxy,
     knowledge_service: knowledge::KnowledgeService,
+) -> Router {
+    router_with_proxy_timeout(
+        registry,
+        proxy,
+        knowledge_service,
+        DEFAULT_ROUTE_WAIT_TIMEOUT,
+    )
+}
+
+fn router_with_proxy_timeout(
+    registry: TransportRegistry,
+    proxy: CursorProxy,
+    knowledge_service: knowledge::KnowledgeService,
+    route_wait_timeout: std::time::Duration,
 ) -> Router {
     let web_cache = registry.web_cache().router();
     let free_entitlements = FreeEntitlementCache::default();
@@ -165,6 +184,7 @@ fn router_with_proxy(
         .layer(Extension(proxy))
         .layer(Extension(knowledge_service))
         .layer(Extension(free_entitlements))
+        .layer(Extension(RouteWaitTimeout(route_wait_timeout)))
         .with_state(registry)
         .merge(web_cache)
 }
@@ -193,15 +213,13 @@ async fn is_connected() -> Result<Response<Body>> {
 async fn run_sse_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
+    Extension(RouteWaitTimeout(route_wait_timeout)): Extension<RouteWaitTimeout>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let (parts, body) = buffered(request).await?;
     let request: agent::BidiRequestId = connect::decode_unary(&body)?;
-    let Ok(route) = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        registry.wait_route(&request.request_id),
-    )
-    .await
+    let Ok(route) =
+        tokio::time::timeout(route_wait_timeout, registry.wait_route(&request.request_id)).await
     else {
         let mut response = Response::new(Body::from(
             "Cursor RunSSE did not receive its first BidiAppend. Retry or resume the conversation.",
@@ -241,6 +259,7 @@ async fn run_sse_handler(
 async fn bidi_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
+    Extension(RouteWaitTimeout(route_wait_timeout)): Extension<RouteWaitTimeout>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let (parts, body) = buffered(request).await?;
@@ -274,6 +293,28 @@ async fn bidi_handler(
         true
     } else if registry.upstream(&decoded.request_id).await {
         false
+    } else if decoded.seqno > 0 {
+        // A tiny follow-up append (such as `ClientHeartbeat` at seqno >= 1) can
+        // finish uploading before a large seqno=0 `RunRequest` with screenshots
+        // over a remote link; wait for seqno=0 to establish the route instead of
+        // aborting the turn with 400.
+        match tokio::time::timeout(route_wait_timeout, registry.wait_route(&decoded.request_id))
+            .await
+        {
+            Ok(crate::cursor::transport::TransportRoute::Local) => true,
+            Ok(crate::cursor::transport::TransportRoute::Upstream(_)) => false,
+            Err(_) => {
+                trace.resume();
+                trace.request(
+                    "bidi_request",
+                    body.clone(),
+                    trace_outcome(trace_metadata, false, "missing_transport", None),
+                );
+                return Err(crate::Error::Protocol(
+                    "first BidiAppend message must select a model".into(),
+                ));
+            }
+        }
     } else {
         trace.resume();
         trace.request(
@@ -473,16 +514,17 @@ mod routing_tests {
             crate::network::NetworkClients::new(store),
             "http://127.0.0.1:1".into(),
         );
-        let app = router_with_proxy(
+        let app = router_with_proxy_timeout(
             registry,
             proxy,
             knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap(),
+            std::time::Duration::from_millis(100),
         );
         let frame = agent::BidiRequestId {
             request_id: "first-append-did-not-arrive".into(),
         };
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(6),
+            std::time::Duration::from_secs(2),
             app.oneshot(
                 Request::post("/agent.v1.AgentService/RunSSE")
                     .body(Body::from(frame.encode_to_vec()))
@@ -597,5 +639,124 @@ mod routing_tests {
         }
         assert_eq!(counter.load(Ordering::Relaxed), 0);
         upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn out_of_order_client_heartbeat_waits_for_first_run_request_route() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let proxy = CursorProxy::testing(
+            crate::network::NetworkClients::new(store),
+            "http://127.0.0.1:1".into(),
+        );
+        let router = router_with_proxy_timeout(
+            registry,
+            proxy,
+            knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap(),
+            std::time::Duration::from_secs(2),
+        );
+
+        let request_id = "out-of-order-req".to_string();
+        let heartbeat_msg = agent::AgentClientMessage {
+            message: Some(agent::agent_client_message::Message::ClientHeartbeat(
+                agent::ClientHeartbeat {},
+            )),
+        };
+        let heartbeat_append = ai::BidiAppendRequest {
+            data: String::new(),
+            request_id: Some(ai::BidiRequestId {
+                request_id: request_id.clone(),
+            }),
+            append_seqno: 1,
+            data_binary: heartbeat_msg.encode_to_vec(),
+        };
+
+        let heartbeat_task = tokio::spawn({
+            let router = router.clone();
+            async move {
+                router
+                    .oneshot(
+                        Request::post("/aiserver.v1.BidiService/BidiAppend")
+                            .body(Body::from(heartbeat_append.encode_to_vec()))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+            }
+        });
+
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        let run_msg = agent::AgentClientMessage {
+            message: Some(agent::agent_client_message::Message::RunRequest(
+                agent::AgentRunRequest {
+                    conversation_id: Some("conv-out-of-order".into()),
+                    requested_model: Some(agent::RequestedModel {
+                        model_id: "byok-missing".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )),
+        };
+        let run_append = ai::BidiAppendRequest {
+            data: String::new(),
+            request_id: Some(ai::BidiRequestId {
+                request_id: request_id.clone(),
+            }),
+            append_seqno: 0,
+            data_binary: run_msg.encode_to_vec(),
+        };
+        let run_response = router
+            .clone()
+            .oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .body(Body::from(run_append.encode_to_vec()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(run_response.status(), StatusCode::OK);
+
+        let heartbeat_response =
+            tokio::time::timeout(std::time::Duration::from_secs(2), heartbeat_task)
+                .await
+                .expect("heartbeat must unblock once seqno=0 arrives")
+                .unwrap();
+        assert_eq!(heartbeat_response.status(), StatusCode::OK);
+
+        // A seqno=0 append without a model must still fail immediately.
+        let bad_first = ai::BidiAppendRequest {
+            data: String::new(),
+            request_id: Some(ai::BidiRequestId {
+                request_id: "missing-model-seq0".into(),
+            }),
+            append_seqno: 0,
+            data_binary: heartbeat_msg.encode_to_vec(),
+        };
+        let bad_response = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            router.oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .body(Body::from(bad_first.encode_to_vec()))
+                    .unwrap(),
+            ),
+        )
+        .await
+        .expect("seqno=0 without model must not wait")
+        .unwrap();
+        assert_eq!(bad_response.status(), StatusCode::BAD_REQUEST);
     }
 }

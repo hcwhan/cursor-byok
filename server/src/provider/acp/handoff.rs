@@ -5,8 +5,10 @@ use serde_json::{json, Value};
 
 use crate::model::{CanonicalMessage, ContentPart, MessageContent, Origin, Role};
 
-/// Inline handoff budget in UTF-8 bytes (~40k-55k tokens for mixed CJK/English).
-const HANDOFF_BUDGET: usize = 160_000;
+/// Inline handoff budget in UTF-8 bytes (~30k-42k tokens for mixed CJK/English).
+/// Kept below `agy acp`'s ~159 KB `USER_INPUT` hard truncation limit so the
+/// `<system-reminder>` wrapper and the user's current turn are never chopped off.
+const HANDOFF_BUDGET: usize = 120_000;
 /// Maximum characters kept per inline text block in the compact JSON handoff.
 const MAX_INLINE_TEXT: usize = 16_000;
 /// Maximum characters kept per tool output excerpt in the native-tool summary.

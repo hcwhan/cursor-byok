@@ -53,6 +53,9 @@ pub struct AcpPool {
     store: Store,
     /// The empty directory every `agy acp` runs in and `session/new` uses.
     cwd: std::path::PathBuf,
+    /// Directory where lossless Markdown transcripts are saved when an ACP proxy
+    /// replay exceeds `agy acp`'s single-prompt byte limit.
+    handoff_dir: Option<std::path::PathBuf>,
     /// Stateful native ACP+MCP proxy sessions shared across `/byok/v1/*` turns.
     proxy_sessions: Arc<super::proxy::ProxySessions>,
 }
@@ -66,9 +69,10 @@ impl AcpPool {
         // (`acp-agent-gemini`) and the user's own: proxy processes get a fresh
         // session store while the managed agent keeps its conversations.
         let gemini = data_dir.join("acp-proxy-gemini");
+        let handoff_dir = gemini.join("handoffs");
         let version = app_version.to_owned();
         let spawn_dir = sandbox.clone();
-        Self::with_spawner(
+        let mut pool = Self::with_spawner(
             store,
             Arc::new(move |custom| {
                 let sandbox = spawn_dir.clone();
@@ -92,7 +96,9 @@ impl AcpPool {
                 .boxed()
             }),
             sandbox,
-        )
+        )?;
+        pool.handoff_dir = Some(handoff_dir);
+        Ok(pool)
     }
 
     /// Every spawn goes through `spawner` with the effective binary override;
@@ -116,12 +122,17 @@ impl AcpPool {
             next: Arc::new(AtomicU64::new(0)),
             store,
             cwd,
+            handoff_dir: None,
             proxy_sessions: Arc::new(super::proxy::ProxySessions::new()),
         })
     }
 
     pub(crate) fn cwd(&self) -> &std::path::Path {
         &self.cwd
+    }
+
+    pub(crate) fn handoff_dir(&self) -> Option<&std::path::Path> {
+        self.handoff_dir.as_deref()
     }
 
     pub(crate) fn proxy_sessions(&self) -> &Arc<super::proxy::ProxySessions> {
