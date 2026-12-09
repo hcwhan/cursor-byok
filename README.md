@@ -139,11 +139,11 @@ Keys never leave the local SQLite store except as request headers to that API.
 ## Project layout
 
 ```text
-cursor-byok/
+.
 ├── apps/desktop/          Desktop UI (React) and Tauri shell
 ├── server/                Local Cursor backend, store, plugins, control API
 ├── apps/workspace-symbols/ Cursor workspace symbol search extension
-├── crates/semble-core/    Standalone benchmark engine, not used by desktop chats
+├── crates/semble-core/    Indexing and hybrid retrieval for byok-semantic and benchmarks
 ├── protocols/cursor/      Captured Cursor protobuf (single source)
 ├── support/               Protocol extractor, capture tools, benchmarks
 ├── .agents/skills/        Area rules for contributors
@@ -166,7 +166,7 @@ Need Rust, Node.js / npm, and Tauri 2 system libraries.
 npm --prefix apps/desktop install
 make dev-web          # server + Vite
 make dev-desktop      # Tauri
-make check            # fmt, clippy, tests, frontend check — same as CI
+make check            # local repository checks; CI also audits dependencies
 ```
 
 See [AGENTS.md](./AGENTS.md) and [`.agents/skills/`](.agents/skills/) before changing an area.

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use semble_core::{SearchEngine, SearchRequest, SembleConfig};
+use semble_core::{ContentType, SearchEngine, SearchRequest, SembleConfig};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 // A minified line would otherwise push one snippet past what Cursor keeps of a
@@ -16,6 +16,8 @@ pub struct Request {
     pub query: String,
     pub root: PathBuf,
     pub top_k: usize,
+    #[serde(default)]
+    pub content: Vec<ContentType>,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,6 +86,7 @@ fn engine() -> SearchEngine {
 pub fn search(engine: &SearchEngine, request: Request) -> Result<String, String> {
     let mut query = SearchRequest::new(request.query, &request.root);
     query.top_k = request.top_k;
+    query.content = request.content;
     let found = engine.search(query).map_err(|error| error.to_string())?;
     let results = found
         .results
@@ -150,6 +153,54 @@ mod tests {
         let line = search(&engine, request).unwrap();
         assert!(!line.contains('\n'), "{line}");
         (source, serde_json::from_str(&line).unwrap())
+    }
+
+    #[test]
+    fn cursor_wire_request_finds_chinese_workspace_rules_without_including_configs() {
+        let source = workspace("fn noise() {}\n");
+        let cache = tempfile::tempdir().unwrap();
+        fs::create_dir_all(source.path().join(".agents/skills/a")).unwrap();
+        fs::write(
+            source.path().join(".agents/skills/a/SKILL.md"),
+            "# 维护\n释放空闲页，保留检查点。\n",
+        )
+        .unwrap();
+        fs::write(
+            source.path().join("manifest.json"),
+            r#"{"检查点":"释放空闲页"}"#,
+        )
+        .unwrap();
+        fs::write(source.path().join("hidden.md"), "空闲页 空闲页 空闲页").unwrap();
+        fs::write(source.path().join(".cursorignore"), "hidden.md\n").unwrap();
+        fs::write(
+            source.path().join(".agents/AGENTS.md"),
+            "# Rules\nOther rules.\n",
+        )
+        .unwrap();
+        let engine =
+            SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(LengthEmbedder));
+        let mut wire = serde_json::json!({"root": source.path(), "query": "空闲页", "top_k": 5});
+        for explicit_scope in [false, true] {
+            if explicit_scope {
+                wire["content"] = serde_json::json!(["code", "docs"]);
+            }
+            let request = decode(&encoded(wire.clone())).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_str(&search(&engine, request).unwrap()).unwrap();
+            let hits = json["results"].as_array().unwrap();
+            assert_eq!(
+                hits[0]["path"].as_str().unwrap(),
+                source
+                    .path()
+                    .join(".agents/skills/a/SKILL.md")
+                    .to_str()
+                    .unwrap()
+            );
+            assert!(!hits.iter().any(|hit| {
+                let path = hit["path"].as_str().unwrap();
+                path.ends_with(".json") || path.ends_with("hidden.md")
+            }));
+        }
     }
 
     #[test]

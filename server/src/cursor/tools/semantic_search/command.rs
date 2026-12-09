@@ -61,8 +61,12 @@ pub(super) struct Installed {
     pub sha256: String,
 }
 
+/// Native searches request the same code-and-docs scope that the workspace binary warms.
 pub(super) fn request(query: &str, root: &str, top_k: u64) -> String {
-    STANDARD.encode(json!({"query": query, "root": root, "top_k": top_k}).to_string())
+    STANDARD.encode(
+        json!({"query": query, "root": root, "top_k": top_k, "content": ["code", "docs"]})
+            .to_string(),
+    )
 }
 
 pub(super) fn index_request(root: &std::path::Path) -> String {

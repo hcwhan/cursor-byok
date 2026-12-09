@@ -1,107 +1,56 @@
-# AGENTS.md
-- **The directory structure is the architecture.** Simple, clear directory and module naming >= module dependency relationships > concrete implementation details; communicate with the user using directory trees.
-- Do not preserve backward compatibility. Remove obsolete paths instead of adding compatibility layers, fallbacks, or migrations.
-- Choose the simplest implementation that fully meets the current requirements. Avoid speculative abstractions, configuration, and indirection.
-- Grow the system in layers. Start from the smallest version that works end to end, and add each new capability on top of a product that already works. Never trade a working product for unfinished complexity.
-- Keep components modular and concerns clearly separated.
-- Prefer established, well-maintained libraries when they reduce overall complexity or improve reliability. Do not reimplement common functionality without a clear reason.
-- Lean on the dependencies already in the project before writing your own implementation or adding packages. Do not assume a library lacks a capability without checking its documentation and types.
-- Make architectural decisions for the long term. Do not accept a stopgap that only works for now and is meant to be replaced later.
+# Engineering guide
+
+**The directory structure is the architecture.** Start with the smallest end-to-end behavior. Keep ownership in its layer; remove obsolete paths instead of adding compatibility shims or speculative abstractions. Check existing dependencies before adding a library or reimplementing it.
 
 ## Repository map
 
 ```text
 .
-├── server/                  Cursor backend, provider requests, and management API
-│   ├── src/                 Server runtime and adapters
-│   ├── migrations/          SQLite schema migrations
-│   └── tests/               Server integration tests
-├── apps/                    User-facing applications and workspace tools
+├── apps/                    Applications and workspace tools
+│   ├── browser-extension/   Chrome DevTools bridge
 │   ├── desktop/             React console and Tauri desktop shell
 │   ├── mobile/              Tauri mobile companion
-│   ├── semantic-mcp/        Workspace semantic search MCP server
+│   ├── remote-proxy/        Remote workspace HTTP proxy
+│   ├── semantic-mcp/        Workspace search CLI and MCP server
 │   └── workspace-symbols/   Cursor extension for local and SSH workspace search
 ├── crates/                  Shared Rust libraries
-│   ├── remote-link/         Encrypted messaging between desktop and mobile
-│   └── semble-core/         Semantic search and indexing library
-├── protocols/cursor/        Source protobuf definitions for Cursor
+│   ├── remote-link/         Encrypted desktop/mobile messaging
+│   └── semble-core/         Workspace indexing and hybrid retrieval
+├── server/                  Cursor backend, providers, management API and SQLite store
+├── protocols/cursor/        Source protobuf definitions
 ├── support/                 Protocol tooling and benchmarks
-└── .github/workflows/       CI, desktop releases, and application builds
+├── docs/                    Operator guides and release notes
+├── images/                  Project documentation images
+├── .agents/skills/          Area-specific contributor instructions
+├── .pi/plans/               Project planning notes
+└── .github/                 CI, release workflows and repository gates
 ```
 
-## Local development
+## Development and verification
 
-Install desktop dependencies with `npm --prefix apps/desktop ci`. Run `make dev-web` for the server and Vite console, or `make dev-desktop` for the Tauri app. Use [README-CN.md](README-CN.md#本地开发) for the development prerequisites.
+- See [local development](README-CN.md#本地开发) and the [Makefile](Makefile). Run `make check` before declaring a change complete; do not duplicate its command list here.
+- [Repository gates](.github/scripts/) check module headers, SQL projections, migrations, dependencies, tool assets, versions and documentation. [CI](.github/workflows/ci.yml) also checks platform builds/lints, generated locales and dependency advisories.
+- Start each behavior change with a failing test named after the user-visible rule. Ship it with the fix. Test missing dependencies, partial failures, concurrency and restart recovery where applicable.
+- For plugin changes, run the plugin's own Deno tests. For storage changes, measure row counts and file size on a real database copy before and after. Report unrelated failures separately; do not fix them incidentally.
 
-## Communication
+## Code and communication
 
-- Lead with the conclusion. Keep responses direct and omit filler, repeated context, generic explanations, and narration of obvious steps.
-- Match the level requested by the user: discuss architecture as architecture, behavior as behavior, and code details only when they materially support the answer.
-- For architecture, refactoring, and module-boundary discussions, communicate primarily with annotated directory trees and ASCII architecture/data-flow diagrams instead of long prose.
-- In directory trees, annotate every relevant directory and file with its single responsibility. When discussing code size, include line counts in the comments:
-  - use measured line counts for existing code;
-  - use clearly marked approximate targets such as `≈300 lines` for proposed code;
-  - state whether tests, generated code, and blank lines are excluded.
-- Show the complete main execution path, including inputs, ownership boundaries, runtime loops, persistence, outputs, and extension points. Make the direction of data and control flow explicit.
-- Clearly separate the current structure from the proposed structure. Explicitly list modules that move, merge, split, or are deleted.
-- Use the user's vocabulary consistently. Do not introduce new domain terms when existing plain-language terms are sufficient; when an implementation name must be mentioned, distinguish it from the architecture concept.
-- For stateful or concurrent behavior, show timing, ownership, state boundaries, and before/during/after behavior explicitly. Distinguish continuation within the same lifecycle from creation of a new lifecycle.
-- Prefer compact trees, flow diagrams, state matrices, and mappings when they communicate the structure more clearly than paragraphs.
-- Tie recommendations to the actual repository structure and code. Do not present a speculative target architecture as if it already exists.
+- Open Rust modules with a one-line `//!` responsibility. Comments explain why; use English in the server. Errors name the failing thing and constraint. Extract common logic after the second copy.
+- For a stored shape change, migrate once and read only the new shape. Keep components modular; do not move behavior across layers without explaining the new boundary.
+- Frontend copy uses `t()` with a Chinese source literal. Generate the source locale and update English and Portuguese in the same change.
+- Lead with the outcome, in the user's vocabulary. Explain architecture with annotated directory trees and data-flow diagrams: distinguish current from proposed, list moved/merged/split/deleted modules, and show input, ownership, loops, persistence, output and extension points.
+- Explain state and concurrency before/during/after, including resume versus a new lifecycle. When discussing size, measure current code, mark estimates, and specify whether counts include tests, generated code and blank lines.
 
-## Test-first development
+## Area skills
 
-Every behavior change starts as a failing test that states the behavior, then the smallest implementation that makes it pass.
-
-- Write the assertion as the user-visible rule, not as an echo of the implementation. "projection of turn N+1 must keep turn N as an exact structural prefix" is a rule; "function returns Ok" is not.
-- Keep the failing test in the same commit as the fix. A fix without its regression test is unfinished work.
-- Name tests after the behavior, not the code: `settled_history_projects_as_a_stable_prefix`, `prunes_dead_lineages_and_keeps_the_live_one`, `failed_commit_reports_the_error`.
-- Cover the boundaries, not the happy path: what happens when the invariant is violated, when a dependency is missing, when a transaction fails halfway.
-- For concurrency and persistence, assert the recovery path too — the case where the process died mid-operation is the one that actually ships bugs.
-
-Area rules live under [`.agents/skills/`](.agents/skills/) and override general guidance where they apply. Read the matching skill before touching its area:
+Read the matching [skill](.agents/skills/) before editing; its area rules take precedence.
 
 | Area | Skill |
 |---|---|
 | Provider history, prompts, checkpoints, compaction | `cursor-prefix-stability` |
-| Schema, migrations, store queries | `database-schema` |
+| Schema, migrations and store queries | `database-schema` |
 | React/Tauri desktop frontend | `frontend` |
 | Localization | `i18n` |
 | Floating overlays | `floating-ui` |
 | Model dropdowns | `model-selection` |
 | Releases | `release` |
-
-## Code style
-
-- Each module opens with a one-line `//!` doc stating its single responsibility: `//! Prunes dead checkpoint lineages and reclaims SQLite space at startup.`
-- Comments explain **why**, never what. A comment that restates the code is a comment to delete. The useful comments here explain invariants, failure modes, and the reason a choice is not the obvious one.
-- Comments in `server/` are English. Match the surrounding file when adding to it.
-- Error messages name the failing thing and the constraint that failed: `"message id or runtime event reused with different content: {id}"`, not `"internal error"`.
-- Prefer a shared helper over a copy of the logic — but only after the second copy exists. The first copy is not yet a pattern.
-- Keep layers where they are. A change that moves behavior across a module boundary is an architecture change and needs the directory-tree analysis described above.
-- No compatibility shims. If a stored shape is wrong, migrate the data once and make the application read only the new shape.
-- Frontend copy goes through `t()` with the Chinese source string inline; the scan fills `zh-CN`, and `en-US` / `pt-BR` are filled by hand in the same commit.
-
-## Verification gate
-
-A change is done once the repository checks pass. Run `make check` from the repository root to run the commands below. [CI workflow](.github/workflows/ci.yml)
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --all-targets
-npm --prefix apps/desktop run check
-npm --prefix apps/workspace-symbols run check
-```
-
-CI also runs `node --test .github/scripts/*.test.mjs` and runs `cargo clippy --package cursor-byok-desktop --all-targets -- -D warnings` on macOS and Windows.
-
-For changes under a plugin directory, also run that plugin's own tests:
-
-```bash
-cd <plugin directory> && deno test --allow-all
-```
-
-Storage work additionally needs a measurement on a real database copy, before and after — row counts and file size, not just green tests.
-
-Do not repair unrelated failures in the working tree while validating. Report them separately from failures the change caused.

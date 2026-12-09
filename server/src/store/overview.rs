@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use chrono::Utc;
-use sqlx::{QueryBuilder, Row, Sqlite};
+use sqlx::{query::Query, sqlite::SqliteArguments, Row, Sqlite};
 
 use crate::{
     model::{CurrencyCost, Overview, OverviewBucket, OverviewGranularity, OverviewMetrics},
@@ -18,37 +18,6 @@ const MAX_EXPLICIT_BUCKETS: i64 = 1440;
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
-
-#[derive(Clone, Copy)]
-struct CallFilter<'a> {
-    start_ms: Option<i64>,
-    end_ms: Option<i64>,
-    model_hashes: Option<&'a str>,
-}
-
-impl<'a> CallFilter<'a> {
-    fn query(self, select: impl Into<String>) -> QueryBuilder<'a, Sqlite> {
-        let mut query = QueryBuilder::new(select);
-        query
-            .push(" WHERE c.call_id NOT LIKE ")
-            .push_bind(MODEL_TEST_CALL_PREFIX)
-            .push(" || '%'");
-        // Omitting absent predicates lets SQLite seek directly into the time or model index.
-        if let Some(start) = self.start_ms {
-            query.push(" AND c.created_at_ms >= ").push_bind(start);
-        }
-        if let Some(end) = self.end_ms {
-            query.push(" AND c.created_at_ms < ").push_bind(end);
-        }
-        if let Some(models) = self.model_hashes {
-            query
-                .push(" AND c.model_hash IN (SELECT value FROM json_each(")
-                .push_bind(models)
-                .push("))");
-        }
-        query
-    }
-}
 
 /// Matches the calls page `outputSpeed`: tokens over the time after the first
 /// text, so a slow first token does not count against generation speed.
@@ -73,6 +42,56 @@ fn cost_sql() -> String {
     )
 }
 
+#[derive(Clone, Copy)]
+struct CallFilter<'a> {
+    start: Option<i64>,
+    end: Option<i64>,
+    models: Option<&'a str>,
+}
+
+pub fn overview_filter_predicate(has_start: bool, has_end: bool, has_models: bool) -> String {
+    let mut sql = String::from("c.call_id NOT LIKE ? || '%'");
+    if has_start {
+        sql.push_str(" AND c.created_at_ms >= ?");
+    }
+    if has_end {
+        sql.push_str(" AND c.created_at_ms < ?");
+    }
+    if has_models {
+        sql.push_str(" AND c.model_hash IN (SELECT value FROM json_each(?))");
+    }
+    sql
+}
+
+impl CallFilter<'_> {
+    fn predicate(self) -> String {
+        overview_filter_predicate(
+            self.start.is_some(),
+            self.end.is_some(),
+            self.models.is_some(),
+        )
+    }
+}
+
+impl<'q> CallFilter<'q> {
+    fn bind(
+        self,
+        mut query: Query<'q, Sqlite, SqliteArguments<'q>>,
+    ) -> Query<'q, Sqlite, SqliteArguments<'q>> {
+        query = query.bind(MODEL_TEST_CALL_PREFIX);
+        if let Some(start) = self.start {
+            query = query.bind(start);
+        }
+        if let Some(end) = self.end {
+            query = query.bind(end);
+        }
+        if let Some(models) = self.models {
+            query = query.bind(models);
+        }
+        query
+    }
+}
+
 impl Store {
     pub async fn overview(
         &self,
@@ -81,13 +100,14 @@ impl Store {
         model_hashes: Option<&str>,
         bucket_ms: Option<i64>,
     ) -> Result<Overview> {
-        let filter = CallFilter {
-            start_ms,
-            end_ms,
-            model_hashes,
-        };
-        // All six reads must see the same WAL snapshot, including prices and in-flight usage.
+        // Totals, prices and buckets must describe the same set of committed calls.
         let mut snapshot = self.pool.begin().await?;
+        let filter = CallFilter {
+            start: start_ms,
+            end: end_ms,
+            models: model_hashes,
+        };
+        let predicate = filter.predicate();
         let call_sql = format!(
             "SELECT
                 COUNT(*) AS llm_calls,
@@ -95,12 +115,11 @@ impl Store {
                 COALESCE(SUM(c.status != 'completed'), 0) AS failed_calls,
                 AVG(c.ttft_ms) AS avg_ttft_ms,
                 AVG({SPEED_SQL}) AS output_tokens_per_second
-             FROM llm_calls c"
+             FROM llm_calls c
+             WHERE c.status != 'running' AND {predicate}"
         );
         let call_row = filter
-            .query(call_sql)
-            .push(" AND c.status != 'running'")
-            .build()
+            .bind(sqlx::query(&call_sql))
             .fetch_one(&mut *snapshot)
             .await?;
         let token_sql = format!(
@@ -109,11 +128,11 @@ impl Store {
                 COALESCE(SUM(COALESCE(c.cache_read_tokens, 0)), 0) AS cache_read_tokens,
                 COALESCE(SUM(COALESCE(c.cache_write_tokens, 0)), 0) AS cache_write_tokens,
                 COALESCE(SUM(COALESCE(c.output_tokens, 0)), 0) AS output_tokens
-             FROM llm_calls c"
+             FROM llm_calls c
+             WHERE {predicate}"
         );
         let token_row = filter
-            .query(token_sql)
-            .build()
+            .bind(sqlx::query(&token_sql))
             .fetch_one(&mut *snapshot)
             .await?;
 
@@ -126,13 +145,14 @@ impl Store {
         let totals_cost_sql = format!(
             "SELECT p.currency AS currency, COALESCE(SUM({cost}), 0) AS amount
              FROM llm_calls c
-             JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id",
+             JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
+             WHERE {predicate}
+             GROUP BY p.currency
+             ORDER BY p.currency",
             cost = cost_sql(),
         );
         let costs = filter
-            .query(totals_cost_sql)
-            .push(" GROUP BY p.currency ORDER BY p.currency")
-            .build()
+            .bind(sqlx::query(&totals_cost_sql))
             .fetch_all(&mut *snapshot)
             .await?
             .into_iter()
@@ -143,14 +163,15 @@ impl Store {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let unpriced_calls: i64 = filter
-            .query("SELECT COUNT(*) AS unpriced FROM llm_calls c")
-            .push(
-                " AND NOT EXISTS (
+        let unpriced_sql = format!(
+            "SELECT COUNT(*) AS unpriced FROM llm_calls c
+             WHERE NOT EXISTS (
                 SELECT 1 FROM model_prices p
-                WHERE p.provider_url = c.provider_url AND p.model_id = c.model_id)",
-            )
-            .build()
+                WHERE p.provider_url = c.provider_url AND p.model_id = c.model_id)
+               AND {predicate}"
+        );
+        let unpriced_calls: i64 = filter
+            .bind(sqlx::query(&unpriced_sql))
             .fetch_one(&mut *snapshot)
             .await?
             .try_get("unpriced")?;
@@ -173,10 +194,12 @@ impl Store {
 
         let (granularity, bucket_ms, series_start_ms, bucket_count) =
             overview_buckets(start_ms, end_ms, bucket_ms);
-        let series_filter = CallFilter {
-            start_ms: Some(start_ms.unwrap_or(series_start_ms).max(series_start_ms)),
+        let series_from_ms = Some(start_ms.unwrap_or(series_start_ms).max(series_start_ms));
+        let filter = CallFilter {
+            start: series_from_ms,
             ..filter
         };
+        let predicate = filter.predicate();
         // Token totals keep in-flight calls (their usage is already spent); call
         // counts and timings only cover finished calls, like the totals above.
         let series_sql = format!(
@@ -190,12 +213,12 @@ impl Store {
                 COALESCE(SUM(c.status NOT IN ('running', 'completed')), 0) AS failed_calls,
                 AVG(CASE WHEN c.status != 'running' THEN c.ttft_ms END) AS avg_ttft_ms,
                 AVG(CASE WHEN c.status != 'running' THEN {SPEED_SQL} END) AS output_tokens_per_second
-             FROM llm_calls c"
+             FROM llm_calls c
+             WHERE {predicate}
+             GROUP BY bucket_start_ms"
         );
-        let mut recorded = series_filter
-            .query(series_sql)
-            .push(" GROUP BY bucket_start_ms")
-            .build()
+        let mut recorded = filter
+            .bind(sqlx::query(&series_sql))
             .fetch_all(&mut *snapshot)
             .await?
             .into_iter()
@@ -224,13 +247,14 @@ impl Store {
                 p.currency AS currency,
                 SUM({cost}) AS amount
              FROM llm_calls c
-             JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id",
+             JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
+             WHERE {predicate}
+             GROUP BY bucket_start_ms, p.currency
+             ORDER BY p.currency",
             cost = cost_sql(),
         );
-        let series_costs = series_filter
-            .query(series_cost_sql)
-            .push(" GROUP BY bucket_start_ms, p.currency ORDER BY p.currency")
-            .build()
+        let series_costs = filter
+            .bind(sqlx::query(&series_cost_sql))
             .fetch_all(&mut *snapshot)
             .await?;
         snapshot.commit().await?;
@@ -539,13 +563,16 @@ mod tests {
     async fn narrow_time_window_seeks_the_created_index_instead_of_scanning_calls() {
         let store = store().await;
         let filter = CallFilter {
-            start_ms: Some(20),
-            end_ms: Some(30),
-            model_hashes: None,
+            start: Some(20),
+            end: Some(30),
+            models: None,
         };
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT SUM(c.output_tokens) FROM llm_calls c WHERE {}",
+            filter.predicate()
+        );
         let rows = filter
-            .query("EXPLAIN QUERY PLAN SELECT SUM(c.output_tokens) FROM llm_calls c")
-            .build()
+            .bind(sqlx::query(&sql))
             .fetch_all(store.pool())
             .await
             .unwrap();
@@ -607,7 +634,7 @@ mod tests {
                 .unwrap(),
             ..writer.clone()
         };
-        sqlx::query("CREATE TEMP VIEW llm_calls AS SELECT * FROM main.llm_calls WHERE call_id COLLATE pause_at_row != ''")
+        sqlx::query("CREATE TEMP VIEW llm_calls AS SELECT call_id, created_at_ms, status, model_hash, model_id, provider_url, request_type, duration_ms, ttft_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM main.llm_calls WHERE call_id COLLATE pause_at_row != ''")
             .execute(reader.pool()).await.unwrap();
 
         let overview = || reader.overview(Some(0), Some(2 * MINUTE_MS), None, Some(MINUTE_MS));

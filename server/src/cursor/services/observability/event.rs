@@ -1,3 +1,4 @@
+//! Defines request-scoped trace events exchanged with the persistence worker.
 use std::sync::{atomic::AtomicU8, Arc};
 
 use bytes::Bytes;

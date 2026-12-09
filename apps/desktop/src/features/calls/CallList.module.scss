@@ -174,16 +174,28 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--vscode-errorForeground) 22%, transparent);
 }
 
-.more {
-  display: block;
-  margin: 6px 10px 2px;
-  padding: 4px 0;
+.pageNumber {
+  padding-inline: 4px;
   color: var(--vscode-descriptionForeground);
-  background: transparent;
-  border: 0;
   font-size: type.$font-size-xs;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
-  &:hover { color: var(--vscode-foreground); }
+.diagnostics {
+  grid-column: 4 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding-block: 0 5px;
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+}
+
+.category {
+  color: var(--vscode-errorForeground);
+  font-weight: 600;
 }
 
 // Narrower cards move the bar under the model and drop first token and speed.
@@ -197,4 +209,5 @@
 @container (max-width: 640px) {
   .grid { --call-columns: 18px 88px minmax(120px, 1fr) 62px 16px 56px; }
   .mid, .grid > :nth-child(3) { display: none; }
+  .diagnostics { grid-column: 3 / -1; }
 }

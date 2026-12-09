@@ -68,7 +68,7 @@ impl NetworkClients {
         if let Some(client) = cache.default.clone() {
             return Ok(client);
         }
-        let client = client_builder(&self.store).await?.build()?;
+        let client = credentialed_client_builder(&self.store).await?.build()?;
         cache.default = Some(client.clone());
         Ok(client)
     }
@@ -82,10 +82,7 @@ impl NetworkClients {
         if let Some(client) = cache.cursor.clone() {
             return Ok(client);
         }
-        let client = client_builder(&self.store)
-            .await?
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+        let client = credentialed_client_builder(&self.store).await?.build()?;
         cache.cursor = Some(client.clone());
         Ok(client)
     }
@@ -110,7 +107,7 @@ impl NetworkClients {
         {
             return Ok(client.clone());
         }
-        let client = client_builder(&self.store)
+        let client = credentialed_client_builder(&self.store)
             .await?
             .timeout(timeout)
             .build()?;
@@ -375,8 +372,62 @@ pub async fn client_builder(store: &Store) -> Result<reqwest::ClientBuilder> {
     Ok(builder)
 }
 
+async fn credentialed_client_builder(store: &Store) -> Result<reqwest::ClientBuilder> {
+    // Redirect handling only strips a fixed set of headers, not provider keys.
+    // Keep the general-purpose builder available for public asset downloads.
+    Ok(client_builder(store)
+        .await?
+        .redirect(reqwest::redirect::Policy::none()))
+}
+
 pub async fn client(store: &Store) -> Result<reqwest::Client> {
     Ok(client_builder(store).await?.build()?)
+}
+
+pub(crate) async fn send_provider_request(
+    builder: reqwest::RequestBuilder,
+) -> Result<(reqwest::Response, crate::model::CredentialRedactor)> {
+    let (client, request) = builder.build_split();
+    let request = request.map_err(reqwest::Error::without_url)?;
+    let redactor = crate::model::CredentialRedactor::new(
+        request
+            .headers()
+            .iter()
+            .filter(|(name, value)| {
+                value.is_sensitive() || crate::model::is_sensitive_header(name.as_str())
+            })
+            .filter_map(|(_, value)| value.to_str().ok()),
+    );
+    let response = client
+        .execute(request)
+        .await
+        .map_err(reqwest::Error::without_url)?;
+    Ok((response, redactor))
+}
+
+pub(crate) async fn upstream_error_body(
+    mut response: reqwest::Response,
+    redactor: &crate::model::CredentialRedactor,
+) -> Result<String> {
+    const MAX: usize = 2048;
+    let mut prefix = Vec::with_capacity(MAX + 1);
+    while prefix.len() <= MAX {
+        let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(reqwest::Error::without_url)?
+        else {
+            break;
+        };
+        prefix.extend_from_slice(&chunk[..chunk.len().min(MAX + 1 - prefix.len())]);
+    }
+    let bytes = &prefix[..prefix.len().min(MAX)];
+    let body = std::str::from_utf8(bytes).unwrap_or_else(|error| {
+        std::str::from_utf8(&bytes[..error.valid_up_to()]).expect("valid UTF-8 prefix")
+    });
+    let mut body = redactor.redact(body, body.len() < prefix.len());
+    body.truncate(body.floor_char_boundary(MAX));
+    Ok(body)
 }
 
 fn custom_proxy(settings: &ProxySettingsSecret) -> Result<reqwest::Proxy> {
@@ -468,6 +519,38 @@ mod tests {
                     .unwrap_or(checked_at),
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn provider_requests_stop_at_the_redirect_response() {
+        use axum::{routing::get, Router};
+        let (_directory, store) = test_store().await;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/",
+                get(|| async { (reqwest::StatusCode::FOUND, [("location", "/next")]) }),
+            )
+            .route("/next", get(|| async { "not requested" }));
+        let task = tokio::spawn(async move { axum::serve(server, app).await.unwrap() });
+        let clients = NetworkClients::new(store);
+        for client in [
+            clients
+                .provider_client(Duration::from_secs(2))
+                .await
+                .unwrap(),
+            clients.default_client().await.unwrap(),
+        ] {
+            let response = client
+                .get(&url)
+                .timeout(Duration::from_secs(2))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::FOUND);
+        }
+        task.abort();
     }
 
     #[tokio::test]

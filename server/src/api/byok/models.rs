@@ -1,3 +1,4 @@
+//! Lists configured and plugin models for the external model API.
 use std::collections::HashSet;
 
 use serde_json::{json, Value};

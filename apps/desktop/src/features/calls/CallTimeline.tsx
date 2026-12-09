@@ -7,6 +7,7 @@ import { TitledCard } from "../../shared/ui/TitledCard";
 import { EChart } from "../home/charts/EChart";
 import { cacheMetrics, callTokens, median } from "./callMetrics";
 import { compactTokens, duration, isFailed, outputSpeed, tokenColors, tokenLabel, type TokenPart } from "./tokenParts";
+import { callTimelineHeading } from "./callTimelineTooltip";
 import styles from "./CallTimeline.module.scss";
 
 const rate = (count: number, total: number) => total > 0 ? `${(count / total * 100).toFixed(1)}%` : "—";
@@ -33,7 +34,7 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
     [t("缓存输入占比"), rate(metrics.read, metrics.input), `${compactTokens(metrics.read)} / ${compactTokens(metrics.input)}`],
     [t("首字 P50"), duration(firstText), t("总耗时 P50 {time}", { time: duration(total) })],
     [t("最新上下文"), latest == null ? "—" : compactTokens(latest), t("峰值 {count}", { count: compactTokens(peak) })],
-    [t("请求"), calls.length.toLocaleString(), t("失败 {count}", { count: failures })],
+    [t("本页请求"), calls.length.toLocaleString(), t("失败 {count}", { count: failures })],
     [t("已发起工具调用"), toolCounts.length > 0 ? toolCounts.reduce((sum, value) => sum + value, 0).toLocaleString() : "—",
       speed === null ? t("输出速度 —") : t("输出速度 {speed} tok/s", { speed: speed.toFixed(1) })],
   ];
@@ -57,7 +58,8 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
       extraCssText: "border-radius: 8px; box-shadow: var(--oa-tooltip-shadow); line-height: 1.6; font-size: var(--call-chart-tooltip-font-size);",
       axisPointer: { type: "shadow", shadowStyle: { color: dark ? "#ffffff10" : "#0000000a" } },
       formatter: (params: unknown) => {
-        const index = (params as TooltipItem[])[0].dataIndex;
+        const index = (params as TooltipItem[])[0]?.dataIndex;
+        if (index === undefined || !ordered[index]) return "";
         const call = ordered[index];
         const sample = samples[index];
         const context = sample.totalInput ?? 0;
@@ -65,7 +67,7 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
           const value = sample[part] ?? 0;
           return `<div style="display:flex;gap:16px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${colors[part]}"></span>${tokenLabel(part)}</span><b>${value.toLocaleString()}</b></div>`;
         }).join("");
-        return `<div style="opacity:.7">${new Date(call.created_at_ms).toLocaleTimeString(undefined, { hour12: false })} · ${call.display_name}</div>`
+        return `<div style="opacity:.7">${callTimelineHeading(call.created_at_ms, call.display_name)}</div>`
           + rows
           + `<div style="display:flex;justify-content:space-between;margin-top:4px;padding-top:4px;border-top:1px solid ${dark ? "#ffffff1a" : "#0000001a"}"><span>${t("上下文")}</span><b>${context.toLocaleString()}</b></div>`;
       },
@@ -105,7 +107,7 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
         <small className={styles.detail}>{detail}</small>
       </div>)}
     </Card>
-    <TitledCard title={t("上下文增长")}>
+    <TitledCard title={t("本页上下文走势")}>
       {samples.length > 0
         ? <EChart option={option} className={styles.chart} />
         : <div className={styles.empty}>{t("暂无上下文数据")}</div>}

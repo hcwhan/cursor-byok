@@ -1,3 +1,4 @@
+//! Renders model events as complete or streamed external API responses.
 use std::{
     collections::{BTreeMap, HashSet},
     convert::Infallible,

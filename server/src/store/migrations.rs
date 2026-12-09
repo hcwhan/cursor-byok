@@ -173,7 +173,34 @@ pub(super) async fn run(pool: &SqlitePool, database_path: &Path) -> Result<()> {
     }
 
     run_stage("final migration history validation", migrator.run(pool)).await?;
+    verify_database_integrity(pool).await?;
     tracing::info!("database migrations completed");
+    Ok(())
+}
+
+async fn verify_database_integrity(pool: &SqlitePool) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let violations = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&mut *tx)
+        .await?;
+    if let Some(first) = violations.first() {
+        return Err(Error::Store(format!(
+            "foreign_key_check: {} violations, first in {} referencing {}",
+            violations.len(),
+            first.try_get::<String, _>(0)?,
+            first.try_get::<String, _>(2)?
+        )));
+    }
+    let results: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_all(&mut *tx)
+        .await?;
+    if results.as_slice() != ["ok"] {
+        return Err(Error::Store(format!(
+            "integrity_check: {}",
+            results.join("; ")
+        )));
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -480,12 +507,40 @@ mod tests {
             .unwrap();
 
             assert_eq!(checksum_after, checksum_before);
-            assert_eq!(versions, (1..=13).collect::<Vec<_>>());
+            assert_eq!(versions, (1..=14).collect::<Vec<_>>());
             assert_eq!(token_pricing_rows, 0);
             assert_eq!(model_prices_exists, 1);
             assert_eq!(checkpoint_table_exists, 1);
             assert_eq!(argument_error_column_exists, 1);
         }
+    }
+
+    #[tokio::test]
+    async fn reopening_refuses_a_dangling_message_reference() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let path = Path::new(":memory:");
+        run(&pool, path).await.unwrap();
+        sqlx::query("PRAGMA foreign_keys=OFF")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO input_anchors VALUES ('missing','input',99,0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("PRAGMA foreign_keys=ON")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let error = run(&pool, path).await.unwrap_err().to_string();
+        assert!(
+            error.contains("foreign_key_check") && error.contains("input_anchors"),
+            "{error}"
+        );
     }
 
     #[test]

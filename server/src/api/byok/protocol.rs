@@ -1,3 +1,4 @@
+//! Parses external inference requests into provider-independent model inputs.
 use base64::Engine;
 use serde_json::Value;
 

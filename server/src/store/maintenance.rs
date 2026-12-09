@@ -146,9 +146,14 @@ impl Store {
             return Err(error);
         }
         session.execute_direct("VACUUM").await?;
+        let mut tx = session.begin().await?;
+        let bytes_after = sqlx::query_scalar(
+            "SELECT page_count*page_size FROM pragma_page_count(), pragma_page_size()",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
         session.committed();
-        drop(session);
-        let bytes_after = self.database_bytes().await?;
         tracing::info!(bytes_before, bytes_after, "database compacted");
         Ok(Compaction {
             bytes_before,
@@ -197,6 +202,7 @@ impl Store {
         Ok(removed)
     }
 
+    #[cfg(test)]
     async fn database_bytes(&self) -> Result<i64> {
         let (pages, size) = sqlx::query_as::<_, (i64, i64)>(
             "SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()",
@@ -511,6 +517,19 @@ mod tests {
     }
 
     use crate::model::{ModelSpec, PreparedRun, PromptSpec, RunAction, RunKind};
+
+    #[test]
+    fn automatic_vacuum_requires_both_size_and_disk_budgets() {
+        const LIMIT: u64 = MAX_AUTO_VACUUM_DB_BYTES;
+        const REQUIRED: u64 = 2 * LIMIT + VACUUM_HEADROOM_BYTES;
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path();
+        assert!(check_vacuum_budget(path, LIMIT, Some(LIMIT), |_| Ok(REQUIRED)).is_ok());
+        assert!(check_vacuum_budget(path, LIMIT + 1, Some(LIMIT), |_| Ok(u64::MAX)).is_err());
+        assert!(check_vacuum_budget(path, LIMIT, Some(LIMIT), |_| Ok(REQUIRED - 1)).is_err());
+        assert!(check_vacuum_budget(path, LIMIT + 1, None, |_| Ok(u64::MAX)).is_ok());
+        assert!(check_vacuum_budget(path, LIMIT, None, |_| Ok(0)).is_err());
+    }
 
     async fn checkpoint_line(store: &Store, conversation: &str, heads: usize) -> Vec<i64> {
         let conversation_id = ConversationId::new(conversation);

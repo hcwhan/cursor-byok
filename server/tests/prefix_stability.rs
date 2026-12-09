@@ -192,7 +192,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "b929f71a753ce7d4e60a50386aa45682584eae42b55a00302cbac7b4e677ded4",
+        "174d0250cf1f678ec557e0201f0e9ef758e9a57e9dd5df25e16f0e07a62eccca",
     );
     assert_mode(
         &assets,
@@ -213,7 +213,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "FetchMcpResource",
             "CallMcpTool",
         ],
-        "f54b33a86dfb7b0eec9f4be12efcb79da8aa2c5f22997b8922575e89e1907ade",
+        "809c6724b14b68b6befa46005795c388a0999df9881c1b8632be94a523902ad0",
     );
     assert_mode(
         &assets,
@@ -236,7 +236,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "b929f71a753ce7d4e60a50386aa45682584eae42b55a00302cbac7b4e677ded4",
+        "174d0250cf1f678ec557e0201f0e9ef758e9a57e9dd5df25e16f0e07a62eccca",
     );
     assert_mode(
         &assets,
@@ -261,7 +261,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Write",
             "GenerateImage",
         ],
-        "fba5f9a88258dc59a973e57fc79f18e1741d9fd483d81368c68c5d9f32aeb6db",
+        "dc8436e41e9448d45701f10909918675005b03f80c975a5fb38d98dc520cbb1b",
     );
     assert_mode(
         &assets,
@@ -287,7 +287,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateCurrentStep",
             "CallMcpTool",
         ],
-        "40cf1e60a798e8e9bef5ba2ff687848524376eab00ed98b36504adfff1a0af31",
+        "a7d952f8f1b1675fcac78712cbd48650783122442150e802711b8ba2d2577789",
     );
     assert_mode(
         &assets,
@@ -297,7 +297,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "39d364578280f1069f0725f807ea58636c4fa8ed4a42da93d6377e4160c4c89c"
+        "524e1793cf27a1237e795a89edc332d790073056ae8e43ac47009525584d23f6"
     );
     let task = assets
         .mode(Mode::Agent)

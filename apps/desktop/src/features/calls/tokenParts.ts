@@ -51,7 +51,7 @@ export function outputSpeed(call: LlmCall) {
   return output !== null && total !== null && first !== null && total > first ? output * 1_000 / (total - first) : null;
 }
 
-export const isFailed = (call: LlmCall) => call.status === "failed" || call.status === "error";
+export const isFailed = (call: LlmCall) => ["failed", "error", "interrupted", "cancelled"].includes(call.status);
 
 export function agentLabel(call: LlmCall) {
   if (call.run_kind === "subagent") return call.subagent_kind || t("子代理");

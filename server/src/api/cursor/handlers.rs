@@ -41,7 +41,9 @@ pub fn router(
 ) -> Result<Router> {
     let proxy = CursorProxy::cursor(clients);
     let knowledge = knowledge::KnowledgeService::managed()?;
-    Ok(router_with_proxy(registry, proxy, knowledge).merge(remote.presence_router()))
+    Ok(router_with_proxy(registry, proxy, knowledge)
+        .merge(remote.presence_router())
+        .layer(axum::middleware::from_fn(crate::control::same_origin)))
 }
 
 fn router_with_proxy(
@@ -682,6 +684,61 @@ mod routing_tests {
             (5 + TEST_BUFFER_LIMIT).to_string()
         );
         upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn cursor_endpoints_only_accept_local_native_or_same_origin_requests() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let clients = crate::network::NetworkClients::new(store.clone());
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let runtime = crate::plugin::PluginRuntime::managed().unwrap();
+        let plugins =
+            crate::plugin::PluginRegistry::managed(store.clone(), runtime, "0.1.0".into()).unwrap();
+        let remote = RemoteControl::new(store, plugins, Default::default(), Default::default());
+        let router = router(registry, clients, &remote).unwrap();
+        for path in [
+            "/aiserver.v1.NetworkService/IsConnected",
+            "/aiserver.v1.AiService/KnowledgeBaseList",
+            "/aiserver.v1.RemoteAgentHostPresenceService/ConnectTarget",
+        ] {
+            for (host, fetch_site) in [
+                ("127.0.0.1:3001", Some("cross-site")),
+                ("untrusted.invalid", None),
+            ] {
+                let mut request = Request::post(path).header("host", host);
+                if let Some(fetch_site) = fetch_site {
+                    request = request.header("sec-fetch-site", fetch_site);
+                }
+                let response = router
+                    .clone()
+                    .oneshot(request.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+            }
+        }
+        let response = router
+            .oneshot(
+                Request::post("/aiserver.v1.NetworkService/IsConnected")
+                    .header("host", "127.0.0.1:3001")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     #[tokio::test]

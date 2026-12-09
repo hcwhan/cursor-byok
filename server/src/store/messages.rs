@@ -73,30 +73,34 @@ impl Store {
             ))),
         }
     }
+}
 
+pub const CHECKPOINT_MESSAGES_SQL: &str =
+    "WITH RECURSIVE lineage(checkpoint_id, parent_checkpoint_id, depth) AS (
+     SELECT checkpoint_id, parent_checkpoint_id, 0
+     FROM conversation_checkpoints WHERE checkpoint_id = ?
+     UNION ALL
+     SELECT r.checkpoint_id, r.parent_checkpoint_id, lineage.depth + 1
+     FROM conversation_checkpoints r
+     JOIN lineage ON r.checkpoint_id = lineage.parent_checkpoint_id
+ )
+ SELECT m.payload_json
+ FROM lineage
+ CROSS JOIN checkpoint_messages rm ON rm.checkpoint_id = lineage.checkpoint_id
+ CROSS JOIN messages m
+   ON m.conversation_id = rm.conversation_id AND m.message_id = rm.message_id
+ ORDER BY lineage.depth DESC, rm.ordinal ASC";
+
+impl Store {
     pub(crate) async fn load_checkpoint_messages_tx(
         tx: &mut SqliteConnection,
         checkpoint_id: i64,
     ) -> Result<Vec<CanonicalMessage>> {
-        let rows = sqlx::query(
-            "WITH RECURSIVE lineage(checkpoint_id, parent_checkpoint_id, depth) AS (
-                 SELECT checkpoint_id, parent_checkpoint_id, 0
-                 FROM conversation_checkpoints WHERE checkpoint_id = ?
-                 UNION ALL
-                 SELECT r.checkpoint_id, r.parent_checkpoint_id, lineage.depth + 1
-                 FROM conversation_checkpoints r
-                 JOIN lineage ON r.checkpoint_id = lineage.parent_checkpoint_id
-             )
-             SELECT m.payload_json
-             FROM lineage
-             JOIN checkpoint_messages rm ON rm.checkpoint_id = lineage.checkpoint_id
-             JOIN messages m
-               ON m.conversation_id = rm.conversation_id AND m.message_id = rm.message_id
-             ORDER BY lineage.depth DESC, rm.ordinal ASC",
-        )
-        .bind(checkpoint_id)
-        .fetch_all(&mut *tx)
-        .await?;
+        // Drive both lookups from the requested lineage, not every conversation.
+        let rows = sqlx::query(CHECKPOINT_MESSAGES_SQL)
+            .bind(checkpoint_id)
+            .fetch_all(&mut *tx)
+            .await?;
         rows.into_iter()
             .map(|row| serde_json::from_str(row.get::<&str, _>(0)).map_err(Into::into))
             .collect()

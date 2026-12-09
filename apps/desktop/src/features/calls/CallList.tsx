@@ -10,9 +10,8 @@ import { CallDetails } from "./CallDetails";
 import { TokenBar } from "./TokenBar";
 import { agentLabel, compactTokens, duration, isFailed, outputSpeed, tokenTotal } from "./tokenParts";
 import { callTokens } from "./callMetrics";
+import { callErrorLabel, formatCallBytes } from "./callDiagnostics";
 import styles from "./CallList.module.scss";
-
-const PAGE_SIZE = 50;
 
 function when(ms: number) {
   const date = new Date(ms);
@@ -26,9 +25,6 @@ const count = (value: number | null) => value ? compactTokens(value) : "—";
 
 export function CallList({ calls, dark }: { calls: LlmCall[]; dark: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
-  const [shown, setShown] = useState(PAGE_SIZE);
-  const visible = calls.slice(0, shown);
-  // Scale every bar by the largest call overall so loading more keeps existing bars unchanged.
   const scale = Math.max(0, ...calls.map(tokenTotal));
 
   if (calls.length === 0) return <Card className={styles.card}><div className={styles.empty}>{t("暂无调用记录")}</div></Card>;
@@ -50,18 +46,22 @@ export function CallList({ calls, dark }: { calls: LlmCall[]; dark: boolean }) {
         <span />
         <span className={styles.number}>{t("合计")}</span>
       </div>
-      {visible.map(call => <CallRow key={call.call_id} call={call} scale={scale} dark={dark}
+      {calls.map(call => <CallRow key={call.call_id} call={call} scale={scale} dark={dark}
         open={open === call.call_id} onToggle={() => setOpen(current => current === call.call_id ? null : call.call_id)} />)}
     </div>
-    {shown < calls.length && <button type="button" className={styles.more} onClick={() => setShown(value => value + PAGE_SIZE)}>
-      {t("显示更早的 {count} 条", { count: calls.length - shown })}
-    </button>}
   </Card>;
 }
 
 function CallRow({ call, scale, dark, open, onToggle }: { call: LlmCall; scale: number; dark: boolean; open: boolean; onToggle: () => void }) {
   const failed = isFailed(call);
   const running = call.status === "running";
+  const category = callErrorLabel(call.error_kind ?? (failed ? call.status : null));
+  const io = t("排队 {queue} · 请求 {request} · 响应 {response} · 事件 {events}", {
+    queue: duration(call.queue_ms ?? null),
+    request: formatCallBytes(call.request_bytes),
+    response: formatCallBytes(call.response_bytes),
+    events: call.stream_event_count?.toLocaleString() ?? "—",
+  });
   const tokens = callTokens(call);
   const speed = outputSpeed(call);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -94,11 +94,15 @@ function CallRow({ call, scale, dark, open, onToggle }: { call: LlmCall; scale: 
       <span className={styles.number}>{duration(call.duration_ms)}</span>
       <span className={[styles.number, styles.wide].join(" ")}>{speed === null ? "—" : speed.toFixed(0)}</span>
       <span className={styles.mark}>
-        {failed && <TooltipTrigger label={[call.http_status && `HTTP ${call.http_status}`, call.error_kind, call.error_message].filter(Boolean).join("\n") || call.status}>
+        {failed && <TooltipTrigger label={[category, call.http_status && `HTTP ${call.http_status}`, call.error_message].filter(Boolean).join("\n")}>
           <span className={styles.errorDot} role="img" aria-label={t("失败")} />
         </TooltipTrigger>}
       </span>
       <span className={[styles.number, styles.total].join(" ")}>{count(tokenTotal(call))}</span>
+      <span className={styles.diagnostics}>
+        {category && <span className={styles.category}>{category}</span>}
+        <span>{io}</span>
+      </span>
     </div>
     {open && <CallDetails call={call} dark={dark} />}
   </div>;
