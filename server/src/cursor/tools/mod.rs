@@ -358,3 +358,11 @@ fn current_turn_step_count(messages: &[CanonicalMessage]) -> usize {
         })
         .sum()
 }
+
+/// Wire tool names ignore ASCII case and punctuation.
+fn normalized(name: &str) -> String {
+    name.bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|byte| char::from(byte.to_ascii_lowercase()))
+        .collect()
+}

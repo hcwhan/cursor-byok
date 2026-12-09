@@ -28,8 +28,8 @@ impl UpstreamProxy {
         if trimmed.is_empty() {
             return Ok(None);
         }
-        let parsed = url::Url::parse(trimmed)
-            .map_err(|err| format!("invalid upstream proxy URL {trimmed}: {err}"))?;
+        let parsed =
+            url::Url::parse(trimmed).map_err(|err| format!("invalid upstream proxy URL: {err}"))?;
         if parsed.scheme() != "http" {
             return Err(format!(
                 "upstream proxy must use http:// (got {}://)",
@@ -38,7 +38,7 @@ impl UpstreamProxy {
         }
         let host = parsed
             .host_str()
-            .ok_or_else(|| format!("upstream proxy URL is missing host: {trimmed}"))?;
+            .ok_or_else(|| "upstream proxy URL is missing host".to_owned())?;
         let port = parsed.port().unwrap_or(80);
         if is_loopback_host(host) && port == listen_addr.port() {
             return Ok(None);
@@ -74,8 +74,15 @@ pub fn is_cursor_host(host: &str) -> bool {
 }
 
 pub fn is_loopback_host(host: &str) -> bool {
-    let host = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
-    host == "localhost" || host == "::1" || host.starts_with("127.")
+    let host = host.trim().strip_suffix('.').unwrap_or(host.trim());
+    let address = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    host.eq_ignore_ascii_case("localhost")
+        || address
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 pub async fn serve(listener: TcpListener, config: Arc<ProxyConfig>) {
@@ -332,13 +339,16 @@ fn rewrite_headers(
     out
 }
 
-async fn read_http_head(client: &mut TcpStream) -> std::io::Result<Option<(Vec<u8>, Vec<u8>)>> {
+async fn read_http_head(
+    client: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> std::io::Result<Option<(Vec<u8>, Vec<u8>)>> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0u8; 2048];
+    let mut search_from = 0;
     let read_fut = async {
         loop {
-            if let Some(pos) = find_header_end(&buffer) {
-                let leftover = buffer.split_off(pos);
+            if let Some(pos) = find_header_end(&buffer[search_from..]) {
+                let leftover = buffer.split_off(search_from + pos);
                 return Ok(Some((buffer, leftover)));
             }
             if buffer.len() >= MAX_HEADER_BYTES {
@@ -347,7 +357,10 @@ async fn read_http_head(client: &mut TcpStream) -> std::io::Result<Option<(Vec<u
                     "HTTP proxy request header too large",
                 ));
             }
-            let n = client.read(&mut chunk).await?;
+            // Only the last three old bytes can start a delimiter spanning reads.
+            search_from = buffer.len().saturating_sub(3);
+            let limit = chunk.len().min(MAX_HEADER_BYTES - buffer.len());
+            let n = client.read(&mut chunk[..limit]).await?;
             if n == 0 {
                 return Ok(None);
             }
@@ -471,6 +484,43 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[test]
+    fn only_loopback_names_and_addresses_skip_the_upstream() {
+        for host in ["127.example.org", "127.0.0.1.example.org"] {
+            assert!(!is_loopback_host(host), "{host}");
+        }
+        for host in ["LOCALHOST.", "127.0.0.2", "[::1]"] {
+            assert!(is_loopback_host(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn invalid_upstream_errors_do_not_expose_credentials() {
+        let listen = "127.0.0.1:8080".parse().unwrap();
+        let error = UpstreamProxy::parse("http://user:secret@host:invalid", listen).unwrap_err();
+        assert!(!error.contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn header_limit_applies_to_the_terminator_not_the_body() {
+        for size in [MAX_HEADER_BYTES, MAX_HEADER_BYTES + 1] {
+            let mut bytes = vec![b'x'; size - 4];
+            bytes.extend_from_slice(b"\r\n\r\nbody");
+            let mut reader = tokio::io::BufReader::with_capacity(63, bytes.as_slice());
+            // Chain the first byte separately so the final read straddles the cap.
+            let mut parts = (&b"x"[..]).chain(&mut reader);
+            let result = read_http_head(&mut parts).await;
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        }
+        let mut bytes = vec![b'x'; MAX_HEADER_BYTES - 4];
+        bytes.extend_from_slice(b"\r\n\r\nbody");
+        let mut reader = bytes.as_slice();
+        let (head, mut body) = read_http_head(&mut reader).await.unwrap().unwrap();
+        body.extend_from_slice(reader);
+        assert_eq!(head.len(), MAX_HEADER_BYTES);
+        assert_eq!(body, b"body");
     }
 
     #[test]

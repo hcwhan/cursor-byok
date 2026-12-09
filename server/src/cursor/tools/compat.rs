@@ -1,4 +1,5 @@
 //! Converts unsupported or retired Tool forms into safe Cursor representations.
+use crate::cursor::tools::normalized;
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
     model::{ToolCall, ToolResult},
@@ -96,11 +97,4 @@ fn failure_message(name: &str) -> String {
     format!(
         "Tool \"{name}\" is not available in this Cursor BYOK version. The model emitted a tool name that is not part of the current advertised tool set. Treat the tool call as failed and continue using a tool advertised in the current prompt."
     )
-}
-
-fn normalized(name: &str) -> String {
-    name.chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }

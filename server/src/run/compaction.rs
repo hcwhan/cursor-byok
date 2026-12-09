@@ -134,11 +134,12 @@ fn compaction_history(
     history: Vec<ProjectedMessage>,
     context_window: Option<u64>,
 ) -> Vec<ProjectedMessage> {
-    super::history::user_terminated(
-        trim_to_context(history, context_window),
-        INSTRUCTION_ID,
-        INSTRUCTIONS,
-    )
+    let history = trim_to_context(history, context_window);
+    if history.last().is_some_and(is_turn_boundary) {
+        history
+    } else {
+        shared_prefix_history(history)
+    }
 }
 
 fn trim_to_context(

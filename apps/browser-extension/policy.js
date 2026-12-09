@@ -10,21 +10,29 @@ export function connectionOf({ origin, token }) {
   return { origin, token };
 }
 
-export function isWeb(value) {
-  return URL.canParse(value) && ['http:', 'https:'].includes(new URL(value).protocol);
+function parseUrl(value, base) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try { return new URL(value, base); } catch { return null; }
 }
 
-/** BYOK's own pages manage the user's API keys; every name this computer gives itself leads to them. */
-export function isByok(value, byok) {
-  const { hostname, port } = new URL(value);
-  return port === new URL(byok).port && /^(127\.0\.0\.1|\[::1\]|(.+\.)?localhost)$/.test(hostname);
+const isHttp = url => url?.protocol === 'http:' || url?.protocol === 'https:';
+
+export const isWeb = value => isHttp(parseUrl(value));
+
+function managementUrl(url, byok) {
+  if (!url || !byok) return false;
+  const port = url.port || (['https:', 'wss:'].includes(url.protocol) ? '443' : '80');
+  return port === new URL(byok).port
+    && /^(127(?:\.\d{1,3}){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|(?:.+\.)?localhost)\.?$/.test(url.hostname);
 }
+
+export const isByok = (value, byok) => managementUrl(parseUrl(value), byok);
 
 export function webUrl(value, byok, base) {
-  if (!URL.canParse(value, base) || !isWeb(new URL(value, base).href)) throw new Error('Expected an http or https URL.');
-  const url = new URL(value, base);
+  const url = parseUrl(value, base);
+  if (!isHttp(url)) throw new Error('Expected an http or https URL.');
   if (url.username || url.password) throw new Error('Expected an http or https URL without a user name or password.');
-  if (isByok(url.href, byok)) throw new Error('BYOK itself cannot be opened by Grok Build.');
+  if (managementUrl(url, byok)) throw new Error('BYOK itself cannot be opened by Grok Build.');
   return url.href;
 }
 
@@ -35,9 +43,11 @@ export function safeHeaders(headers = {}) {
 
 export function safeUrl(value) {
   const url = new URL(value);
-  for (const key of url.searchParams.keys()) {
-    if (/password|token|secret|session|api[-_]?key|signature|^code$/i.test(key)) url.searchParams.set(key, '[redacted]');
-  }
+  url.search = url.search.replace(/([?&])([^=&]+)(?:=[^&]*)?/g, (part, separator, name) => {
+    const key = new URLSearchParams(`${name}=`).keys().next().value;
+    return /password|token|secret|session|api[-_]?key|signature|^code$/i.test(key)
+      ? `${separator}${name}=%5Bredacted%5D` : part;
+  });
   url.username = '';
   url.password = '';
   url.hash = '';

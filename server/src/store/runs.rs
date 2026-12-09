@@ -13,6 +13,7 @@ pub enum RunStatus {
     Running,
     Completed,
     Cancelled,
+    Interrupted,
     Failed,
 }
 
@@ -22,6 +23,7 @@ impl RunStatus {
             Self::Running => "running",
             Self::Completed => "completed",
             Self::Cancelled => "cancelled",
+            Self::Interrupted => "interrupted",
             Self::Failed => "failed",
         }
     }
@@ -36,6 +38,49 @@ pub struct ClaimedRun {
 }
 
 impl Store {
+    /// Finalizes work left by a previous process, before the server can accept new runs.
+    pub(crate) async fn recover_interrupted_runs(&self) -> Result<(u64, u64)> {
+        let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        let now = now_ms();
+        let status = RunStatus::Interrupted.as_str();
+        let reason = "interrupted by server restart";
+
+        sqlx::query(
+            "UPDATE conversations SET active_run_id = NULL, updated_at_ms = ?
+             WHERE active_run_id IN (SELECT run_id FROM runs WHERE status = 'running')",
+        )
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        let runs = sqlx::query(
+            "UPDATE runs SET status = ?, updated_at_ms = ?, failure_category = ?, failure_summary = ?
+             WHERE status = 'running'",
+        )
+        .bind(status)
+        .bind(now)
+        .bind(status)
+        .bind(reason)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        // Calls can outlive their Run or have no Run at all (external API and model tests).
+        let calls = sqlx::query(
+            "UPDATE llm_calls SET status = ?, finished_at_ms = ?, error_kind = ?, error_message = ?
+             WHERE status = 'running'",
+        )
+        .bind(status)
+        .bind(now)
+        .bind(status)
+        .bind(reason)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        session.committed();
+        Ok((runs, calls))
+    }
+
     pub async fn claim_run(&self, prepared: &PreparedRun) -> Result<ClaimedRun> {
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
@@ -215,6 +260,7 @@ impl Store {
         .await?;
         let (call_status, call_error_kind, call_error_message) = match terminal_status {
             "cancelled" => ("cancelled", None, None),
+            "interrupted" => ("interrupted", category, summary),
             "failed" => ("error", category, summary),
             "completed" => (
                 "error",
@@ -274,5 +320,171 @@ fn run_kind_columns(kind: &RunKind) -> (Option<&str>, Option<&str>, &'static str
                 crate::model::SubagentKind::Named(name) => name.clone(),
             }),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn crashed_store() -> (tempfile::TempDir, String, i64) {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", dir.path().join("runs.db").display());
+        let store = Store::connect(&url).await.unwrap();
+        let conversation = ConversationId("conversation".into());
+        let checkpoint = store.import_checkpoint(&conversation, &[]).await.unwrap().0;
+        for (id, status) in [
+            ("active", "running"),
+            ("unowned", "running"),
+            ("done", "completed"),
+            ("failed", "failed"),
+        ] {
+            sqlx::query(
+                "INSERT INTO runs (run_id, conversation_id, cursor_request_id, base_checkpoint_id,
+                    head_checkpoint_id, run_kind, status, created_at_ms, updated_at_ms,
+                    failure_category, failure_summary)
+                 VALUES (?, 'conversation', ?, ?, ?, 'root', ?, 1, 2, 'previous', 'previous summary')",
+            )
+            .bind(id)
+            .bind(id)
+            .bind(checkpoint)
+            .bind(checkpoint)
+            .bind(status)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "UPDATE conversations SET current_checkpoint_id = ?, active_run_id = 'active'
+             WHERE conversation_id = 'conversation'",
+        )
+        .bind(checkpoint)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        for (id, run, status, finished) in [
+            ("attached", "active", "running", None),
+            ("orphan", "missing-run", "running", None),
+            ("done", "active", "completed", Some(3_i64)),
+            ("failed", "failed", "error", Some(4)),
+        ] {
+            sqlx::query(
+                "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
+                    provider_type, provider_url, request_type, request_url, model_id, display_name,
+                    status, created_at_ms, finished_at_ms, input_tokens, message_count, tool_count,
+                    detailed, error_kind, error_message)
+                 VALUES (?, ?, 'conversation', 0, 'openai_chat', '', 'openai_chat', '', 'test',
+                    'test', ?, 1, ?, 123, 0, 0, 0, 'previous', 'previous error')",
+            )
+            .bind(id)
+            .bind(run)
+            .bind(status)
+            .bind(finished)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        store.pool().close().await;
+        (dir, url, checkpoint)
+    }
+
+    #[tokio::test]
+    async fn restart_settles_every_running_record_without_changing_terminal_records() {
+        let (_dir, url, checkpoint) = crashed_store().await;
+        let store = Store::connect(&url).await.unwrap();
+        let before = now_ms();
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2));
+        let after = now_ms();
+
+        let runs = sqlx::query(
+            "SELECT run_id, status, updated_at_ms, failure_category, failure_summary, head_checkpoint_id
+             FROM runs",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+        for row in runs {
+            let (status, time, category, summary) = match row.get::<&str, _>("run_id") {
+                "done" => ("completed", 2..=2, "previous", "previous summary"),
+                "failed" => ("failed", 2..=2, "previous", "previous summary"),
+                _ => (
+                    "interrupted",
+                    before..=after,
+                    "interrupted",
+                    "interrupted by server restart",
+                ),
+            };
+            assert_eq!(row.get::<&str, _>("status"), status);
+            assert!(time.contains(&row.get::<i64, _>("updated_at_ms")));
+            assert_eq!(row.get::<&str, _>("failure_category"), category);
+            assert_eq!(row.get::<&str, _>("failure_summary"), summary);
+            assert_eq!(row.get::<i64, _>("head_checkpoint_id"), checkpoint);
+        }
+
+        let calls = sqlx::query(
+            "SELECT call_id, status, finished_at_ms, error_kind, error_message, input_tokens FROM llm_calls",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+        for row in calls {
+            let (status, time, kind, message) = match row.get::<&str, _>("call_id") {
+                "done" => ("completed", 3..=3, "previous", "previous error"),
+                "failed" => ("error", 4..=4, "previous", "previous error"),
+                _ => (
+                    "interrupted",
+                    before..=after,
+                    "interrupted",
+                    "interrupted by server restart",
+                ),
+            };
+            assert_eq!(row.get::<&str, _>("status"), status);
+            assert!(time.contains(&row.get::<i64, _>("finished_at_ms")));
+            assert_eq!(row.get::<&str, _>("error_kind"), kind);
+            assert_eq!(row.get::<&str, _>("error_message"), message);
+            assert_eq!(row.get::<i64, _>("input_tokens"), 123);
+        }
+
+        let pointers: (Option<String>, Option<i64>) = sqlx::query_as(
+            "SELECT active_run_id, current_checkpoint_id FROM conversations WHERE conversation_id = 'conversation'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(pointers, (None, Some(checkpoint)));
+        assert_eq!(
+            store.active_run_for_cursor_request("active").await.unwrap(),
+            None
+        );
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn failed_recovery_does_not_commit_a_partial_state_change() {
+        let (_dir, url, _) = crashed_store().await;
+        let store = Store::connect(&url).await.unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_call_recovery BEFORE UPDATE ON llm_calls
+             BEGIN SELECT RAISE(ABORT, 'injected call update failure'); END",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let error = store.recover_interrupted_runs().await.unwrap_err();
+        assert!(error.to_string().contains("injected call update failure"));
+        let state: (i64, i64, Option<String>) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM runs WHERE status = 'running'),
+                    (SELECT COUNT(*) FROM llm_calls WHERE status = 'running'),
+                    (SELECT active_run_id FROM conversations WHERE conversation_id = 'conversation')",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(state, (2, 2, Some("active".into())));
+        sqlx::query("DROP TRIGGER reject_call_recovery")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2));
     }
 }

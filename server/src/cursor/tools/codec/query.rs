@@ -1,4 +1,5 @@
 //! Encodes Tool calls as Cursor InteractionQuery messages.
+use crate::cursor::tools::normalized;
 use serde_json::Value;
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
@@ -217,14 +218,6 @@ fn smart_mode_approval(
         request_id: call.call_id.clone(),
         reason: reason.to_string(),
     }))
-}
-
-fn normalized(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 #[cfg(test)]

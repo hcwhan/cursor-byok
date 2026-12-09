@@ -1,7 +1,11 @@
 //! What a phone can see of, and do with, the conversations in Cursor's Agents Window.
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
-use futures_util::StreamExt;
+use futures_util::{stream::FuturesUnordered, StreamExt};
 use prost::Message;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,7 +28,7 @@ use crate::{
 use super::{
     relay::Relay,
     ssh::{Kept, SshChat, SshChats},
-    ssh_host::{Events, SshHost},
+    ssh_host::{Clients, Events, SshHost},
     transcript::file_name,
 };
 
@@ -51,6 +55,7 @@ pub(super) struct Sessions {
     retries: UpstreamRetries,
     ssh_routes: Arc<parking_lot::RwLock<BTreeMap<String, SshHost>>>,
     ssh_config: Option<std::path::PathBuf>,
+    ssh_clients: Arc<Clients>,
     /// Approval kinds the phone said "always" to, by session.
     always: Arc<std::sync::Mutex<BTreeMap<String, std::collections::HashSet<&'static str>>>>,
 }
@@ -75,20 +80,19 @@ pub(super) struct QuestionAnswer {
     text: String,
 }
 
-/// Everything the Agents Window reports; `None` while it is not connected.
+/// The desktop and each forwarded host publish independently.
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Overview {
-    open: Option<Open>,
+    desktop: Option<Desktop>,
+    hosts: BTreeMap<SshHost, BTreeMap<String, pb::AgentHostSession>>,
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct Open {
+struct Desktop {
     workspaces: Vec<String>,
     sessions: BTreeMap<String, pb::AgentHostSession>,
     /// Cursor keeps these from remote control; they can only be read.
     ssh: Vec<SshChat>,
-    ssh_live: BTreeMap<String, (SshHost, pb::AgentHostSession)>,
-    ssh_hosts: Vec<SshHost>,
 }
 
 /// A workspace as the phone lists it.
@@ -103,30 +107,25 @@ struct Listed<'a> {
 
 impl Overview {
     pub fn has_workspace(&self, path: &str) -> bool {
-        let open = self.open.as_ref();
-        open.is_some_and(|open| {
-            open.workspaces.iter().any(|known| known == path)
-                || open
-                    .ssh_hosts
+        self.desktop
+            .as_ref()
+            .is_some_and(|desktop| desktop.workspaces.iter().any(|known| known == path))
+            || self.hosts.keys().any(|host| {
+                host.workspaces
                     .iter()
-                    .flat_map(|host| {
-                        host.workspaces
-                            .iter()
-                            .map(move |folder| ssh_workspace(&host.host, folder))
-                    })
-                    .any(|known| known == path)
-        })
+                    .any(|folder| ssh_workspace(&host.host, folder) == path)
+            })
     }
 
     /// The open workspaces of this computer, for what may be read through it:
     /// the workspaces Cursor lists, and the ones its sessions sit in, which
     /// the list only catches up with seconds later.
     pub fn workspaces(&self) -> Vec<String> {
-        let Some(open) = &self.open else {
+        let Some(desktop) = &self.desktop else {
             return Vec::new();
         };
-        let mut workspaces = open.workspaces.clone();
-        for session in open.sessions.values() {
+        let mut workspaces = desktop.workspaces.clone();
+        for session in desktop.sessions.values() {
             if let Some(path) = workspace_path(session.workspace.as_ref()) {
                 if !workspaces.iter().any(|known| known == path) {
                     workspaces.push(path.to_owned());
@@ -137,18 +136,22 @@ impl Overview {
     }
 
     pub fn is_ssh(&self, session: &str) -> bool {
-        let open = self.open.as_ref();
-        open.is_some_and(|open| {
-            open.ssh.iter().any(|chat| chat.id == session) && !open.ssh_live.contains_key(session)
-        })
+        self.desktop
+            .as_ref()
+            .is_some_and(|desktop| desktop.ssh.iter().any(|chat| chat.id == session))
+            && self.ssh_session(session).is_none()
+    }
+
+    fn ssh_session(&self, id: &str) -> Option<&pb::AgentHostSession> {
+        self.hosts.values().find_map(|sessions| sessions.get(id))
     }
 
     pub fn model(&self, session: &str) -> Option<pb::RequestedModel> {
-        let open = self.open.as_ref()?;
-        let session = open
-            .sessions
-            .get(session)
-            .or_else(|| open.ssh_live.get(session).map(|(_, session)| session))?;
+        let session = self
+            .desktop
+            .as_ref()
+            .and_then(|desktop| desktop.sessions.get(session))
+            .or_else(|| self.ssh_session(session))?;
         match &session.requested_model {
             Some(model) => Some(pb::RequestedModel {
                 model_id: model.model_id.clone(),
@@ -165,17 +168,22 @@ impl Overview {
 
     /// Workspaces with their conversations, the most recent first.
     pub fn view(&self) -> Value {
-        let Some(open) = &self.open else {
+        if self.desktop.is_none() && self.hosts.is_empty() {
             return json!({"reachable": false, "workspaces": []});
-        };
+        }
         let mut listed: BTreeMap<String, Listed> = BTreeMap::new();
-        for path in &open.workspaces {
+        let desktop = self.desktop.as_ref();
+        for path in desktop.into_iter().flat_map(|desktop| &desktop.workspaces) {
             let workspace = listed.entry(path.clone()).or_default();
             workspace.path = path;
             workspace.can_create = true;
         }
         // A subagent's session is part of the conversation that started it.
-        for session in open.sessions.values().filter(|it| it.parent.is_none()) {
+        for session in desktop
+            .into_iter()
+            .flat_map(|desktop| desktop.sessions.values())
+            .filter(|it| it.parent.is_none())
+        {
             let Some(path) = workspace_path(session.workspace.as_ref()) else {
                 continue;
             };
@@ -192,29 +200,25 @@ impl Overview {
                 }),
             ));
         }
-        for host in &open.ssh_hosts {
+        for (host, sessions) in &self.hosts {
             for path in &host.workspaces {
                 let workspace = listed.entry(ssh_workspace(&host.host, path)).or_default();
                 workspace.path = path;
                 workspace.host = Some(&host.host);
                 workspace.can_create = true;
             }
+            for session in sessions.values().filter(|session| session.parent.is_none()) {
+                let Some(path) = workspace_path(session.workspace.as_ref()) else {
+                    continue;
+                };
+                let Some(workspace) = listed.get_mut(&ssh_workspace(&host.host, path)) else {
+                    continue;
+                };
+                workspace.chats.push((updated_ms(session), json!({"id": session.session_id, "label": session.title.clone().unwrap_or_default(), "state": state(session), "updatedAt": updated_ms(session)})));
+            }
         }
-        for (host, session) in open
-            .ssh_live
-            .values()
-            .filter(|(_, session)| session.parent.is_none())
-        {
-            let Some(path) = workspace_path(session.workspace.as_ref()) else {
-                continue;
-            };
-            let Some(workspace) = listed.get_mut(&ssh_workspace(&host.host, path)) else {
-                continue;
-            };
-            workspace.chats.push((updated_ms(session), json!({"id": session.session_id, "label": session.title.clone().unwrap_or_default(), "state": state(session), "updatedAt": updated_ms(session)})));
-        }
-        for chat in &open.ssh {
-            if open.ssh_live.contains_key(&chat.id) {
+        for chat in desktop.into_iter().flat_map(|desktop| &desktop.ssh) {
+            if self.ssh_session(&chat.id).is_some() {
                 continue;
             }
             let workspace = listed.entry(chat.workspace()).or_default();
@@ -297,6 +301,7 @@ impl Sessions {
             retries,
             ssh_routes: Default::default(),
             ssh_config: None,
+            ssh_clients: Default::default(),
             always: Default::default(),
         }
     }
@@ -326,53 +331,89 @@ impl Sessions {
         }
     }
 
-    async fn refresh_ssh(&self, open: &mut Open) {
-        let configured = self.configured_ssh_hosts().await;
-        open.ssh_live.clear();
-        open.ssh_hosts.clear();
-        let hosts = futures_util::stream::iter(configured.into_iter().filter(|host| {
-            !host.host.is_empty()
-                && !host.workspaces.is_empty()
-                && host.socket.is_absolute()
-                && host.workspaces.iter().all(|path| path.starts_with('/'))
-        }))
-        .map(|host| async {
-            let listed: Result<pb::ListAgentHostSessionsResponse> = host
-                .call(
-                    "ListSessions",
-                    &SshSessionFilter {
-                        workspace_paths: host.workspaces.clone(),
-                        match_any_workspace_root: true,
-                    },
-                )
-                .await;
-            (host, listed)
-        })
-        .buffer_unordered(8);
-        tokio::pin!(hosts);
-        while let Some((host, result)) = hosts.next().await {
-            let Ok(result) = result else { continue };
-            for session in result.sessions {
-                if session.workspace.as_ref().is_some_and(|workspace| {
-                    !workspace.workspace_paths.is_empty()
-                        && workspace
-                            .workspace_paths
-                            .iter()
-                            .all(|path| host.workspaces.contains(path))
-                }) {
-                    open.ssh_live
-                        .insert(session.session_id.clone(), (host.clone(), session));
+    async fn follow_ssh(&self, report: &watch::Sender<Overview>) {
+        let mut refresh = tokio::time::interval(WORKSPACES_INTERVAL);
+        let mut configured = BTreeSet::new();
+        let mut in_flight = BTreeSet::new();
+        let mut probes = FuturesUnordered::new();
+        loop {
+            tokio::select! {
+                _ = refresh.tick() => {
+                    configured = self.configured_ssh_hosts().await.into_iter().filter(|host| {
+                        !host.host.is_empty()
+                            && !host.workspaces.is_empty()
+                            && host.socket.is_absolute()
+                            && host.workspaces.iter().all(|path| path.starts_with('/'))
+                    }).collect();
+                    self.ssh_clients.retain(&configured);
+                    report.send_if_modified(|overview| {
+                        let before = overview.hosts.len();
+                        overview.hosts.retain(|host, _| configured.contains(host));
+                        overview.hosts.len() != before
+                    });
+                    for host in &configured {
+                        if in_flight.insert(host.clone()) {
+                            probes.push(self.probe_ssh(host.clone()));
+                        }
+                    }
+                }
+                Some((host, sessions)) = probes.next(), if !probes.is_empty() => {
+                    in_flight.remove(&host);
+                    if !configured.contains(&host) {
+                        continue;
+                    }
+                    if let Ok(sessions) = sessions {
+                        // Keep offline sessions bound to their last SSH host, never to the desktop.
+                        self.ssh_routes.write().extend(
+                            sessions.keys().map(|id| (id.clone(), host.clone())),
+                        );
+                        report.send_if_modified(|overview| {
+                            if overview.hosts.get(&host) == Some(&sessions) {
+                                return false;
+                            }
+                            overview.hosts.insert(host, sessions);
+                            true
+                        });
+                    } else {
+                        report.send_if_modified(|overview| overview.hosts.remove(&host).is_some());
+                    }
                 }
             }
-            open.ssh_hosts.push(host);
         }
-        let mut routes = self.ssh_routes.write();
-        // Keep an offline session bound to its last SSH host, never to the desktop relay.
-        routes.extend(
-            open.ssh_live
-                .iter()
-                .map(|(id, (host, _))| (id.clone(), host.clone())),
-        );
+    }
+
+    async fn probe_ssh(
+        &self,
+        host: SshHost,
+    ) -> (SshHost, Result<BTreeMap<String, pb::AgentHostSession>>) {
+        let listed: Result<pb::ListAgentHostSessionsResponse> = self
+            .ssh_clients
+            .call(
+                &host,
+                "ListSessions",
+                &SshSessionFilter {
+                    workspace_paths: host.workspaces.clone(),
+                    match_any_workspace_root: true,
+                },
+            )
+            .await;
+        let sessions = listed.map(|result| {
+            result
+                .sessions
+                .into_iter()
+                .filter(|session| {
+                    session.workspace.as_ref().is_some_and(|workspace| {
+                        !workspace.workspace_paths.is_empty()
+                            && workspace
+                                .workspace_paths
+                                .iter()
+                                .all(|path| host.workspaces.contains(path))
+                    })
+                })
+                .map(|session| (session.session_id.clone(), session))
+                .collect()
+        });
+        (host, sessions)
     }
 
     fn ssh_route(&self, session: &str) -> Option<SshHost> {
@@ -391,7 +432,7 @@ impl Sessions {
                     "SSH Agent Host is no longer configured".into(),
                 ));
             }
-            host.call(method, request).await
+            self.ssh_clients.call(&host, method, request).await
         } else {
             self.relay.call(method, request).await
         }
@@ -427,34 +468,39 @@ impl Sessions {
 
     /// Keeps `report` at what Cursor says, across reconnections, until dropped.
     pub async fn follow(&self, report: &watch::Sender<Overview>) {
+        tokio::select! {
+            () = self.follow_desktop(report) => {}
+            () = self.follow_ssh(report) => {}
+        }
+    }
+
+    async fn follow_desktop(&self, report: &watch::Sender<Overview>) {
         let mut connected = self.relay.connected();
         loop {
             let connection = *connected.borrow_and_update();
             if connection.is_some() {
                 tokio::select! {
-                    result = self.watch(report) => if let Err(error) = result {
-                        tracing::debug!(%error, "Cursor session watch ended");
+                    result = self.watch_desktop(report) => {
+                        if let Err(error) = result {
+                            tracing::debug!(%error, "Cursor session watch ended");
+                        }
+                        tokio::select! {
+                            _ = tokio::time::sleep(RETRY) => {}
+                            _ = connected.changed() => {}
+                        }
                     },
                     _ = connected.changed() => {}
                 }
-                tokio::time::sleep(RETRY).await;
             } else {
-                let mut open = Open::default();
-                self.refresh_ssh(&mut open).await;
-                if !open.ssh_hosts.is_empty() {
-                    report.send_replace(Overview { open: Some(open) });
-                } else {
-                    report.send_replace(Overview::default());
-                }
-                tokio::select! {
-                    change = connected.changed() => if change.is_err() { return; },
-                    _ = tokio::time::sleep(WORKSPACES_INTERVAL) => {},
+                report.send_if_modified(|overview| overview.desktop.take().is_some());
+                if connected.changed().await.is_err() {
+                    return;
                 }
             }
         }
     }
 
-    async fn watch(&self, report: &watch::Sender<Overview>) -> Result<()> {
+    async fn watch_desktop(&self, report: &watch::Sender<Overview>) -> Result<()> {
         use watch_agent_host_sessions_event::Event;
         let request = pb::WatchAgentHostSessionsRequest {
             all_workspaces: Some(true),
@@ -464,14 +510,14 @@ impl Sessions {
                 .stream::<_, pb::WatchAgentHostSessionsEvent>("WatchSessions", &request)?,
         );
         let mut refresh = tokio::time::interval(WORKSPACES_INTERVAL);
-        let mut open = Open::default();
+        let mut desktop = Desktop::default();
         loop {
             tokio::select! {
                 event = events.next() => {
                     let Some(event) = event else { return Ok(()) };
                     match event?.event {
                         Some(Event::Snapshot(snapshot)) => {
-                            open.sessions = snapshot
+                            desktop.sessions = snapshot
                                 .sessions
                                 .into_iter()
                                 .map(|session| (session.session_id.clone(), session))
@@ -482,11 +528,11 @@ impl Sessions {
                             | Event::Updated(pb::AgentHostSessionUpdated { session }),
                         ) => {
                             if let Some(session) = session {
-                                keep(&mut open.sessions, session);
+                                keep(&mut desktop.sessions, session);
                             }
                         }
                         Some(Event::Deleted(deleted)) => {
-                            open.sessions.remove(&deleted.session_id);
+                            desktop.sessions.remove(&deleted.session_id);
                         }
                         // A keepalive.
                         None => {}
@@ -494,22 +540,22 @@ impl Sessions {
                 }
                 _ = refresh.tick() => {
                     match self.workspaces().await {
-                        Ok(workspaces) => open.workspaces = workspaces,
+                        Ok(workspaces) => desktop.workspaces = workspaces,
                         Err(error) => tracing::debug!(%error, "cannot list local Agent workspaces"),
                     }
-                    self.refresh_ssh(&mut open).await;
                     match self.ssh.list().await {
-                        Ok(chats) => open.ssh = chats,
+                        Ok(chats) => desktop.ssh = chats,
                         // Those of this computer are still worth showing.
                         Err(error) => tracing::warn!(%error, "cannot list the SSH conversations"),
                     }
                 }
             }
             report.send_if_modified(|last| {
-                let now = Some(open.clone());
-                let changed = last.open != now;
-                last.open = now;
-                changed
+                if last.desktop.as_ref() == Some(&desktop) {
+                    return false;
+                }
+                last.desktop = Some(desktop.clone());
+                true
             });
         }
     }
@@ -527,13 +573,11 @@ impl Sessions {
     }
 
     pub async fn create(&self, overview: &Overview, workspace: &str) -> Result<String> {
-        let target = overview.open.as_ref().and_then(|open| {
-            open.ssh_hosts.iter().find_map(|host| {
-                host.workspaces
-                    .iter()
-                    .find(|path| ssh_workspace(&host.host, path) == workspace)
-                    .map(|path| (host, path))
-            })
+        let target = overview.hosts.keys().find_map(|host| {
+            host.workspaces
+                .iter()
+                .find(|path| ssh_workspace(&host.host, path) == workspace)
+                .map(|path| (host, path))
         });
         if workspace.starts_with("ssh://") && target.is_none() {
             return Err(Error::Config(
@@ -555,7 +599,8 @@ impl Sessions {
                     "SSH Agent Host is no longer configured".into(),
                 ));
             }
-            host.call::<_, pb::CreateAgentHostSessionResponse>("CreateSession", &request)
+            self.ssh_clients
+                .call::<_, pb::CreateAgentHostSessionResponse>(host, "CreateSession", &request)
                 .await?;
             self.ssh_routes
                 .write()
@@ -568,7 +613,7 @@ impl Sessions {
         Ok(session_id)
     }
 
-    pub fn attach(&self, session_id: &str) -> Result<Events<pb::AgentHostSessionEvent>> {
+    pub fn attach(&self, session_id: &str) -> Result<(Events<pb::AgentHostSessionEvent>, bool)> {
         let request = pb::AttachAgentHostSessionRequest {
             session_id: session_id.into(),
             last_event_id: None,
@@ -576,15 +621,21 @@ impl Sessions {
         match self.ssh_route(session_id) {
             Some(host) => {
                 let this = self.clone();
-                Ok(Box::pin(async_stream::try_stream! {
-                    if !this.configured_ssh_hosts().await.contains(&host) {
-                        Err(Error::Config("SSH Agent Host is no longer configured".into()))?;
-                    }
-                    let mut stream = host.stream("AttachSession", &request)?;
-                    while let Some(event) = stream.next().await { yield event?; }
-                }))
+                Ok((
+                    Box::pin(async_stream::try_stream! {
+                        if !this.configured_ssh_hosts().await.contains(&host) {
+                            Err(Error::Config("SSH Agent Host is no longer configured".into()))?;
+                        }
+                        let mut stream = this.ssh_clients.stream(&host, "AttachSession", &request)?;
+                        while let Some(event) = stream.next().await { yield event?; }
+                    }),
+                    true,
+                ))
             }
-            None => Ok(Box::pin(self.relay.stream("AttachSession", &request)?)),
+            None => Ok((
+                Box::pin(self.relay.stream("AttachSession", &request)?),
+                false,
+            )),
         }
     }
 

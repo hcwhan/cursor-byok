@@ -20,6 +20,29 @@ test('relay exits non-zero with the socket path on stderr when the socket is mis
   assert.match(stderr, /ENOENT|socket/i);
 });
 
+test('a workspace request preserves Unicode across socket chunks', { timeout: 5000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-utf8-'));
+  const socketPath = process.platform === 'win32'
+    ? `\\\\.\\pipe\\byok-utf8-${process.pid}`
+    : path.join(dir, 'symbols.sock');
+  const server = await startServer(socketPath, async ({ id, file }) => ({ id, file }));
+  const client = net.connect(socketPath);
+  t.after(() => {
+    client.destroy();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const next = responses(client);
+  const file = '目录/文件.ts';
+  const frame = Buffer.from(JSON.stringify({ id: 2, file }) + '\n');
+  const split = frame.indexOf(Buffer.from(file)) + 1;
+  // The first response proves the server read the chunk before the rest arrives.
+  client.write(Buffer.concat([Buffer.from('{"id":1}\n'), frame.subarray(0, split)]));
+  assert.equal((await next()).id, 1);
+  client.write(frame.subarray(split));
+  assert.deepEqual(await next(), { id: 2, file });
+});
+
 test('full MCP round trip through a real socket and relay process', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-e2e-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

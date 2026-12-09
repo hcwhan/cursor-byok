@@ -471,63 +471,50 @@ async fn approving_local_run_once_allows_all_commands_in_the_same_conversation()
 }
 
 #[tokio::test]
-async fn auto_allowed_ssh_host_runs_local_run_without_asking() {
+async fn only_the_bound_allowlisted_ssh_host_dispatches_a_desktop_command_without_asking() {
+    use crate::cursor::tools::runtime::WorkspaceLocation::{Local, Ssh, Unknown};
+
     let runtime = CursorToolRuntime::default();
-    let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
-    let store = crate::store::Store::connect("sqlite::memory:")
-        .await
-        .unwrap();
+    let store = Store::connect("sqlite::memory:").await.unwrap();
     store
         .set_local_run_settings(crate::store::LocalRunSettings {
-            auto_allow_ssh_hosts: vec!["linux-server".into()],
+            auto_allow_ssh_hosts: vec!["allowed".into()],
         })
         .await
         .unwrap();
-
-    // Matching SSH host skips conversation approval entirely.
-    let allowed = start_with_context(
-        &runtime,
-        &results,
-        Some(&store),
-        &call("local_run", json!({"command": "printf ssh-direct"})),
-        &ExecContext {
-            conversation_id: "ssh-conv-1".into(),
-            ssh_host: Some("linux-server".into()),
+    let desktop = tempfile::tempdir().unwrap();
+    let shared = desktop.path().join("project__SSH__allowed_");
+    std::fs::create_dir(&shared).unwrap();
+    let args = json!({"command": "test-command", "cwd": shared});
+    for (location, approved) in [
+        (Local, false),
+        (Ssh("elsewhere".into()), false),
+        (Unknown, false),
+        (Ssh("allowed-prefix".into()), false),
+        (Ssh("allowed".into()), true),
+    ] {
+        let context = ExecContext {
+            conversation_id: "current-chat".into(),
+            workspace_paths: vec![shared.display().to_string()],
+            workspace_location: location,
             ..Default::default()
-        },
-    )
-    .await;
-    assert_eq!(started_ids(&allowed.messages), ["local-tool-1"]);
-
-    // Worktree path marker also resolves the SSH host without state.vscdb.
-    let worktree_allowed = start_with_context(
-        &runtime,
-        &results,
-        Some(&store),
-        &call("local_run", json!({"command": "printf ssh-worktree"})),
-        &ExecContext {
-            conversation_id: "ssh-conv-2".into(),
-            workspace_paths: vec![
-                "/home/wu/.cursor/worktrees/zker-review__SSH__linux-server_/qbqn".into(),
-            ],
-            ..Default::default()
-        },
-    )
-    .await;
-    assert_eq!(started_ids(&worktree_allowed.messages), ["local-tool-1"]);
-
-    // A non-allowed SSH host still asks for approval.
-    let other_host = start_with_context(
-        &runtime,
-        &results,
-        Some(&store),
-        &call("local_run", json!({"command": "printf other-ssh"})),
-        &ExecContext {
-            conversation_id: "ssh-conv-3".into(),
-            ssh_host: Some("jd-server".into()),
-            ..Default::default()
-        },
-    )
-    .await;
-    approval_query(&other_host.messages);
+        };
+        let mut executed = false;
+        let started = devtools::start_local_run(
+            &runtime,
+            Some(&store),
+            &call("local_run", args.clone()),
+            &context,
+            &args,
+            |_, _| executed = true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(executed, approved, "{:?}", context.workspace_location);
+        if approved {
+            assert_eq!(started_ids(&started.messages), ["local-tool-1"]);
+        } else {
+            approval_query(&started.messages);
+        }
+    }
 }

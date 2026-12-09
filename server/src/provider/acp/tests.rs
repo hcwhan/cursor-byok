@@ -53,6 +53,10 @@ enum Prompt {
     Text(&'static [&'static str]),
     /// A thought chunk, a sentence, then a `<byok_tool_call>` block.
     ToolCalls,
+    ToolCallsThenEmptySummary,
+    UnusableSummary {
+        overflow: bool,
+    },
     /// Never answers on its own; resolves `cancelled` once `session/cancel`
     /// arrives — the client must send it or the test deadlocks.
     Held,
@@ -240,7 +244,36 @@ async fn run_agent(mut agent: AgentSide, prompt: Prompt) {
                     agent.update(&session, "agent_message_chunk", "ok").await;
                     agent.reply(id, prompt_result("end_turn")).await;
                 }
-                Prompt::ToolCalls => {
+                Prompt::ToolCalls
+                    if message["params"]["prompt"]
+                        .to_string()
+                        .contains("<conversation_summary>") =>
+                {
+                    agent
+                        .update(&session, "agent_message_chunk", "continued")
+                        .await;
+                    agent.reply(id, prompt_result("end_turn")).await;
+                }
+                Prompt::UnusableSummary { overflow: true } if mcp_endpoint.is_some() => {
+                    agent
+                        .write_line(json!({
+                            "jsonrpc": "2.0", "id": id,
+                            "error": {"code": -32000, "message": "context_length_exceeded"},
+                        }))
+                        .await;
+                }
+                Prompt::UnusableSummary { .. } => {
+                    if mcp_endpoint.is_none() {
+                        agent
+                            .update(&session, "agent_message_chunk", "Let me look that up.")
+                            .await;
+                    }
+                    agent.reply(id, prompt_result("end_turn")).await;
+                }
+                Prompt::ToolCallsThenEmptySummary if mcp_endpoint.is_none() => {
+                    agent.reply(id, prompt_result("end_turn")).await;
+                }
+                Prompt::ToolCalls | Prompt::ToolCallsThenEmptySummary => {
                     agent
                         .update(&session, "agent_thought_chunk", "picking a tool")
                         .await;
@@ -1169,6 +1202,7 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
     // Second request carries the tool result: resumes the exact same suspended
     // MCP call and finishes the original `session/prompt` without a new session.
     let mut second = invocation(&model.model_hash, vec![lookup_tool()], Some("high"));
+    second.conversation_id = first.conversation_id;
     second.request.history.push(ProjectedMessage {
         message_id: "m2".into(),
         role: Role::Assistant,
@@ -1251,6 +1285,282 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
 }
 
 #[tokio::test]
+async fn proxy_compaction_replays_committed_results_and_cancels_the_waiting_prompt() {
+    use crate::{
+        model::{
+            CanonicalMessage, ConversationId, Origin, PreparedRun, RunAction, RunId, RunKind,
+            ToolResult,
+        },
+        run::{channel, CommitCause, RunEngine, RunEvent, RunOutcome},
+    };
+
+    let (_dir, store, test, router, models) = connected_router(Prompt::ToolCalls).await;
+    let model = &models
+        .iter()
+        .find(|m| m.model_id == "gemini-3-pro")
+        .unwrap()
+        .model_hash;
+    let conversation_id = ConversationId::new("proxy-auto-compact");
+    let base_checkpoint_id = store.ensure_conversation(&conversation_id).await.unwrap();
+    let run_id = RunId::new("proxy-auto-compact-run");
+    let (port, mut session, handle) = channel(run_id.clone(), 64);
+    let mut model = ModelSpec::new(model);
+    model.context_window_tokens = Some(6_000);
+    let prepared = PreparedRun {
+        run_id,
+        cursor_request_id: None,
+        conversation_id,
+        kind: RunKind::Root,
+        model,
+        prompt: PromptSpec {
+            instructions: String::new(),
+            tools: vec![lookup_tool()],
+        },
+        initial_messages: vec![CanonicalMessage::text(
+            "question",
+            Role::User,
+            Origin::User,
+            "look up a value",
+        )],
+        action: RunAction::Start,
+        base_checkpoint_id,
+    };
+    let engine = RunEngine::new(store, Arc::new(router));
+    let task =
+        tokio::spawn(async move { engine.run(prepared, port, CancellationToken::new()).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut committed_result = false;
+        let mut started_compaction = false;
+        while let Some(event) = session.events.recv().await {
+            match event {
+                RunEvent::ExecuteToolRound { calls, .. } => {
+                    assert!(
+                        !started_compaction,
+                        "the obsolete MCP prompt must not request tools again"
+                    );
+                    handle
+                        .tool_result(ToolResult {
+                            call_id: calls[0].call_id.clone(),
+                            content: format!("committed lookup result {}", "value ".repeat(1_500)),
+                            is_error: false,
+                            parts: Vec::new(),
+                            image: None,
+                        })
+                        .await;
+                }
+                RunEvent::MessagesCommitted(commit) => {
+                    if matches!(commit.cause, CommitCause::ToolResult { .. }) {
+                        committed_result = true;
+                    }
+                    commit.barrier.complete(Ok(()));
+                }
+                RunEvent::AutoCompactionStarted => {
+                    assert!(
+                        committed_result,
+                        "the tool result must be committed before compaction"
+                    );
+                    started_compaction = true;
+                }
+                RunEvent::Ended(outcome) => {
+                    assert_eq!(outcome, RunOutcome::Completed);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(started_compaction);
+        assert_eq!(task.await.unwrap(), RunOutcome::Completed);
+    })
+    .await
+    .expect("the tool round and compaction must finish without waiting for TTL");
+    let (waiting, replay) = {
+        let agents = test.agents.lock().unwrap();
+        (agents[1].requests.clone(), agents[2].requests.clone())
+    };
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while !waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m["method"] == "session/cancel")
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the superseded prompt must be cancelled immediately");
+    assert!(replay.lock().unwrap().iter().any(|m| {
+        m["method"] == "session/prompt"
+            && m["params"]["prompt"]
+                .to_string()
+                .contains("committed lookup result")
+    }));
+}
+
+#[tokio::test]
+async fn manual_proxy_compaction_retries_without_tools_and_cleans_up_mcp_waiters() {
+    for prompt in [
+        Prompt::UnusableSummary { overflow: true },
+        Prompt::UnusableSummary { overflow: false },
+        Prompt::ToolCalls,
+        Prompt::ToolCallsThenEmptySummary,
+    ] {
+        assert_manual_proxy_compaction(prompt).await;
+    }
+}
+
+async fn assert_manual_proxy_compaction(prompt: Prompt) {
+    use crate::{
+        model::{CanonicalMessage, ConversationId, Origin, PreparedRun, RunAction, RunId, RunKind},
+        run::{channel, CommitCause, RunEngine, RunEvent, RunOutcome},
+    };
+
+    let expect_failure = matches!(prompt, Prompt::ToolCallsThenEmptySummary);
+    let expect_cancel = matches!(
+        prompt,
+        Prompt::ToolCalls | Prompt::ToolCallsThenEmptySummary
+    );
+    let (_dir, store, test, router, models) = connected_router(prompt).await;
+    let model = models
+        .iter()
+        .find(|m| m.model_id == "gemini-3-pro")
+        .unwrap();
+    let conversation_id = ConversationId::new("proxy-manual-compact");
+    let base_checkpoint_id = store
+        .import_checkpoint(
+            &conversation_id,
+            &[CanonicalMessage::text(
+                "question",
+                Role::User,
+                Origin::User,
+                "keep this question",
+            )],
+        )
+        .await
+        .unwrap();
+    let run_id = RunId::new("proxy-manual-compact-run");
+    let (port, mut session, _handle) = channel(run_id.clone(), 64);
+    let prepared = PreparedRun {
+        run_id,
+        cursor_request_id: None,
+        conversation_id: conversation_id.clone(),
+        kind: RunKind::Root,
+        model: ModelSpec::new(&model.model_hash),
+        prompt: PromptSpec {
+            instructions: String::new(),
+            tools: vec![lookup_tool()],
+        },
+        initial_messages: Vec::new(),
+        action: RunAction::Compact,
+        base_checkpoint_id,
+    };
+    let engine = RunEngine::new(store.clone(), Arc::new(router));
+    let task =
+        tokio::spawn(async move { engine.run(prepared, port, CancellationToken::new()).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut summarized = false;
+        while let Some(event) = session.events.recv().await {
+            match event {
+                RunEvent::MessagesCommitted(commit) => {
+                    if let CommitCause::Compaction { summary } = commit.cause {
+                        assert_eq!(summary, "Let me look that up.");
+                        summarized = true;
+                    }
+                    commit.barrier.complete(Ok(()));
+                }
+                RunEvent::ExecuteToolRound { .. } => {
+                    panic!("compaction must not run returned tools")
+                }
+                RunEvent::Ended(outcome) => {
+                    if expect_failure {
+                        assert!(matches!(outcome, RunOutcome::Failed(_)));
+                    } else {
+                        assert_eq!(outcome, RunOutcome::Completed);
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(summarized, !expect_failure);
+        let outcome = task.await.unwrap();
+        assert_eq!(matches!(outcome, RunOutcome::Failed(_)), expect_failure);
+        if expect_failure {
+            assert_eq!(
+                store.load_current_messages(&conversation_id).await.unwrap(),
+                store
+                    .load_checkpoint_messages(base_checkpoint_id)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let (waiting, replay) = {
+            let agents = test.agents.lock().unwrap();
+            assert_eq!(agents.len(), 3);
+            (agents[1].requests.clone(), agents[2].requests.clone())
+        };
+        assert!(replay.lock().unwrap().iter().any(|message| {
+            message["method"] == "session/new" && message["params"]["mcpServers"] == json!([])
+        }));
+        while expect_cancel
+            && !waiting
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|message| message["method"] == "session/cancel")
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("manual compaction must not leave an MCP waiter behind");
+}
+
+#[tokio::test]
+async fn a_pool_of_suspended_prompts_evicts_its_oldest_waiter() {
+    let (_dir, _store, test, router, models) = connected_router(Prompt::ToolCalls).await;
+    let model = &models
+        .iter()
+        .find(|m| m.model_id == "gemini-3-pro")
+        .unwrap()
+        .model_hash;
+    for _ in 0..10 {
+        let request = invocation(model, vec![lookup_tool()], None);
+        let events: Vec<_> = router
+            .stream(request, CancellationToken::new())
+            .collect()
+            .await;
+        assert!(matches!(
+            events.last(),
+            Some(Ok(ModelEvent::Done(FinishReason::ToolUse)))
+        ));
+    }
+    let connections: Vec<_> = test
+        .agents
+        .lock()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|a| a.requests.clone())
+        .collect();
+    let was_cancelled = |requests: &Arc<Mutex<Vec<Value>>>| {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m["method"] == "session/cancel")
+    };
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while !connections[..2].iter().all(was_cancelled) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the two oldest waiters must be evicted");
+    assert!(!connections[2..].iter().any(was_cancelled));
+}
+
+#[tokio::test]
 async fn finish_completed_prefers_live_usage_update_over_uncached_input_tokens() {
     let (_dir, _store, _test, router, models) = connected_router(Prompt::CachedUsage).await;
     let model = models
@@ -1287,7 +1597,28 @@ fn render_messages_preserves_latest_user_prompt_and_omits_stale_images() {
     let temp = tempfile::tempdir().unwrap();
     let mut messages = vec![
         ProjectedMessage {
-            message_id: "summary-0".into(),
+            message_id: "request-context:old".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![ContentPart::Text {
+                text: "OLD_RULE".into(),
+            }]),
+        },
+        ProjectedMessage {
+            message_id: "runtime:summary:old".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![ContentPart::Text {
+                text: "<conversation_summary>OLD_DECISION</conversation_summary>".into(),
+            }]),
+        },
+        ProjectedMessage {
+            message_id: "request-context:new".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![ContentPart::Text {
+                text: "NEW_RULE".into(),
+            }]),
+        },
+        ProjectedMessage {
+            message_id: "runtime:summary:auto:new".into(),
             role: Role::User,
             content: ProjectedContent::Parts(vec![ContentPart::Text {
                 text:
@@ -1388,8 +1719,13 @@ fn render_messages_preserves_latest_user_prompt_and_omits_stale_images() {
         combined_text.contains("FINAL_QUERY_MUST_SURVIVE: adjust model-picker.tsx"),
         "trailing user query was lost: {combined_text}"
     );
-    assert!(combined_text.contains("<conversation_summary>"));
-    assert!(combined_text.contains("[earlier image omitted]"));
+    assert_eq!(combined_text.matches("NEW_RULE").count(), 1);
+    assert_eq!(
+        combined_text.matches("Keep Durable Context Intact").count(),
+        1
+    );
+    assert!(!combined_text.contains("OLD_RULE") && !combined_text.contains("OLD_DECISION"));
+    assert!(combined_text.contains("earlier image omitted"));
 
     let transcript_files: Vec<_> = std::fs::read_dir(temp.path())
         .unwrap()
@@ -1398,7 +1734,7 @@ fn render_messages_preserves_latest_user_prompt_and_omits_stale_images() {
         .collect();
     assert_eq!(transcript_files.len(), 1);
     let transcript_path = transcript_files[0].path();
-    assert!(combined_text.contains(&transcript_path.display().to_string()));
+    assert!(!combined_text.contains(&temp.path().display().to_string()));
     let transcript_body = std::fs::read_to_string(&transcript_path).unwrap();
     assert!(transcript_body.contains("ancient screenshot upload"));
     assert!(transcript_body.contains("FINAL_QUERY_MUST_SURVIVE: adjust model-picker.tsx"));
@@ -1880,4 +2216,214 @@ async fn reusing_an_agent_session_applies_updated_model_effort_and_mode() {
         message["method"] == "session/set_mode" && message["params"]["modeId"] == "plan"
     }));
     manager.shutdown().await;
+}
+
+#[test]
+fn oversized_user_turn_exports_unabridged_text_and_keeps_its_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = format!("HEAD{}MIDDLE{}TAIL", "界".repeat(40000), "界".repeat(40000));
+    let messages = [ProjectedMessage {
+        message_id: "input".into(),
+        role: Role::User,
+        content: ProjectedContent::Parts(vec![
+            ContentPart::Text { text: body.clone() },
+            ContentPart::Image {
+                mime_type: "image/png".into(),
+                data: vec![7],
+            },
+        ]),
+    }];
+    for export in [None, Some(dir.path())] {
+        let blocks = render_messages_with_handoff(&messages, export, None).unwrap();
+        let text: String = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+        assert!(
+            text.len() <= ACP_MAX_PROMPT_BYTES
+                && text.contains("HEAD")
+                && text.contains("TAIL")
+                && text.contains("truncated")
+                && !text.contains("MIDDLE")
+        );
+        assert!(blocks.iter().any(|b| b["type"] == "image"));
+        if export.is_some() {
+            let paths: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            let path = paths
+                .iter()
+                .find(|p| p.extension().unwrap() == "md")
+                .expect("full transcript");
+            assert!(!text.contains(dir.path().to_str().unwrap()));
+            let transcript = std::fs::read_to_string(path).unwrap();
+            assert!(transcript.contains(&body));
+            assert!(transcript.contains("data:image/png;base64,Bw=="));
+        }
+    }
+}
+
+#[test]
+fn replay_with_older_images_only_archives_over_budget_history() {
+    let dir = tempfile::tempdir().unwrap();
+    for size in [1, ACP_MAX_PROMPT_BYTES, ACP_MAX_PROMPT_BYTES + 1] {
+        let messages = [
+            ProjectedMessage {
+                message_id: "old".into(),
+                role: Role::User,
+                content: ProjectedContent::Parts(vec![
+                    ContentPart::Text {
+                        text: "x".repeat(size),
+                    },
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: vec![1; 3],
+                    },
+                ]),
+            },
+            ProjectedMessage {
+                message_id: "current".into(),
+                role: Role::User,
+                content: ProjectedContent::Parts(vec![ContentPart::Text {
+                    text: "now?".into(),
+                }]),
+            },
+        ];
+        let blocks = render_messages_with_handoff(&messages, Some(dir.path()), None).unwrap();
+        let prompt: String = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+        assert!(prompt.contains("now?"));
+        assert!(!prompt.contains(dir.path().to_str().unwrap()));
+        let paths: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        if size == 1 {
+            assert!(
+                paths.is_empty(),
+                "omitting an old image alone must not write an archive"
+            );
+        } else {
+            assert_eq!(paths.len(), 1, "older archives should not accumulate");
+            let archive = std::fs::read_to_string(&paths[0]).unwrap();
+            assert!(archive.contains("data:image/png;base64,AQEB"));
+        }
+    }
+}
+
+#[test]
+fn inaccessible_archive_does_not_block_bounded_replay() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let messages = [ProjectedMessage {
+        message_id: "current".into(),
+        role: Role::User,
+        content: ProjectedContent::Parts(vec![ContentPart::Text {
+            text: format!("{}latest question", "x".repeat(ACP_MAX_PROMPT_BYTES)),
+        }]),
+    }];
+    let blocks = render_messages_with_handoff(&messages, Some(file.path()), None).unwrap();
+    let prompt: String = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    assert!(prompt.contains("latest question") && prompt.contains("truncated"));
+    assert!(prompt.len() <= ACP_MAX_PROMPT_BYTES);
+}
+
+#[test]
+fn replay_never_keeps_only_part_of_a_parallel_tool_round() {
+    let calls = ["alpha", "beta"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, id)| ToolCallContent {
+            index,
+            call_id: id.into(),
+            name: id.into(),
+            arguments: json!({"padding": "x".repeat(2000)}),
+        });
+    let mut messages = vec![ProjectedMessage {
+        message_id: "assistant".into(),
+        role: Role::Assistant,
+        content: ProjectedContent::Assistant {
+            text: String::new(),
+            calls: calls.collect(),
+            thinking: String::new(),
+            replay_state: None,
+        },
+    }];
+    for id in ["alpha", "beta"] {
+        messages.push(ProjectedMessage {
+            message_id: id.into(),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(ToolResultContent {
+                call_id: id.into(),
+                name: id.into(),
+                content: "result".into(),
+                is_error: false,
+                image: None,
+                provider_parts: Vec::new(),
+            }),
+        });
+    }
+    messages.push(ProjectedMessage {
+        message_id: "current".into(),
+        role: Role::User,
+        content: ProjectedContent::Parts(vec![ContentPart::Text {
+            text: format!("{}latest question", "z".repeat(ACP_MAX_PROMPT_BYTES)),
+        }]),
+    });
+    let blocks = render_messages(&messages).unwrap();
+    let prompt: String = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    assert!(prompt.contains("latest question") && prompt.len() <= ACP_MAX_PROMPT_BYTES);
+    let kept = [
+        "Tool call alpha",
+        "Tool call beta",
+        "Tool result alpha",
+        "Tool result beta",
+    ]
+    .map(|marker| prompt.contains(marker));
+    assert!(kept.iter().all(|present| *present == kept[0]), "{kept:?}");
+}
+
+#[test]
+fn oversized_multipart_user_turn_preserves_both_ends_across_image() {
+    let msg = ProjectedMessage {
+        message_id: "user".into(),
+        role: Role::User,
+        content: ProjectedContent::Parts(vec![
+            ContentPart::Text {
+                text: format!("FIRST{}", "x".repeat(ACP_MAX_PROMPT_BYTES)),
+            },
+            ContentPart::Image {
+                mime_type: "image/png".into(),
+                data: vec![1],
+            },
+            ContentPart::Text {
+                text: format!("{}LAST", "y".repeat(ACP_MAX_PROMPT_BYTES)),
+            },
+        ]),
+    };
+    let blocks = render_messages(&[msg]).unwrap();
+    let text: String = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    assert!(text.contains("FIRST") && text.contains("LAST") && text.len() <= ACP_MAX_PROMPT_BYTES);
+}
+
+#[test]
+fn replay_caps_image_count_and_encoded_bytes_without_losing_text() {
+    let mut parts = vec![ContentPart::Image {
+        mime_type: "image/png".into(),
+        data: vec![0; 9 * 1024 * 1024],
+    }];
+    parts.extend((0..64).map(|_| ContentPart::Image {
+        mime_type: "image/png".into(),
+        data: vec![1],
+    }));
+    parts.push(ContentPart::Text {
+        text: "latest question".into(),
+    });
+    let blocks = render_messages(&[ProjectedMessage {
+        message_id: "latest".into(),
+        role: Role::User,
+        content: ProjectedContent::Parts(parts),
+    }])
+    .unwrap();
+    let images: Vec<_> = blocks.iter().filter_map(|b| b["data"].as_str()).collect();
+    assert!(!images.is_empty() && images.len() <= 8);
+    assert!(images.iter().map(|data| data.len()).sum::<usize>() <= 8 * 1024 * 1024);
+    let prompt: String = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    assert!(prompt.contains("latest question") && prompt.contains("image omitted"));
 }

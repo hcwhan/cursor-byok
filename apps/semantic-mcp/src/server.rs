@@ -96,6 +96,11 @@ impl SemanticServer {
             ));
             text.push_str("\n```\n");
             if let Some(content) = &result.content {
+                let end = content
+                    .char_indices()
+                    .nth(crate::search::MAX_SNIPPET_CHARS)
+                    .map_or(content.len(), |(offset, _)| offset);
+                let content = &content[..end];
                 text.push_str(content);
                 if !content.ends_with('\n') {
                     text.push('\n');
@@ -285,6 +290,24 @@ mod tests {
             !text.contains(source.path().to_string_lossy().as_ref()),
             "{text}"
         );
+    }
+
+    #[test]
+    fn minified_multibyte_lines_do_not_fill_the_tool_reply() {
+        let response = semble_core::SearchResponse {
+            query: "long_name".into(),
+            results: vec![semble_core::SearchResult {
+                file_path: "long.rs".into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                content: Some("界".repeat(3000)),
+            }],
+        };
+        let result = SemanticServer::format_results(&response);
+        let text = &result[0].as_text().unwrap().text;
+        assert_eq!(text.matches('界').count(), 2000);
+        assert!(text.ends_with("```\n\n"));
     }
 
     #[tokio::test]

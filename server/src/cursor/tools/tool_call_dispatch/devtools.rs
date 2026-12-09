@@ -1,14 +1,13 @@
 //! Runs injected desktop tools and renders their results as native Cursor MCP calls.
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Stdio,
     time::{Duration, Instant},
 };
 
 use base64::Engine;
 use serde_json::{json, Value};
-use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Row as _};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
@@ -17,7 +16,7 @@ use tokio::{
 use crate::{
     cursor::tools::{
         browser_bridge, codec, devtools,
-        runtime::{self, CursorToolRuntime, ExecContext, PendingInteraction},
+        runtime::{self, CursorToolRuntime, ExecContext, PendingInteraction, WorkspaceLocation},
         tool_call_result::{self as result, ToolCompletion, ToolResultSender},
     },
     model::{ToolCall, ToolResult},
@@ -36,8 +35,7 @@ pub(super) fn is_local_mcp(call: &ToolCall) -> bool {
 }
 
 pub(in crate::cursor::tools) fn is_local_run(call: &ToolCall) -> bool {
-    is_local_mcp(call)
-        && call.arguments.get("toolName").and_then(Value::as_str) == Some("local_run")
+    devtools::is_local_run_call(call)
 }
 
 pub(super) async fn start(
@@ -54,41 +52,52 @@ pub(super) async fn start(
             devtools::SERVER
         )));
     }
-    let mut messages = Vec::new();
     if is_local_run(call) {
-        let local = LocalCommand::new(arguments)?;
-        let mut approved_call = call.clone();
-        // Resolve the cwd before showing it so approval and execution share the same input.
-        approved_call.arguments["arguments"]["cwd"] = json!(local.cwd);
-        let scope = conversation_scope(context);
-        let granted = match scope.as_deref() {
-            Some(scope) => runtime.local_command_grants.lock().await.contains(scope),
-            None => false,
-        };
-        if granted || ssh_host_auto_allowed(store, context).await {
-            messages.push(codec::tool_started(&approved_call, None)?);
-            execute(results, approved_call, local, runtime::now_ms());
-            return Ok(ToolStart {
-                messages,
-                completion: None,
-            });
-        }
-        let id = runtime
-            .reserve_scoped_interaction(&approved_call, "", scope)
-            .await?;
-        let question = approval_question(&approved_call, desktop_chinese(store).await)?;
-        messages.push(codec::tool_started(&question, None)?);
-        messages.push(codec::tool_query(id, &question)?);
-    } else {
-        let call = call.clone();
-        let sender = results.clone();
-        let (name, arguments) = (name.to_string(), arguments.clone());
-        let started = runtime::now_ms();
-        tokio::spawn(async move {
-            let outcome = browser_bridge::BRIDGE.call(name, arguments).await;
-            send_mcp(&sender, &call, started, outcome);
-        });
+        return start_local_run(runtime, store, call, context, arguments, |call, command| {
+            execute(results, call, command, runtime::now_ms());
+        })
+        .await;
     }
+    let call = call.clone();
+    let sender = results.clone();
+    let (name, arguments) = (name.to_string(), arguments.clone());
+    let started = runtime::now_ms();
+    tokio::spawn(async move {
+        let outcome = browser_bridge::BRIDGE.call(name, arguments).await;
+        send_mcp(&sender, &call, started, outcome);
+    });
+    Ok(ToolStart::pending())
+}
+
+pub(super) async fn start_local_run(
+    runtime: &CursorToolRuntime,
+    store: Option<&Store>,
+    call: &ToolCall,
+    context: &ExecContext,
+    arguments: &Value,
+    dispatch: impl FnOnce(ToolCall, LocalCommand),
+) -> Result<ToolStart> {
+    let local = LocalCommand::new(arguments)?;
+    let mut call = call.clone();
+    // Resolve the cwd before showing it so approval and execution share the same input.
+    call.arguments["arguments"]["cwd"] = json!(local.cwd);
+    let scope = conversation_scope(context);
+    let granted = match scope.as_deref() {
+        Some(scope) => runtime.local_command_grants.lock().await.contains(scope),
+        None => false,
+    };
+    let messages = if granted || ssh_host_auto_allowed(store, context).await {
+        let started = codec::tool_started(&call, None)?;
+        dispatch(call, local);
+        vec![started]
+    } else {
+        let id = runtime.reserve_scoped_interaction(&call, "", scope).await?;
+        let question = approval_question(&call, desktop_chinese(store).await)?;
+        vec![
+            codec::tool_started(&question, None)?,
+            codec::tool_query(id, &question)?,
+        ]
+    };
     Ok(ToolStart {
         messages,
         completion: None,
@@ -150,124 +159,13 @@ fn conversation_scope(context: &ExecContext) -> Option<String> {
 }
 
 async fn ssh_host_auto_allowed(store: Option<&Store>, context: &ExecContext) -> bool {
-    let Some(store) = store else {
+    let (Some(store), WorkspaceLocation::Ssh(host)) = (store, &context.workspace_location) else {
         return false;
     };
-    let Ok(settings) = store.local_run_settings().await else {
-        return false;
-    };
-    if settings.auto_allow_ssh_hosts.is_empty() {
-        return false;
-    }
-    let Some(host) = resolve_ssh_host(context).await else {
-        return false;
-    };
-    settings.allows_ssh_host(&host)
-}
-
-async fn resolve_ssh_host(context: &ExecContext) -> Option<String> {
-    if let Some(host) = context
-        .ssh_host
-        .as_deref()
-        .map(str::trim)
-        .filter(|host| !host.is_empty())
-    {
-        return Some(host.to_owned());
-    }
-    if let Some(host) = extract_ssh_host_from_workspaces(&context.workspace_paths) {
-        return Some(host);
-    }
-    if let Some(host) =
-        lookup_ssh_host_in_state_db(&context.conversation_id, &context.root_conversation_id).await
-    {
-        return Some(host);
-    }
-    lookup_ssh_host_in_agents_file(&context.workspace_paths)
-}
-
-fn extract_ssh_host_from_workspaces(workspaces: &[String]) -> Option<String> {
-    for path in workspaces {
-        if let Some((_, tail)) = path.split_once("__SSH__") {
-            let host = tail.split(['_', '/']).next().unwrap_or("").trim();
-            if !host.is_empty() {
-                return Some(host.to_owned());
-            }
-        }
-    }
-    None
-}
-
-async fn lookup_ssh_host_in_state_db(
-    conversation_id: &str,
-    root_conversation_id: &str,
-) -> Option<String> {
-    let db = crate::local_app::account::state_db_path().ok()?;
-    if !db.is_file() {
-        return None;
-    }
-    let mut connection = SqliteConnectOptions::new()
-        .filename(db)
-        .read_only(true)
-        .connect()
+    store
+        .local_run_settings()
         .await
-        .ok()?;
-    for id in [conversation_id, root_conversation_id] {
-        if id.is_empty() {
-            continue;
-        }
-        let row = sqlx::query(
-            "SELECT json_extract(value, '$.workspaceIdentifier.uri.authority') AS authority
-             FROM composerHeaders
-             WHERE composerId = ?
-               AND json_extract(value, '$.workspaceIdentifier.uri.scheme') = 'vscode-remote'",
-        )
-        .bind(id)
-        .fetch_optional(&mut connection)
-        .await
-        .ok()?;
-        if let Some(authority) = row.and_then(|row| row.get::<Option<String>, _>("authority")) {
-            if let Some((_, host)) = authority.split_once('+') {
-                let host = host.trim();
-                if !host.is_empty() {
-                    return Some(host.to_owned());
-                }
-            }
-        }
-    }
-    None
-}
-
-fn lookup_ssh_host_in_agents_file(workspaces: &[String]) -> Option<String> {
-    if workspaces.is_empty() {
-        return None;
-    }
-    let path = crate::config::managed_data_dir()
-        .ok()?
-        .join("ssh-agent-hosts.json");
-    let text = std::fs::read_to_string(path).ok()?;
-    let entries = serde_json::from_str::<Vec<Value>>(&text).ok()?;
-    for entry in entries {
-        let Some(host) = entry.get("host").and_then(Value::as_str).map(str::trim) else {
-            continue;
-        };
-        if host.is_empty() {
-            continue;
-        }
-        let Some(host_workspaces) = entry.get("workspaces").and_then(Value::as_array) else {
-            continue;
-        };
-        for workspace in workspaces {
-            let workspace_path = Path::new(workspace);
-            if host_workspaces
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|configured| workspace_path.starts_with(configured))
-            {
-                return Some(host.to_owned());
-            }
-        }
-    }
-    None
+        .is_ok_and(|settings| settings.allows_ssh_host(host))
 }
 
 fn execute(results: &ToolResultSender, call: ToolCall, local: LocalCommand, started: u64) {
@@ -537,7 +435,13 @@ fn interleaved_output(stdout: &str, stderr: &str) -> Option<String> {
 
 fn complete_mcp(call: &ToolCall, started: u64, value: Value) -> Result<ToolCompletion> {
     use pb::mcp_tool_result_content_item::Content;
-    let rendered = if let Some(image) = value.get("png").and_then(Value::as_str) {
+    let (tool, args) = tool_arguments(call)?;
+    let screenshot =
+        tool == "browser_read" && args.get("action").and_then(Value::as_str) == Some("screenshot");
+    let rendered = if screenshot {
+        let image = value.get("png").and_then(Value::as_str).ok_or_else(|| {
+            Error::Protocol("Chrome screenshot reply requires a png string".into())
+        })?;
         let data = base64::engine::general_purpose::STANDARD
             .decode(image)
             .map_err(|error| Error::Protocol(format!("Chrome screenshot base64: {error}")))?;
@@ -572,7 +476,7 @@ fn complete_mcp(call: &ToolCall, started: u64, value: Value) -> Result<ToolCompl
     )
 }
 
-struct LocalCommand {
+pub(super) struct LocalCommand {
     command: String,
     cwd: PathBuf,
     timeout: Duration,
@@ -675,4 +579,29 @@ async fn tail(mut reader: impl AsyncRead + Unpin) -> std::io::Result<String> {
         }
     }
     Ok(String::from_utf8_lossy(&result).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaluating_an_object_with_a_png_field_preserves_its_json() {
+        let arguments = json!({"server":devtools::SERVER, "toolName":"browser_read", "arguments":{"action":"evaluate"}});
+        let call = ToolCall {
+            index: 0,
+            call_id: "read".into(),
+            model_call_id: "read".into(),
+            name: "CallMcpTool".into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            argument_error: None,
+        };
+        let value = json!({"png":"not image data", "count":2});
+        let completed = complete_mcp(&call, 1, value.clone()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&completed.result().content).unwrap(),
+            value
+        );
+    }
 }

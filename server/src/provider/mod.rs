@@ -2,6 +2,7 @@
 pub mod acp;
 mod anthropic;
 mod attempt;
+mod compat;
 mod event;
 pub(crate) mod images;
 pub(crate) mod magpie;
@@ -164,26 +165,35 @@ fn apply_openai_prompt_cache_key(
 mod tests {
     use super::*;
 
-    /// Sends one request through a provider and returns the body upstream saw.
-    async fn sent_body(
-        kind: crate::config::ProviderKind,
-        model_id: &str,
+    use crate::{config::ProviderKind, model::ModelSpec};
+    use futures_util::TryStreamExt;
+    use serde_json::{json, Value};
+
+    /// Exercises both sides of the adapter: the HTTP body and the append-only event stream.
+    async fn exchange(
+        kind: ProviderKind,
+        model: ModelSpec,
         conversation_id: &str,
-    ) -> serde_json::Value {
+        frames: &[Value],
+    ) -> (Value, Vec<ModelEvent>) {
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        let app = axum::Router::new().fallback(
-            move |axum::Json(body): axum::Json<serde_json::Value>| async move {
+        let mut sse: String = frames
+            .iter()
+            .map(|frame| format!("data: {frame}\n\n"))
+            .collect();
+        sse.push_str("data: [DONE]\n\n");
+        let app =
+            axum::Router::new().fallback(move |axum::Json(body): axum::Json<Value>| async move {
                 tx.send(body).await.unwrap();
-                ([("content-type", "text/event-stream")], "data: [DONE]\n\n")
-            },
-        );
+                ([("content-type", "text/event-stream")], sse)
+            });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = crate::config::ProviderConfig {
             kind: kind.clone(),
             request_url: format!("http://{}/", listener.local_addr().unwrap()),
             api_key: "test".into(),
             custom_headers: Default::default(),
-            max_output_tokens: None,
+            max_output_tokens: Some(2048),
             request_timeout: std::time::Duration::from_secs(2),
             allowed_body_fields: None,
         };
@@ -198,7 +208,7 @@ mod tests {
             }
             crate::config::ProviderKind::Anthropic => unreachable!("no OpenAI cache key"),
         };
-        let mut stream = provider.stream(
+        let stream = provider.stream(
             ModelInvocation {
                 call_id: "call".into(),
                 run_id: "run".into(),
@@ -209,16 +219,244 @@ mod tests {
                         instructions: "system".into(),
                         tools: Vec::new(),
                     },
-                    model: crate::model::ModelSpec::new(model_id),
+                    model,
                     history: Vec::new(),
                 },
             },
             CancellationToken::new(),
         );
-        let _ = futures_util::StreamExt::next(&mut stream).await;
-        let body = rx.recv().await.unwrap();
+        let events = stream.try_collect().await.unwrap();
+        let body = rx.try_recv().unwrap();
         server.abort();
-        body
+        (body, events)
+    }
+
+    async fn sent_body(kind: ProviderKind, model_id: &str, conversation_id: &str) -> Value {
+        exchange(
+            kind,
+            ModelSpec::new(model_id),
+            conversation_id,
+            &[json!({"type":"response.completed"})],
+        )
+        .await
+        .0
+    }
+
+    #[tokio::test]
+    async fn chat_sends_exactly_one_output_limit_in_the_models_dialect() {
+        for (id, extra, field, expected) in [
+            ("gpt-5", json!({}), "max_completion_tokens", 900),
+            ("gpt-5.1-mini", json!({}), "max_completion_tokens", 900),
+            ("openai/o3-mini", json!({}), "max_completion_tokens", 900),
+            ("o1-preview", json!({}), "max_completion_tokens", 900),
+            ("o4-mini", json!({}), "max_completion_tokens", 900),
+            ("deepseek-chat", json!({}), "max_tokens", 900),
+            ("vendor/o3-distill", json!({}), "max_tokens", 900),
+            ("o30", json!({}), "max_tokens", 900),
+            ("gpt-5", json!({"max_tokens":77}), "max_tokens", 77),
+            (
+                "deepseek-chat",
+                json!({"max_completion_tokens":88}),
+                "max_completion_tokens",
+                88,
+            ),
+        ] {
+            let mut model = ModelSpec::new(id);
+            model.max_output_tokens = Some(900);
+            model.extra_params = extra;
+            let (body, _) = exchange(ProviderKind::OpenAiChat, model, "session", &[]).await;
+            let other = if field == "max_tokens" {
+                "max_completion_tokens"
+            } else {
+                "max_tokens"
+            };
+            assert_eq!(body[field], expected, "{id}: {body}");
+            assert!(
+                body.get(other).is_none(),
+                "{id}: conflicting output limits: {body}"
+            );
+        }
+        let body = sent_body(ProviderKind::OpenAiChat, "qwen", "session").await;
+        assert_eq!(
+            body["max_tokens"], 2048,
+            "route default must use the same dialect"
+        );
+    }
+
+    fn choice(delta: Value, finish: Option<&str>) -> Value {
+        json!({"choices":[{"delta":delta,"finish_reason":finish}]})
+    }
+
+    async fn chat_events(frames: &[Value]) -> Vec<ModelEvent> {
+        exchange(
+            ProviderKind::OpenAiChat,
+            ModelSpec::new("gateway"),
+            "s",
+            frames,
+        )
+        .await
+        .1
+    }
+
+    fn visible_text(events: &[ModelEvent]) -> String {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                ModelEvent::TextDelta(delta) => Some(delta.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn chat_strips_split_markers_but_flushes_unclosed_text_at_eof() {
+        let chunks = [
+            "<｜begin▁of▁sentence｜>正文<",
+            "｜end▁of",
+            "▁sentence｜>",
+            "<｜DSML｜invoke name=\"x\">",
+            "段落</｜DSML｜invoke>",
+            " <html> 1 < 2 <｜abc",
+        ];
+        let mut frames = vec![choice(json!({"reasoning_content":"<｜kept｜>"}), None)];
+        frames.extend(chunks.map(|s| choice(json!({"content":s}), None)));
+        let events = chat_events(&frames).await;
+        assert_eq!(visible_text(&events), "正文段落 <html> 1 < 2 <｜abc");
+        assert!(events.contains(&ModelEvent::ThinkingDelta("<｜kept｜>".into())));
+    }
+
+    #[tokio::test]
+    async fn an_oversize_unclosed_marker_is_treated_as_literal_text() {
+        let literal = format!("<｜{}", "a".repeat(16 * 1024));
+        let events = chat_events(&[
+            choice(json!({"content":literal}), None),
+            choice(json!({"content":"｜>ok<｜end▁of▁sentence｜>"}), None),
+        ])
+        .await;
+        assert_eq!(visible_text(&events), format!("{literal}｜>ok"));
+        assert!(
+            events.iter().any(
+                |e| matches!(e, ModelEvent::TextDelta(text) if text.contains(&"a".repeat(8192)))
+            ),
+            "an unterminated marker must not accumulate indefinitely"
+        );
+    }
+
+    #[tokio::test]
+    async fn responses_reconciles_raw_snapshots_without_reintroducing_markers() {
+        let snapshot = "a<｜end▁of▁sentence｜>b<｜open";
+        let (_, events) = exchange(ProviderKind::OpenAiResponses, ModelSpec::new("gateway"), "s", &[
+            json!({"type":"response.output_text.delta","delta":"a<｜"}),
+            json!({"type":"response.output_text.delta","delta":"end▁of▁sentence"}),
+            json!({"type":"response.output_text.done","text":snapshot}),
+            json!({"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":snapshot}]}}),
+            json!({"type":"response.completed"}),
+        ]).await;
+        assert_eq!(visible_text(&events), "ab<｜open");
+        assert_eq!(
+            events.iter().filter(|e| **e == ModelEvent::TextEnd).count(),
+            1
+        );
+    }
+
+    fn tool(index: usize, arguments: Value) -> Value {
+        choice(
+            json!({"tool_calls":[{"index":index,"id":format!("t{index}"),"function":{"name":"read","arguments":arguments}}]}),
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn chat_tool_arguments_form_one_json_object_per_call_even_with_mixed_fragments() {
+        let events = chat_events(&[
+            tool(0, json!({"path":"a"})),
+            tool(1, json!("")),
+            tool(2, json!("{\"dir\":{\"name\":\"first\"}}")),
+            tool(1, json!({"dir":{"name":"old","keep":1},"ids":[1]})),
+            tool(2, json!({"dir":{"other":true}})),
+            tool(1, json!({"dir":{"name":"new"},"ids":[2],"explicit":null})),
+            tool(2, json!("{\"dir\":")),
+            tool(2, json!("{\"last\":true}}")),
+            tool(3, json!("{\"literal\":\"<｜keep")),
+            tool(3, json!("｜>\"}")),
+            tool(4, json!({"a": 1})),
+            tool(4, json!("{\"b\":2}")),
+            tool(4, json!("{\"c\":")),
+            tool(4, json!({"d": 4})),
+            tool(4, json!("3}")),
+            tool(5, json!("{")),
+            tool(5, json!({"parallel":true})),
+            tool(5, json!("\"continued\":1}")),
+            tool(6, json!("{\"q\":")),
+            tool(6, json!({"q":42})),
+        ])
+        .await;
+        for (index, expected) in [
+            json!({"path":"a"}),
+            json!({"dir":{"name":"new","keep":1},"ids":[2],"explicit":null}),
+            json!({"dir":{"name":"first","other":true,"last":true}}),
+            json!({"literal":"<｜keep｜>"}),
+            json!({"a":1,"b":2,"c":3,"d":4}),
+            json!({"parallel":true,"continued":1}),
+            json!({"q":42}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let wire: String = events
+                .iter()
+                .filter_map(|e| match e {
+                    ModelEvent::ToolCallArgumentsDelta { index: i, delta } if *i == index => {
+                        Some(delta.as_str())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                serde_json::from_str::<Value>(&wire).ok(),
+                Some(expected),
+                "tool {index}: {wire}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn chat_finish_uses_all_emitted_calls_but_never_overrides_an_abnormal_stop() {
+        let stop = |reason| choice(json!({}), Some(reason));
+        let call = tool(0, json!("{}"));
+        for (frames, expected) in [
+            (vec![stop("stop")], FinishReason::Stop),
+            (vec![stop("stop"), call.clone()], FinishReason::ToolUse),
+            (vec![call.clone(), stop("stop")], FinishReason::ToolUse),
+            (
+                vec![call.clone(), stop("length"), stop("content_filter")],
+                FinishReason::Length,
+            ),
+            (
+                vec![
+                    tool(0, json!({"path":"x"})),
+                    tool(0, json!("{\"truncated\":")),
+                    stop("length"),
+                ],
+                FinishReason::Length,
+            ),
+            (vec![call.clone()], FinishReason::ToolUse),
+            (
+                vec![stop("length"), call.clone(), stop("stop")],
+                FinishReason::Length,
+            ),
+            (
+                vec![call, stop("content_filter"), stop("tool_calls")],
+                FinishReason::Stop,
+            ),
+        ] {
+            let events = chat_events(&frames).await;
+            assert_eq!(
+                events.last(),
+                Some(&ModelEvent::Done(expected)),
+                "{frames:?}"
+            );
+        }
     }
 
     /// OpenAI routes a request to the machine that cached its key. One key for

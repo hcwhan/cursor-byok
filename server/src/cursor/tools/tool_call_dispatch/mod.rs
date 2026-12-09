@@ -1,4 +1,5 @@
 //! Dispatches Tool calls to their execution adapters.
+use crate::cursor::tools::normalized;
 mod devtools;
 mod edit;
 mod exec;
@@ -192,11 +193,4 @@ pub(super) async fn resume_interaction(
 
 fn is_shell_tool(name: &str) -> bool {
     matches!(normalized(name).as_str(), "shell" | "bash")
-}
-
-pub(super) fn normalized(name: &str) -> String {
-    name.chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }

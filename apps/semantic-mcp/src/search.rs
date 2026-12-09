@@ -8,7 +8,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 // A minified line would otherwise push one snippet past what Cursor keeps of a
 // command's output, and a cut-off line is no longer JSON.
-const MAX_SNIPPET_CHARS: usize = 2_000;
+pub(crate) const MAX_SNIPPET_CHARS: usize = 2_000;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

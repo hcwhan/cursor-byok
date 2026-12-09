@@ -850,6 +850,207 @@ async fn an_ssh_conversation_is_followed_but_cannot_be_steered() {
 }
 
 #[cfg(unix)]
+fn ssh_sessions(id: &str) -> Vec<u8> {
+    pb::ListAgentHostSessionsResponse {
+        sessions: vec![pb::AgentHostSession {
+            workspace: Some(pb::AgentHostWorkspace {
+                workspace_paths: vec!["/srv/app".into()],
+                ..Default::default()
+            }),
+            ..session(id)
+        }],
+    }
+    .encode_to_vec()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stalled_ssh_probe_does_not_hold_up_the_desktop_or_a_healthy_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let healthy = dir.path().join("healthy.sock");
+    let stalled = dir.path().join("stalled.sock");
+    let config = dir.path().join("hosts.json");
+    std::fs::write(
+        &config,
+        json!([
+            {"host": "stalled", "socket": stalled, "workspaces": ["/srv/app"]},
+            {"host": "healthy", "socket": healthy, "workspaces": ["/srv/app"]}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+
+    let (probing, mut probe) = mpsc::unbounded_channel();
+    let stall = Router::new().fallback(post(move || {
+        let probing = probing.clone();
+        async move {
+            probing.send(()).unwrap();
+            std::future::pending::<Vec<u8>>().await
+        }
+    }));
+    let healthy_daemon = Router::new().fallback(post(|| async { ssh_sessions("healthy-chat") }));
+    let stalled = tokio::net::UnixListener::bind(stalled).unwrap();
+    let healthy = tokio::net::UnixListener::bind(healthy).unwrap();
+    let stall = tokio::spawn(async move { axum::serve(stalled, stall).await.unwrap() });
+    let healthy = tokio::spawn(async move { axum::serve(healthy, healthy_daemon).await.unwrap() });
+
+    let computer = Computer::start_with_ssh(Some(config)).await;
+    let mut phone = computer.phone().await;
+    probe.recv().await.unwrap();
+    let _agents = Agents::open(&computer.relay, vec![session("desktop-chat")]);
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        phone.hear(|it| {
+            let chats = |id| {
+                it["workspaces"].as_array().is_some_and(|workspaces| {
+                    workspaces
+                        .iter()
+                        .any(|workspace| workspace["chats"][0]["id"] == id)
+                })
+            };
+            chats("desktop-chat") && chats("healthy-chat")
+        }),
+    )
+    .await
+    .expect("the stalled SSH probe held up the overview");
+    stall.abort();
+    healthy.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ssh_reattach_keeps_old_rows_and_retries_snapshot_history_after_an_early_delta() {
+    use crate::cursor::protocol::connect;
+    use axum::body::{Body, Bytes};
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("host.sock");
+    let config = dir.path().join("hosts.json");
+    std::fs::write(
+        &config,
+        json!([{"host": "box", "socket": socket, "workspaces": ["/srv/app"]}]).to_string(),
+    )
+    .unwrap();
+    let listener = tokio::net::UnixListener::bind(socket).unwrap();
+    let (attached, mut attaches) = mpsc::unbounded_channel();
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = attempts.clone();
+    let daemon = Router::new().fallback(post(move |uri: Uri, bytes: Bytes| {
+        let attached = attached.clone();
+        let attempts = attempts.clone();
+        async move {
+            match uri.path().rsplit('/').next().unwrap() {
+                "ListSessions" => ssh_sessions("ssh-chat").into_response(),
+                "AttachSession" => {
+                    let (send, mut receive) = mpsc::unbounded_channel::<Bytes>();
+                    attached.send(send).unwrap();
+                    Body::from_stream(async_stream::stream! {
+                        while let Some(bytes) = receive.recv().await {
+                            yield Ok::<_, std::convert::Infallible>(bytes);
+                        }
+                    })
+                    .into_response()
+                }
+                "GetSessionBlobs" => {
+                    let request = pb::GetAgentHostSessionBlobsRequest::decode(bytes).unwrap();
+                    let id = &request.blob_ids[0];
+                    let data = if id == b"turn" {
+                        if attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                        }
+                        pb::ConversationTurnStructure {
+                            turn: Some(
+                                pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                                    pb::AgentConversationTurnStructure {
+                                        user_message: b"user".to_vec(),
+                                        ..Default::default()
+                                    },
+                                ),
+                            ),
+                        }
+                        .encode_to_vec()
+                    } else {
+                        assert_eq!(id, b"user");
+                        pb::UserMessage {
+                            text: "recovered history".into(),
+                            ..Default::default()
+                        }
+                        .encode_to_vec()
+                    };
+                    pb::GetAgentHostSessionBlobsResponse {
+                        blobs: vec![pb::AgentHostSessionBlob {
+                            blob_id: id.clone(),
+                            data,
+                        }],
+                        ..Default::default()
+                    }
+                    .encode_to_vec()
+                    .into_response()
+                }
+                method => panic!("unexpected SSH method {method}"),
+            }
+        }
+    }));
+    let daemon = tokio::spawn(async move { axum::serve(listener, daemon).await.unwrap() });
+    let computer = Computer::start_with_ssh(Some(config)).await;
+    let mut phone = computer.phone().await;
+    phone
+        .hear(|it| it["workspaces"][0]["chats"][0]["id"] == "ssh-chat")
+        .await;
+    phone.say(json!({"attach": "ssh-chat"})).await;
+    let frame = |event_id, event| {
+        connect::encode_message(&pb::AgentHostSessionEvent {
+            event_id,
+            event: Some(event),
+        })
+        .unwrap()
+    };
+    let first = tokio::time::timeout(Duration::from_secs(3), attaches.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    first
+        .send(frame(1, Event::ConversationState(Default::default())))
+        .unwrap();
+    first.send(frame(2, says("old screen"))).unwrap();
+    phone
+        .hear(|it| it["rows"][0]["blocks"][0]["runs"][0]["text"] == "old screen")
+        .await;
+    drop(first);
+
+    let second = tokio::time::timeout(Duration::from_secs(3), attaches.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    second.send(frame(1, says("early delta"))).unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), phone.hear_type("chat"))
+            .await
+            .is_err(),
+        "reattach changed the old screen before restoring history"
+    );
+    second
+        .send(frame(
+            2,
+            Event::ConversationState(pb::ConversationStateStructure {
+                turns: vec![b"turn".to_vec()],
+                ..Default::default()
+            }),
+        ))
+        .unwrap();
+
+    let recovered = phone.hear_type("chat").await;
+    assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 2);
+    assert_eq!(recovered["from"], 0);
+    assert_eq!(recovered["rows"][0]["text"], "recovered history");
+    assert_eq!(
+        recovered["rows"][1]["blocks"][0]["runs"][0]["text"],
+        "early delta"
+    );
+    daemon.abort();
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn a_phone_resumes_and_creates_on_the_ssh_host_with_mode_model_and_effort() {
     use crate::cursor::protocol::connect;

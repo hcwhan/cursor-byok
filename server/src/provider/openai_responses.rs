@@ -65,7 +65,7 @@ impl Provider for OpenAiResponsesProvider {
         let client = self.client.clone();
         let config = self.config.clone();
         let recorder = self.recorder.clone();
-        Box::pin(try_stream! {
+        super::compat::filter_text(try_stream! {
             let ModelInvocation { call_id, conversation_id, request, .. } = invocation;
             let input = responses_input(&request.history)?;
             let mut body = json!({

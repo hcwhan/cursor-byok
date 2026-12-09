@@ -1,4 +1,4 @@
-//! Lossless conversation handoff between BYOK providers and native Antigravity ACP.
+//! Conversation handoff between BYOK providers and native Antigravity ACP.
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -16,33 +16,26 @@ const MAX_TOOL_OUTPUT_EXCERPT: usize = 800;
 /// Maximum total bytes for one turn's native-tool summary recorded for BYOK.
 const MAX_NATIVE_SUMMARY_BYTES: usize = 16_000;
 
-pub(crate) const NOTICE_TO_ACP: &str = "> ✦ 已从 BYOK 无损转移至 Antigravity ACP\n\n";
-pub(crate) const NOTICE_TO_BYOK: &str = "> ✦ 已从 Antigravity ACP 无损转移至 BYOK\n\n";
+pub(crate) const NOTICE_TO_ACP: &str = "> ✦ 已从 BYOK 转移至 Antigravity ACP\n\n";
+pub(crate) const NOTICE_TO_BYOK: &str = "> ✦ 已从 Antigravity ACP 转移至 BYOK\n\n";
 
-/// Returns the unseen suffix of `prior` after `synced` (matched by `message_id`).
+/// A divergent history must start a new ACP session; it is never an append.
 pub(crate) fn unseen_messages<'a>(
     prior: &'a [CanonicalMessage],
     synced: &[CanonicalMessage],
-) -> &'a [CanonicalMessage] {
-    if synced.is_empty() || synced.len() > prior.len() {
-        return prior;
-    }
-    if synced
-        .iter()
-        .zip(prior.iter())
-        .all(|(left, right)| left.message_id == right.message_id)
-    {
-        &prior[synced.len()..]
-    } else {
-        prior
-    }
+) -> Option<&'a [CanonicalMessage]> {
+    prior.strip_prefix(synced)
+}
+
+pub(crate) fn is_project_context(message: &CanonicalMessage) -> bool {
+    message.origin == Origin::Prompt && message.message_id.starts_with("request-context:")
 }
 
 /// Whether `messages` contains any real conversational turns worth handing off
-/// (ignoring standalone `request-context` prompt roots).
+/// (including project rule updates, but excluding generic prompt roots).
 pub(crate) fn has_conversational_content(messages: &[CanonicalMessage]) -> bool {
     messages.iter().any(|message| {
-        if message.origin == Origin::Prompt {
+        if message.origin == Origin::Prompt && !is_project_context(message) {
             return false;
         }
         match &message.content {
@@ -58,7 +51,7 @@ pub(crate) fn has_conversational_content(messages: &[CanonicalMessage]) -> bool 
     })
 }
 
-/// Writes the complete lossless Markdown transcript of `unseen` beside the
+/// Writes the text transcript of `unseen` beside the
 /// agent's `gemini_dir` so Antigravity can read exact tool outputs on demand.
 pub(crate) fn write_transcript(
     handoff_dir: &Path,
@@ -104,11 +97,26 @@ pub(crate) fn byok_to_acp_reminder(
     returning: bool,
     transcript_path: Option<&Path>,
 ) -> Option<String> {
+    let context = unseen
+        .iter()
+        .rfind(|m| is_project_context(m))
+        .and_then(|m| match &m.content {
+            MessageContent::Parts { parts } => match parts.as_slice() {
+                [ContentPart::Text { text }] => Some(
+                    json!({"project_context":truncate_chars(text,MAX_INLINE_TEXT)}).to_string(),
+                ),
+                _ => None,
+            },
+            _ => None,
+        });
     let slim = slim_messages(unseen);
-    if slim.is_empty() {
+    if slim.is_empty() && context.is_none() {
         return None;
     }
-    let (kept, omitted) = fit_within_budget(&slim, HANDOFF_BUDGET);
+    let (kept, omitted) = fit_within_budget(
+        &slim,
+        HANDOFF_BUDGET.saturating_sub(context.as_ref().map_or(0, String::len)),
+    );
     let mut lines = Vec::with_capacity(kept.len() + 8);
     lines.push("<system-reminder>".to_owned());
     lines.push(if returning {
@@ -118,7 +126,7 @@ pub(crate) fn byok_to_acp_reminder(
     });
     if let Some(path) = transcript_path {
         lines.push(format!(
-            "Full lossless transcript (including complete tool calls and tool results) is saved at: {}",
+            "Text transcript (historical images omitted) is saved at: {}",
             path.display()
         ));
         lines.push(format!(
@@ -140,6 +148,7 @@ pub(crate) fn byok_to_acp_reminder(
             lines.push(format!("({omitted} earlier messages left out inline.)"));
         }
     }
+    lines.extend(context);
     lines.extend(kept);
     lines.push("</system-reminder>".to_owned());
     Some(lines.join("\n"))
@@ -153,7 +162,7 @@ pub(crate) fn native_tools_summary(tools: &[(&str, &str, String, String)]) -> Op
         return None;
     }
     let mut out = String::from(
-        "<system-reminder>\nNative Antigravity ACP tool activity from this turn (for lossless handoff if the conversation switches to BYOK):\n",
+        "<system-reminder>\nNative Antigravity ACP tool activity from this turn (for handoff if the conversation switches to BYOK):\n",
     );
     for (name, status, target, output) in tools {
         let mut entry = format!("- {name} [{status}]");
@@ -179,14 +188,15 @@ pub(crate) fn native_tools_summary(tools: &[(&str, &str, String, String)]) -> Op
 
 /// Reminder prepended to a BYOK turn immediately following a native ACP turn.
 pub(crate) fn acp_to_byok_reminder() -> &'static str {
-    "<system-reminder>\nThis conversation previously ran on Antigravity ACP and has been transferred to BYOK losslessly. Prior user turns, assistant responses, and Antigravity tool execution summaries are preserved in the history above; continue seamlessly without mentioning this handoff note.\n</system-reminder>"
+    "<system-reminder>\nThis conversation previously ran on Antigravity ACP and has been transferred to BYOK. Prior user turns, assistant responses, and Antigravity tool execution summaries are preserved in the history above; continue seamlessly without mentioning this handoff note.\n</system-reminder>"
 }
 
 fn render_markdown_transcript(messages: &[CanonicalMessage]) -> Option<String> {
     let mut sections = Vec::new();
     let mut turn = 0usize;
-    for message in messages {
-        if message.origin == Origin::Prompt {
+    let latest = messages.iter().rposition(is_project_context);
+    for (idx, message) in messages.iter().enumerate() {
+        if message.origin == Origin::Prompt && Some(idx) != latest {
             continue;
         }
         match &message.content {
@@ -197,7 +207,9 @@ fn render_markdown_transcript(messages: &[CanonicalMessage]) -> Option<String> {
                         ContentPart::Text { text } if !text.trim().is_empty() => {
                             body.push(text.trim().to_owned());
                         }
-                        ContentPart::Image { .. } => body.push("[image]".to_owned()),
+                        ContentPart::Image { .. } => {
+                            body.push("[historical image omitted]".to_owned())
+                        }
                         _ => {}
                     }
                 }
@@ -249,7 +261,7 @@ fn render_markdown_transcript(messages: &[CanonicalMessage]) -> Option<String> {
         return None;
     }
     Some(format!(
-        "# Conversation Handoff Transcript\n\nLossless active-branch history exported for Antigravity ACP handoff.\n\n{}\n",
+        "# Conversation Handoff Transcript\n\nText transcript of the active branch; historical images are omitted.\n\n{}\n",
         sections.join("\n\n---\n\n")
     ))
 }
@@ -322,7 +334,7 @@ fn slim_messages(messages: &[CanonicalMessage]) -> Vec<String> {
                 lines.push(payload.to_string());
             }
             MessageContent::ToolResult(_) => {
-                // Tool results are written verbatim into the lossless Markdown
+                // Tool results are available in the Markdown
                 // transcript file and intentionally omitted inline to preserve
                 // context budget.
             }
@@ -363,6 +375,55 @@ mod tests {
     use crate::model::{ToolCallContent, ToolResultContent};
 
     #[test]
+    fn transcript_and_handoff_notice_disclose_that_historical_images_are_omitted() {
+        let mut user = CanonicalMessage::text("user", Role::User, Origin::User, "diagram");
+        let MessageContent::Parts { parts } = &mut user.content else {
+            unreachable!()
+        };
+        parts.push(ContentPart::Image {
+            mime_type: "image/png".into(),
+            data: vec![12, 34, 56],
+        });
+        let chat = [user];
+        for text in [
+            render_markdown_transcript(&chat).unwrap(),
+            byok_to_acp_reminder(&chat, false, Some(Path::new("transcript.md"))).unwrap(),
+        ] {
+            assert!(!text.to_lowercase().contains("lossless"), "{text}");
+            assert!(text.contains("image") && text.contains("omitted"), "{text}");
+        }
+        assert!(!NOTICE_TO_ACP.contains("无损"));
+    }
+
+    #[test]
+    fn native_handoff_keeps_latest_rules_even_when_history_overflows() {
+        let mut messages = vec![
+            CanonicalMessage::text("request-context:a", Role::User, Origin::Prompt, "obsolete"),
+            CanonicalMessage::text(
+                "request-context:b",
+                Role::User,
+                Origin::Prompt,
+                "current rule",
+            ),
+        ];
+        for n in 0..20 {
+            messages.push(CanonicalMessage::text(
+                n.to_string(),
+                Role::User,
+                Origin::User,
+                "q".repeat(MAX_INLINE_TEXT),
+            ));
+        }
+        for text in [
+            render_markdown_transcript(&messages).unwrap(),
+            byok_to_acp_reminder(&messages, false, None).unwrap(),
+        ] {
+            assert_eq!(text.matches("current rule").count(), 1);
+            assert!(!text.contains("obsolete"));
+        }
+    }
+
+    #[test]
     fn brand_new_conversation_with_only_prompt_context_produces_no_handoff() {
         let prompt = CanonicalMessage::text("ctx-1", Role::User, Origin::Prompt, "<user_info/>");
         assert!(!has_conversational_content(std::slice::from_ref(&prompt)));
@@ -370,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn byok_to_acp_handoff_writes_lossless_transcript_and_preserves_turns() {
+    fn byok_to_acp_transcript_preserves_text_turns_and_tool_outputs() {
         let dir = tempfile::tempdir().unwrap();
         let messages = vec![
             CanonicalMessage::text("ctx-1", Role::User, Origin::Prompt, "<user_info/>"),
@@ -431,7 +492,7 @@ mod tests {
         let m3 = CanonicalMessage::text("u-2", Role::User, Origin::Runtime, "turn 2 on BYOK");
         let current = [m1.clone(), m2.clone(), m3];
         let synced = [m1, m2];
-        let unseen = unseen_messages(&current, &synced);
+        let unseen = unseen_messages(&current, &synced).unwrap();
         assert_eq!(unseen.len(), 1);
         let reminder = byok_to_acp_reminder(unseen, true, None).unwrap();
         assert!(reminder.contains("turn 2 on BYOK"));

@@ -28,7 +28,19 @@ struct Browser {
     seen: parking_lot::Mutex<Instant>,
     send: mpsc::Sender<BrowserRequest>,
     queue: Mutex<mpsc::Receiver<BrowserRequest>>,
-    pending: Mutex<HashMap<String, oneshot::Sender<BrowserReply>>>,
+    pending: parking_lot::Mutex<HashMap<String, oneshot::Sender<BrowserReply>>>,
+}
+
+/// Cancellation drops the call future even when no reply or timeout is observed.
+struct PendingCall<'a> {
+    browser: &'a Browser,
+    id: String,
+}
+
+impl Drop for PendingCall<'_> {
+    fn drop(&mut self) {
+        self.browser.pending.lock().remove(&self.id);
+    }
 }
 
 impl Browser {
@@ -39,7 +51,7 @@ impl Browser {
             seen: parking_lot::Mutex::new(Instant::now()),
             send,
             queue: Mutex::new(queue),
-            pending: Mutex::new(HashMap::new()),
+            pending: parking_lot::Mutex::new(HashMap::new()),
         })
     }
 
@@ -50,7 +62,7 @@ impl Browser {
     async fn next(&self) -> Option<BrowserRequest> {
         let mut queue = self.queue.lock().await;
         while let Some(request) = queue.recv().await {
-            if self.pending.lock().await.contains_key(&request.id) {
+            if self.pending.lock().contains_key(&request.id) {
                 return Some(request);
             }
         }
@@ -69,8 +81,14 @@ pub(crate) struct BrowserRequest {
 #[derive(Deserialize)]
 pub(crate) struct BrowserReply {
     pub(crate) id: String,
+    #[serde(default, deserialize_with = "present_result")]
     pub(crate) result: Option<Value>,
     pub(crate) error: Option<String>,
+}
+
+// A successful evaluation can return JSON null; only an absent field means no result.
+fn present_result<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(input).map(Some)
 }
 
 pub(crate) enum Next {
@@ -120,7 +138,7 @@ impl Bridge {
             if !take && self.is_here(browser) {
                 return None;
             }
-            browser.pending.lock().await.clear();
+            browser.pending.lock().clear();
         }
         let browser = Browser::new(id);
         *current = Some(browser.clone());
@@ -165,7 +183,7 @@ impl Bridge {
         let Some(browser) = self.browser.lock().await.clone() else {
             return false;
         };
-        let pending = browser.pending.lock().await.remove(&reply.id);
+        let pending = browser.pending.lock().remove(&reply.id);
         pending.is_some_and(|sender| {
             browser.heard();
             sender.send(reply).is_ok()
@@ -177,25 +195,30 @@ impl Bridge {
         method: String,
         arguments: Value,
     ) -> std::result::Result<Value, String> {
-        let browser = self.current().await.ok_or(
+        let current = self.browser.lock().await;
+        let browser = current.as_ref().filter(|it| self.is_here(it)).cloned().ok_or(
             "Chrome is not connected; it must be running with the Cursor DevTools Bridge extension.",
         )?;
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
         let ttl = Duration::from_secs(45);
-        browser.pending.lock().await.insert(id.clone(), tx);
+        browser.pending.lock().insert(id.clone(), tx);
         let request = BrowserRequest {
             id: id.clone(),
             method,
             arguments,
             expires_ms: super::runtime::now_ms() + ttl.as_millis() as u64,
         };
-        if let Err(error) = browser.send.try_send(request) {
-            browser.pending.lock().await.remove(&id);
-            return Err(format!("Chrome bridge queue: {error}"));
-        }
+        let _pending = PendingCall {
+            browser: &browser,
+            id,
+        };
+        browser
+            .send
+            .try_send(request)
+            .map_err(|error| format!("Chrome bridge queue: {error}"))?;
+        drop(current);
         let result = tokio::time::timeout(ttl, rx).await;
-        browser.pending.lock().await.remove(&id);
         let reply = result
             .map_err(|_| "Chrome did not answer; check that it is still running.")?
             .map_err(|_| "Another browser was turned to before the tool completed.")?;
@@ -235,6 +258,37 @@ mod tests {
     fn read(bridge: &Arc<Bridge>) -> tokio::task::JoinHandle<Result<Value, String>> {
         let bridge = bridge.clone();
         tokio::spawn(async move { bridge.call("browser_read".into(), json!({})).await })
+    }
+
+    #[test]
+    fn explicit_null_is_a_browser_result_but_a_missing_result_is_not() {
+        let reply: BrowserReply =
+            serde_json::from_value(json!({"id":"one","result":null})).unwrap();
+        assert_eq!(reply.result, Some(Value::Null));
+        let missing: BrowserReply = serde_json::from_value(json!({"id":"one"})).unwrap();
+        assert_eq!(missing.result, None);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_call_is_not_delivered_on_the_next_poll() {
+        let bridge = Arc::new(Bridge::new(AWAY));
+        bridge.enter(bridge.token(), "one", false).await;
+        tokio::select! {
+            biased;
+            _ = bridge.call("cancelled".into(), json!({})) => panic!("no browser reply yet"),
+            _ = std::future::ready(()) => {}
+        }
+        let live = read(&bridge);
+        let Next::Request(request) = bridge.next(bridge.token(), "one").await else {
+            panic!("expected the live call");
+        };
+        assert_eq!(request.method, "browser_read");
+        assert!(
+            bridge
+                .reply(bridge.token(), answer(&request.id, json!({})))
+                .await
+        );
+        assert!(live.await.unwrap().is_ok());
     }
 
     #[tokio::test]

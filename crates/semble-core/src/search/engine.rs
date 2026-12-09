@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use crate::{
     embedding::{DefaultEmbedder, Embedder},
     index::{tokenize, Bm25Match, IndexRepository, LoadedIndex},
-    source::{canonical_source_root, RemoteRepository},
+    source::{canonical_source_root, RemoteRepository, SourceReader},
     types::snippet,
     ContentType, Error, FindRelatedRequest, IndexStats, Result, SearchRequest, SearchResponse,
     SearchResult, SembleConfig,
@@ -87,6 +87,10 @@ impl SearchEngine {
         let index = self
             .repository
             .load_for_search(&root, &identity, &content)?;
+        let reader = SourceReader {
+            root: &root,
+            max_bytes: self.config.max_file_bytes,
+        };
         if let Some(locations) = index.declarations.get(request.query.trim()) {
             let results = locations
                 .iter()
@@ -101,7 +105,8 @@ impl SearchEngine {
                         end_line: end,
                         score: 1.0,
                         content: source_span(
-                            &root.join(file_path),
+                            reader,
+                            file_path,
                             start,
                             end,
                             request.max_snippet_lines,
@@ -131,7 +136,7 @@ impl SearchEngine {
                         .collect::<Vec<_>>(),
                     &anchors,
                     &index,
-                    &root,
+                    reader,
                     request.max_snippet_lines,
                 );
             }
@@ -217,7 +222,7 @@ impl SearchEngine {
                 &lexical,
                 &index.chunks,
                 &request.query,
-                &root,
+                reader,
                 request.top_k.min(3),
             )?
         };
@@ -238,15 +243,16 @@ impl SearchEngine {
             ranked,
             &anchors,
             &index,
-            &root,
+            reader,
             request.max_snippet_lines,
         )
     }
 
     pub fn find_related(&self, request: FindRelatedRequest) -> Result<SearchResponse> {
-        if request.line == 0 || request.top_k == 0 {
+        validate_top_k(request.top_k)?;
+        if request.line == 0 {
             return Err(Error::InvalidRequest(
-                "line and top_k must be greater than zero".into(),
+                "line must be greater than zero".into(),
             ));
         }
         let (root, identity) = self.resolve_source(&request.repo)?;
@@ -254,6 +260,10 @@ impl SearchEngine {
         let index = self
             .repository
             .load_for_search(&root, &identity, &content)?;
+        let reader = SourceReader {
+            root: &root,
+            max_bytes: self.config.max_file_bytes,
+        };
         let normalized = request.file_path.replace('\\', "/");
         let source = index
             .chunks
@@ -293,7 +303,7 @@ impl SearchEngine {
             ranked,
             &HashMap::new(),
             &index,
-            &root,
+            reader,
             request.max_snippet_lines,
         )
     }
@@ -302,7 +312,7 @@ impl SearchEngine {
         let value = source.to_string_lossy();
         if value.starts_with("https://") || value.starts_with("http://") {
             let remote = RemoteRepository::acquire(&value, &self.config.cache_dir)?;
-            Ok((remote.path, remote.identity))
+            Ok((canonical_source_root(&remote.path)?, remote.identity))
         } else {
             let root = canonical_source_root(source)?;
             let identity = root.to_string_lossy().into_owned();
@@ -321,6 +331,10 @@ fn validate_query(query: &str, top_k: usize) -> Result<()> {
     if query.trim().is_empty() {
         return Err(Error::InvalidRequest("query must not be empty".into()));
     }
+    validate_top_k(top_k)
+}
+
+fn validate_top_k(top_k: usize) -> Result<()> {
     if top_k == 0 || top_k > 100 {
         return Err(Error::InvalidRequest(
             "top_k must be between 1 and 100".into(),
@@ -347,7 +361,7 @@ fn strong_lexical_matches(
     lexical: &[Bm25Match],
     chunks: &[crate::Chunk],
     query: &str,
-    root: &Path,
+    reader: SourceReader<'_>,
     limit: usize,
 ) -> Result<Vec<(usize, f32)>> {
     let query_terms = tokenize(query).into_iter().collect::<HashSet<_>>();
@@ -360,7 +374,7 @@ fn strong_lexical_matches(
     for matched in lexical {
         let score_ratio = matched.score / top_score;
         let phrase = if matched.coverage >= 0.5 {
-            let content = indexed_chunk_text(&chunks[matched.document], root, &mut files)?;
+            let content = indexed_chunk_text(&chunks[matched.document], reader, &mut files)?;
             if path_penalty(&chunks[matched.document].file_path) < 0.5
                 || content.trim_start().starts_with("#[cfg(test)]")
             {
@@ -453,15 +467,14 @@ fn is_literal_query(query: &str) -> bool {
 
 fn indexed_chunk_text(
     chunk: &crate::Chunk,
-    root: &Path,
+    reader: SourceReader<'_>,
     files: &mut HashMap<String, String>,
 ) -> Result<String> {
     if !chunk.content.is_empty() {
         return Ok(chunk.content.clone());
     }
     if !files.contains_key(&chunk.file_path) {
-        let path = root.join(&chunk.file_path);
-        let source = std::fs::read_to_string(&path).map_err(|error| Error::io(&path, error))?;
+        let source = reader.text(&chunk.file_path)?;
         files.insert(chunk.file_path.clone(), source);
     }
     Ok(files[&chunk.file_path]
@@ -562,7 +575,7 @@ fn response(
     ranked: Vec<(usize, f32)>,
     anchors: &HashMap<usize, usize>,
     index: &LoadedIndex,
-    root: &Path,
+    reader: SourceReader<'_>,
     max_lines: Option<usize>,
 ) -> Result<SearchResponse> {
     Ok(SearchResponse {
@@ -578,8 +591,8 @@ fn response(
                     .copied()
                     .filter(|line| chunk.start_line <= *line && *line <= chunk.end_line);
                 let (start_line, content) = match anchor {
-                    Some(line) => (line, anchored_content(root, chunk, line, max_lines)?),
-                    None => (chunk.start_line, chunk_content(root, chunk, max_lines)?),
+                    Some(line) => (line, anchored_content(reader, chunk, line, max_lines)?),
+                    None => (chunk.start_line, chunk_content(reader, chunk, max_lines)?),
                 };
                 Ok(SearchResult {
                     file_path: chunk.file_path.clone(),
@@ -594,7 +607,7 @@ fn response(
 }
 
 fn anchored_content(
-    root: &Path,
+    reader: SourceReader<'_>,
     chunk: &crate::Chunk,
     anchor: usize,
     lines: Option<usize>,
@@ -612,11 +625,11 @@ fn anchored_content(
             .join("\n");
         return Ok(snippet(&from_anchor, lines));
     }
-    source_span(&root.join(&chunk.file_path), anchor, chunk.end_line, lines)
+    source_span(reader, &chunk.file_path, anchor, chunk.end_line, lines)
 }
 
 fn chunk_content(
-    root: &Path,
+    reader: SourceReader<'_>,
     chunk: &crate::Chunk,
     lines: Option<usize>,
 ) -> Result<Option<String>> {
@@ -627,7 +640,8 @@ fn chunk_content(
         return Ok(snippet(&chunk.content, lines));
     }
     source_span(
-        &root.join(&chunk.file_path),
+        reader,
+        &chunk.file_path,
         chunk.start_line,
         chunk.end_line,
         lines,
@@ -635,7 +649,8 @@ fn chunk_content(
 }
 
 fn source_span(
-    path: &Path,
+    reader: SourceReader<'_>,
+    path: &str,
     start: usize,
     end: usize,
     lines: Option<usize>,
@@ -643,7 +658,7 @@ fn source_span(
     if lines == Some(0) {
         return Ok(None);
     }
-    let source = std::fs::read_to_string(path).map_err(|error| Error::io(path, error))?;
+    let source = reader.text(path)?;
     let available = end.saturating_sub(start) + 1;
     let limit = lines.unwrap_or(available).min(available);
     Ok(Some(
@@ -708,6 +723,90 @@ mod tests {
         let engine =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
         (source, cache, engine)
+    }
+
+    #[test]
+    #[ignore = "repeatable local and cold-index timing fixture"]
+    fn dense_definition_timings() {
+        let (source, cache, _) = fixture();
+        let body = (0..3000)
+            .map(|n| format!("const field_{n} = {n};\nfunction task_{n}() {{}}\n"))
+            .collect::<String>();
+        fs::write(source.path().join("dense.js"), &body).unwrap();
+        let chunk = crate::Chunk {
+            file_path: "dense.js".into(),
+            start_line: 1,
+            end_line: 6000,
+            language: None,
+            content: body,
+        };
+        let now = std::time::Instant::now();
+        let defs = crate::index::extract_definitions(&[chunk]);
+        let local = now.elapsed();
+        assert_eq!(defs.len(), 6000);
+        assert_eq!(defs[2999].line, 6000);
+        assert_eq!(defs[5999].line, 5999);
+        let mut config = SembleConfig::new(cache.path());
+        config.desired_chunk_bytes = 200_000;
+        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
+        let now = std::time::Instant::now();
+        engine.refresh(source.path(), &[]).unwrap();
+        let results = engine
+            .search(SearchRequest::new("task_2999", source.path()))
+            .unwrap();
+        assert!(!results.results.is_empty());
+        eprintln!(
+            "definition extraction: {local:?}; cold index + search: {:?}",
+            now.elapsed()
+        );
+    }
+
+    #[test]
+    fn related_rejects_excessive_result_counts_before_opening_the_index() {
+        let (source, _cache, engine) = fixture();
+        for top_k in [101, usize::MAX] {
+            let result = engine.find_related(FindRelatedRequest {
+                repo: source.path().into(),
+                file_path: "src/auth.rs".into(),
+                line: 1,
+                top_k,
+                max_snippet_lines: Some(1),
+                content: vec![],
+            });
+            assert!(
+                matches!(result, Err(Error::InvalidRequest(message)) if message.contains("top_k"))
+            );
+        }
+    }
+
+    #[test]
+    fn cached_snippets_respect_the_readers_file_size_limit() {
+        let (source, cache, engine) = fixture();
+        engine.refresh(source.path(), &[]).unwrap();
+        let mut config = SembleConfig::new(cache.path());
+        config.max_file_bytes = 64;
+        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
+        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        fs::write(source.path().join("src/auth.rs"), "x".repeat(65)).unwrap();
+        let result = engine.search(SearchRequest::new("authenticate_request", source.path()));
+        assert!(matches!(result, Err(Error::InvalidRequest(message)) if message.contains("64")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cached_snippets_reject_a_parent_redirected_outside_the_workspace() {
+        let (source, cache, engine) = fixture();
+        engine.refresh(source.path(), &[]).unwrap();
+        drop(engine);
+        let engine =
+            SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
+        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("auth.rs"), "outside").unwrap();
+        fs::remove_dir_all(source.path().join("src")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), source.path().join("src")).unwrap();
+        let result = engine.search(SearchRequest::new("authenticate_request", source.path()));
+        assert!(matches!(result, Err(Error::UnsafePath(_))));
     }
 
     #[test]

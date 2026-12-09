@@ -1645,7 +1645,9 @@ message ConversationStateStructure {
   repeated string pending_tool_calls = 4;
   ConversationTokenDetails token_details = 5;
   optional bytes summary = 6;
-  optional bytes plan = 7;
+  // Cursor 3.27+ can send tag 7 as a varint. Declaring bytes here rejects the
+  // whole checkpoint; plans are carried by field 20 and the turn stream.
+  reserved 7;
   repeated string previous_workspace_uris = 9;
   optional AgentMode mode = 10;
   optional bytes summary_archive = 11;

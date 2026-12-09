@@ -56,6 +56,12 @@ fn answer(directory: &Path, input: &mut impl Read, output: &mut impl Write) -> i
     input.read_exact(&mut length)?;
     let mut message = input.take(u32::from_ne_bytes(length).into());
     io::copy(&mut message, &mut io::sink())?;
+    if message.limit() != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "incomplete browser discovery message",
+        ));
+    }
     let reply = match fs::read(directory.join(PLACE)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => b"{\"closed\":true}".to_vec(),
         read => read?,
@@ -223,6 +229,17 @@ mod tests {
         let written: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
         assert_eq!(written["path"], "/opt/byok");
         assert_eq!(written["allowed_origins"], json!([EXTENSION]));
+    }
+
+    #[test]
+    fn a_truncated_message_body_gets_no_discovery_reply() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut input = 2_u32.to_ne_bytes().to_vec();
+        input.push(b'{');
+        let mut output = Vec::new();
+        let error = answer(directory.path(), &mut input.as_slice(), &mut output).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(output.is_empty());
     }
 
     #[test]

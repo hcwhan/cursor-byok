@@ -1,8 +1,8 @@
 //! Implements Cursor HTTP endpoints outside the Agent Run stream.
 use axum::{
-    body::{to_bytes, Body, Bytes},
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
-    http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode},
+    http::{header, request::Parts, HeaderMap, HeaderValue, Request, Response, StatusCode},
     routing::{get, post},
     Router,
 };
@@ -176,8 +176,9 @@ fn router_with_proxy_timeout(
         )
         .route("/auth/full_stripe_profile", get(account::stripe_profile))
         .route("/auth/stripe_profile", get(account::stripe_profile))
+        .route_layer(axum::middleware::from_fn(proxy::guard_buffered_bodies))
         .merge(tab::router())
-        .route_layer(DefaultBodyLimit::disable())
+        .route_layer(DefaultBodyLimit::max(proxy.buffer_limit))
         .route_layer(RequestDecompressionLayer::new())
         .fallback(proxy::forward)
         .method_not_allowed_fallback(proxy::forward)
@@ -214,9 +215,9 @@ async fn run_sse_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
     Extension(RouteWaitTimeout(route_wait_timeout)): Extension<RouteWaitTimeout>,
-    request: Request<Body>,
+    parts: Parts,
+    body: Bytes,
 ) -> Result<Response<Body>> {
-    let (parts, body) = buffered(request).await?;
     let request: agent::BidiRequestId = connect::decode_unary(&body)?;
     let Ok(route) =
         tokio::time::timeout(route_wait_timeout, registry.wait_route(&request.request_id)).await
@@ -260,9 +261,9 @@ async fn bidi_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
     Extension(RouteWaitTimeout(route_wait_timeout)): Extension<RouteWaitTimeout>,
-    request: Request<Body>,
+    parts: Parts,
+    body: Bytes,
 ) -> Result<Response<Body>> {
-    let (parts, body) = buffered(request).await?;
     let request: ai::BidiAppendRequest = connect::decode_unary(&body)?;
     let mut decoded = bidi::decode(&request)?;
     registry.message_modes().fill(&mut decoded.message);
@@ -431,14 +432,6 @@ fn trace_outcome(
     metadata
 }
 
-async fn buffered(request: Request<Body>) -> Result<(axum::http::request::Parts, Bytes)> {
-    let (parts, body) = request.into_parts();
-    let body = to_bytes(body, usize::MAX)
-        .await
-        .map_err(|error| crate::Error::Protocol(format!("cannot read request body: {error}")))?;
-    Ok((parts, body))
-}
-
 fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
     let request_id = header_text(headers, "x-parent-request-id")?;
     let tool_call_id = header_text(headers, "x-parent-agent-tool-call-id")?;
@@ -479,6 +472,7 @@ mod routing_tests {
         model::ModelInvocation,
         provider::{Provider, ProviderStream},
     };
+    use axum::body::to_bytes;
     use prost::Message;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
@@ -492,6 +486,202 @@ mod routing_tests {
         fn stream(&self, _: ModelInvocation, _: CancellationToken) -> ProviderStream {
             panic!("an unavailable model must not start inference")
         }
+    }
+
+    const TEST_BUFFER_LIMIT: usize = 128;
+
+    async fn buffer_test_app(
+        upstream: Router,
+    ) -> (
+        Router,
+        CursorProxy,
+        tokio::task::JoinHandle<()>,
+        tempfile::TempDir,
+    ) {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum::serve(socket, upstream).await.unwrap() });
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let mut proxy = CursorProxy::testing(
+            crate::network::NetworkClients::new(store),
+            format!("http://{addr}"),
+        );
+        proxy.buffer_limit = TEST_BUFFER_LIMIT;
+        let app = router_with_proxy(
+            registry,
+            proxy.clone(),
+            knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap(),
+        );
+        (app, proxy, task, temp)
+    }
+
+    fn chunked(first: Vec<u8>, last: &'static [u8]) -> Body {
+        Body::from_stream(futures_util::stream::iter([
+            Ok::<_, std::io::Error>(Bytes::from(first)),
+            Ok(Bytes::from_static(last)),
+        ]))
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[tokio::test]
+    async fn buffered_routes_reject_excess_decoded_bytes_even_without_content_length() {
+        let (app, _, upstream, _temp) = buffer_test_app(Router::new()).await;
+        let exact = vec![b'x'; TEST_BUFFER_LIMIT];
+        let zipped = gzip(&[b'x'; TEST_BUFFER_LIMIT + 1]);
+        assert!(zipped.len() < TEST_BUFFER_LIMIT);
+        for path in [
+            "/agent.v1.AgentService/RunSSE",
+            "/aiserver.v1.BidiService/BidiAppend",
+            analytics::BOOTSTRAP_STATSIG_PATH,
+            "/aiserver.v1.AiService/KnowledgeBaseList",
+        ] {
+            for compressed in [false, true] {
+                let mut request = Request::post(path);
+                let body = if compressed {
+                    request = request.header(header::CONTENT_ENCODING, "gzip");
+                    chunked(zipped.clone(), b"")
+                } else {
+                    chunked(exact.clone(), b"x")
+                };
+                let request = request.body(body).unwrap();
+                assert!(!request.headers().contains_key(header::CONTENT_LENGTH));
+                assert_eq!(
+                    app.clone().oneshot(request).await.unwrap().status(),
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "{path}, gzip={compressed}"
+                );
+            }
+        }
+        let request = Request::post("/aiserver.v1.AiService/AvailableDocs")
+            .header(
+                header::AUTHORIZATION,
+                crate::local_app::local_cursor_authorization(),
+            )
+            .header(header::CONTENT_ENCODING, "gzip")
+            .body(chunked(gzip(&exact), b""))
+            .unwrap();
+        assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::OK);
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn buffered_proxy_accepts_the_exact_limit_and_rejects_either_direction_over_it() {
+        let contacted = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new().fallback({
+            let contacted = contacted.clone();
+            move |request: Request<Body>| {
+                let contacted = contacted.clone();
+                async move {
+                    contacted.fetch_add(1, Ordering::Relaxed);
+                    if request.uri().path() == "/exact" {
+                        return Response::new(request.into_body());
+                    }
+                    Response::builder()
+                        .header(header::CONTENT_ENCODING, "gzip")
+                        .body(chunked(gzip(&[b'x'; TEST_BUFFER_LIMIT + 1]), b""))
+                        .unwrap()
+                }
+            }
+        });
+        let (app, proxy, upstream, _temp) = buffer_test_app(upstream).await;
+        let post = |path: &str, body| Request::post(path).body(body).unwrap();
+        let exact = vec![b'x'; TEST_BUFFER_LIMIT];
+        let response = proxy::forward_buffered(&proxy, post("/exact", chunked(exact.clone(), b"")))
+            .await
+            .unwrap();
+        assert_eq!(response.body.as_ref(), exact);
+        let response = proxy::forward_buffered(&proxy, post("/exact", chunked(exact, b"x")))
+            .await
+            .unwrap();
+        assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            contacted.load(Ordering::Relaxed),
+            1,
+            "oversize request must not be forwarded"
+        );
+
+        let error = proxy::forward_buffered(&proxy, post("/over", Body::empty()))
+            .await
+            .err()
+            .expect("oversize upstream body must not be returned");
+        assert!(
+            error.to_string().contains("upstream response exceeds"),
+            "{error}"
+        );
+        let response = app
+            .oneshot(post(analytics::BOOTSTRAP_STATSIG_PATH, Body::empty()))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_GATEWAY,
+            "a local fallback must not mask a buffer limit violation"
+        );
+        assert!(
+            String::from_utf8_lossy(&to_bytes(response.into_body(), 1024).await.unwrap())
+                .contains("upstream response exceeds")
+        );
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn passthrough_forwards_before_the_upload_finishes_and_is_not_buffer_limited() {
+        use futures_util::StreamExt;
+        let read_first = Arc::new(tokio::sync::Notify::new());
+        let upstream = Router::new().fallback({
+            let read_first = read_first.clone();
+            move |request: Request<Body>| {
+                let read_first = read_first.clone();
+                async move {
+                    let mut stream = request.into_body().into_data_stream();
+                    let mut size = 0;
+                    while let Some(chunk) = stream.next().await {
+                        size += chunk.unwrap().len();
+                        read_first.notify_one();
+                    }
+                    size.to_string()
+                }
+            }
+        });
+        let (app, _, upstream, _temp) = buffer_test_app(upstream).await;
+        let body = Body::from_stream(async_stream::stream! {
+            yield Ok::<_, std::io::Error>(Bytes::from_static(b"first"));
+            read_first.notified().await;
+            yield Ok(Bytes::from(vec![0; TEST_BUFFER_LIMIT]));
+        });
+        let request = Request::post("/aiserver.v1.AiService/AvailableDocs")
+            .body(body)
+            .unwrap();
+        let response =
+            tokio::time::timeout(std::time::Duration::from_secs(3), app.oneshot(request))
+                .await
+                .expect("upstream must see the first chunk before the second exists")
+                .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(response.into_body(), 16).await.unwrap(),
+            (5 + TEST_BUFFER_LIMIT).to_string()
+        );
+        upstream.abort();
     }
 
     #[tokio::test]

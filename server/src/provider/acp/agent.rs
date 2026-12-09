@@ -3,20 +3,20 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc,
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use futures_util::{future::BoxFuture, FutureExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::{broadcast, mpsc, Mutex};
-use tokio_util::sync::CancellationToken;
+use tokio::sync::{broadcast, mpsc, Mutex, OwnedMutexGuard};
 
-use crate::{store::Store, Error, Result};
+use crate::{
+    model::{CanonicalMessage, CheckpointId, ConversationId},
+    store::Store,
+    Error, Result,
+};
 
 use super::{
     binary,
@@ -45,12 +45,21 @@ pub(crate) struct AgentSpawn {
 type AgentSpawner =
     Arc<dyn Fn(AgentSpawn) -> BoxFuture<'static, Result<AcpConnection>> + Send + Sync>;
 
-/// One conversation's bound agent session, held for a turn's duration. While
-/// a guard is out, the manager marks the slot busy; dropping it frees the
-/// session for the next turn.
-#[derive(Clone)]
-pub(crate) struct AgentSession {
+/// An exclusive transport lease. No prompt can be sent until its resume binding
+/// has been durably consumed by `begin_turn`.
+pub(crate) struct BoundSession {
     inner: Arc<ActiveAgentSession>,
+    manager: AcpAgentManager,
+    conversation_id: String,
+    branch: CheckpointId,
+    unseen: Vec<CanonicalMessage>,
+    returning: bool,
+    _turn: OwnedMutexGuard<()>,
+}
+
+/// A native turn whose process may already contain uncommitted input.
+pub(crate) struct AgentSession {
+    bound: BoundSession,
 }
 
 struct SessionOptionsState {
@@ -66,28 +75,33 @@ struct ActiveAgentSession {
     cwd: PathBuf,
     binary_request: Option<String>,
     options: parking_lot::Mutex<SessionOptionsState>,
-    busy: AtomicBool,
     last_used: parking_lot::Mutex<Instant>,
 }
 
-/// A slot is `None` while its bind is still in flight; a competing lease for
-/// the same conversation replaces it and the orphan spawn dies on arrival.
+#[derive(Default)]
 struct SessionSlot {
-    generation: u64,
+    // A superseding turn waits for the predecessor's cancellation or settlement.
+    // In particular, its predecessor cannot clear or publish the new turn's binding.
+    turn: Arc<Mutex<()>>,
     session: Option<Arc<ActiveAgentSession>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct StoredAgentSession {
     pub conversation_id: String,
-    pub session_id: String,
-    pub cwd: String,
-    #[serde(default)]
     pub touched_ms: i64,
-    #[serde(default)]
-    pub synced_checkpoint_id: Option<i64>,
-    #[serde(default)]
     pub last_native_checkpoint_id: Option<i64>,
+    // Bindings written without the write-before-prompt protocol have no clean
+    // cursor. Their last settled checkpoint is still useful for BYOK notices.
+    clean: Option<CleanBinding>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CleanBinding {
+    session_id: String,
+    cwd: PathBuf,
+    /// None only for a new transport that has never received a prompt.
+    synced_checkpoint: Option<CheckpointId>,
 }
 
 /// One `session/update` notification (or the plan/usage variants) as the
@@ -247,9 +261,9 @@ struct ManagerInner {
     spawner: AgentSpawner,
     gemini_dir: PathBuf,
     sessions: Mutex<HashMap<String, SessionSlot>>,
-    /// The conversation→agent-session bindings, loaded on first use.
-    persisted: Mutex<Option<HashMap<String, StoredAgentSession>>>,
-    next_generation: AtomicU64,
+    // Store persists the entire bounded map in one setting. Serialize its
+    // read-modify-writes without holding the process registry across SQLite I/O.
+    binding_writes: Mutex<()>,
 }
 
 impl AcpAgentManager {
@@ -285,94 +299,128 @@ impl AcpAgentManager {
                 spawner,
                 gemini_dir,
                 sessions: Mutex::new(HashMap::new()),
-                persisted: Mutex::new(None),
-                next_generation: AtomicU64::new(0),
+                binding_writes: Mutex::new(()),
             }),
         }
     }
 
-    /// Binds the conversation to a live agent session: an idle one matching
-    /// the workspace and binary is reused, a bound-but-dead one is resumed
-    /// through `session/resume`, and anything else starts `session/new`.
-    /// The returned session is exclusive until the guard is dropped.
-    pub(crate) async fn lease(&self, request: AgentSessionRequest) -> Result<AgentSession> {
-        let generation = self.inner.next_generation.fetch_add(1, Ordering::Relaxed);
-        {
-            let mut sessions = self.inner.sessions.lock().await;
-            let reusable = sessions
-                .get(&request.conversation_id)
-                .and_then(|slot| slot.session.as_ref())
-                .filter(|session| {
-                    !session.busy.load(Ordering::Acquire)
-                        && session.connection.is_alive()
-                        && session.cwd == request.cwd
-                        && session.binary_request == request.binary_request
-                })
-                .cloned();
-            if let Some(session) = reusable {
-                session.busy.store(true, Ordering::Release);
-                *session.last_used.lock() = Instant::now();
-                drop(sessions);
-                let guard = AgentSession { inner: session };
-                sync_session_options(&guard.inner, &request).await?;
-                return Ok(guard);
-            }
-            // Mid-turn leftovers, dead processes and moved workspaces are all
-            // evicted the same way; a superseding run's fresh session is the
-            // correct continuation.
-            if let Some(slot) = sessions.remove(&request.conversation_id) {
-                if let Some(stale) = slot.session {
-                    tokio::spawn(async move { stale.connection.kill().await });
+    /// Lease the conversation's current branch before the new turn appends its input.
+    pub(crate) async fn lease(&self, request: AgentSessionRequest) -> Result<BoundSession> {
+        let id = &request.conversation_id;
+        let gate = self
+            .inner
+            .sessions
+            .lock()
+            .await
+            .entry(id.clone())
+            .or_default()
+            .turn
+            .clone();
+        let turn = gate.lock_owned().await;
+        let branch = self
+            .inner
+            .store
+            .ensure_conversation(&ConversationId::new(id))
+            .await?;
+        let prior = self.inner.store.load_checkpoint_messages(branch).await?;
+        let stored = self.inner.store.acp_agent_sessions().await?.remove(id);
+        let mut clean = stored
+            .and_then(|entry| entry.clean)
+            .filter(|entry| entry.cwd == request.cwd);
+        let mut seen = 0;
+        if let Some(checkpoint) = clean.as_ref().and_then(|entry| entry.synced_checkpoint) {
+            // Replacements start a different lineage, even if their text happens to match.
+            let mut tip = Some(branch);
+            while let Some(current) = tip {
+                if current == checkpoint {
+                    break;
                 }
+                tip = self.inner.store.checkpoint_parent(current).await?;
             }
-            // Reserve the slot so a second lease for this conversation cannot
-            // race the spawn below; the generation identifies the winner.
-            sessions.insert(
-                request.conversation_id.clone(),
-                SessionSlot {
-                    generation,
-                    session: None,
-                },
-            );
-        }
-        match self.bind(&request).await {
-            Ok(session) => {
-                let session = Arc::new(session);
-                {
-                    let mut sessions = self.inner.sessions.lock().await;
-                    match sessions.get_mut(&request.conversation_id) {
-                        Some(slot) if slot.generation == generation => {
-                            slot.session = Some(session.clone());
-                        }
-                        _ => {
-                            drop(sessions);
-                            // A competing lease won while we spawned; this
-                            // orphan must die here or it leaks past the cap.
-                            session.connection.kill().await;
-                            return Err(Error::Provider(
-                                "Antigravity session was replaced while starting".into(),
-                            ));
-                        }
+            if tip == Some(checkpoint) {
+                if checkpoint == branch {
+                    seen = prior.len();
+                } else {
+                    let synced = self
+                        .inner
+                        .store
+                        .load_checkpoint_messages(checkpoint)
+                        .await?;
+                    if let Some(suffix) = super::handoff::unseen_messages(&prior, &synced) {
+                        seen = prior.len() - suffix.len();
+                    } else {
+                        clean = None;
                     }
                 }
-                self.record(&request, &session.agy_session_id).await;
-                Ok(AgentSession { inner: session })
-            }
-            Err(error) => {
-                let mut sessions = self.inner.sessions.lock().await;
-                if sessions
-                    .get(&request.conversation_id)
-                    .is_some_and(|slot| slot.generation == generation)
-                {
-                    sessions.remove(&request.conversation_id);
-                }
-                Err(error)
+            } else {
+                clean = None;
             }
         }
+        let live = {
+            let mut slots = self.inner.sessions.lock().await;
+            let slot = slots.get_mut(id).ok_or(Error::Cancelled)?;
+            slot.session.take()
+        };
+        let (inner, continued) = match live {
+            Some(session)
+                if clean
+                    .as_ref()
+                    .is_some_and(|binding| binding.session_id == session.agy_session_id)
+                    && session.connection.is_alive()
+                    && session.cwd == request.cwd
+                    && session.binary_request == request.binary_request =>
+            {
+                sync_session_options(&session, &request).await?;
+                (session, true)
+            }
+            stale => {
+                if let Some(session) = stale {
+                    session.connection.kill().await;
+                }
+                let (session, resumed) = self.bind(&request, clean.as_ref()).await?;
+                (Arc::new(session), resumed)
+            }
+        };
+        let through = continued
+            .then(|| clean.as_ref().and_then(|entry| entry.synced_checkpoint))
+            .flatten();
+        let binding = CleanBinding {
+            session_id: inner.agy_session_id.clone(),
+            cwd: request.cwd,
+            synced_checkpoint: through,
+        };
+        // A refused resume followed by session/new has seen nothing, even if
+        // the peer returns the same opaque session id.
+        if !continued
+            || clean
+                .as_ref()
+                .is_none_or(|old| old.session_id != binding.session_id)
+        {
+            self.publish_binding(id, Some(binding), None).await?;
+        }
+        let mut slots = self.inner.sessions.lock().await;
+        let slot = slots.get_mut(id).ok_or(Error::Cancelled)?;
+        slot.session = Some(inner.clone());
+        Ok(BoundSession {
+            inner,
+            manager: self.clone(),
+            conversation_id: id.clone(),
+            branch,
+            unseen: prior
+                .into_iter()
+                .skip(if continued { seen } else { 0 })
+                .collect(),
+            returning: through.is_some(),
+            _turn: turn,
+        })
     }
 
     /// Spawns the process and opens (resuming when possible) the agy session.
-    async fn bind(&self, request: &AgentSessionRequest) -> Result<ActiveAgentSession> {
+    async fn bind(
+        &self,
+        request: &AgentSessionRequest,
+        clean: Option<&CleanBinding>,
+    ) -> Result<(ActiveAgentSession, bool)> {
         // Evict before spawning so the cap counts the incoming process.
         self.evict_lru().await;
         let connection = tokio::time::timeout(
@@ -392,7 +440,6 @@ impl AcpAgentManager {
             })??;
 
         let cwd = request.cwd.to_string_lossy().into_owned();
-        let stored = self.stored(&request.conversation_id).await;
         let base = json!({
             "cwd": cwd,
             "mcpServers": request.mcp_servers,
@@ -403,7 +450,7 @@ impl AcpAgentManager {
                 .collect::<Vec<_>>(),
         });
         let mut session_info = None;
-        if let Some(stored) = stored.filter(|stored| stored.cwd == cwd) {
+        if let Some(stored) = clean {
             let mut resume = base.clone();
             resume["sessionId"] = json!(stored.session_id);
             match tokio::time::timeout(
@@ -433,6 +480,7 @@ impl AcpAgentManager {
                 }
             }
         }
+        let resumed = session_info.is_some();
         let session_info = match session_info {
             Some(info) => info,
             None => {
@@ -465,11 +513,10 @@ impl AcpAgentManager {
                 mode: "",
                 config_options: initial_options,
             }),
-            busy: AtomicBool::new(true),
             last_used: parking_lot::Mutex::new(Instant::now()),
         };
         sync_session_options(&active, request).await?;
-        Ok(active)
+        Ok((active, resumed))
     }
 
     /// Directory backing the agent's isolated `--gemini-dir` home.
@@ -477,118 +524,78 @@ impl AcpAgentManager {
         &self.inner.gemini_dir
     }
 
-    /// Last Cursor checkpoint this conversation's `agy` session has already seen.
-    pub(crate) async fn synced_checkpoint(&self, conversation_id: &str) -> Option<i64> {
-        self.stored(conversation_id)
+    pub(crate) async fn last_native_checkpoint(&self, id: &str) -> Option<i64> {
+        self.inner
+            .store
+            .acp_agent_sessions()
             .await
-            .and_then(|stored| stored.synced_checkpoint_id)
+            .ok()?
+            .get(id)?
+            .last_native_checkpoint_id
     }
 
-    /// Last Cursor checkpoint written by this conversation's native ACP agent.
-    pub(crate) async fn last_native_checkpoint(&self, conversation_id: &str) -> Option<i64> {
-        self.stored(conversation_id)
-            .await
-            .and_then(|stored| stored.last_native_checkpoint_id)
-    }
-
-    /// Records the settled checkpoint after a completed native ACP turn so
-    /// subsequent BYOK→ACP and ACP→BYOK transitions know the exact boundary.
-    pub(crate) async fn mark_synced(&self, conversation_id: &str, checkpoint_id: i64) {
-        // Ensure the persisted cache is loaded before mutating.
-        let _ = self.stored(conversation_id).await;
-        let mut persisted = self.inner.persisted.lock().await;
-        let Some(sessions) = persisted.as_mut() else {
-            return;
-        };
-        if let Some(entry) = sessions.get_mut(conversation_id) {
-            entry.synced_checkpoint_id = Some(checkpoint_id);
-            entry.last_native_checkpoint_id = Some(checkpoint_id);
-            entry.touched_ms = now_ms();
-            if let Err(error) = self.inner.store.save_acp_agent_sessions(sessions).await {
-                tracing::warn!(%error, "cannot persist ACP synced checkpoint");
-            }
-        }
-    }
-
-    async fn stored(&self, conversation_id: &str) -> Option<StoredAgentSession> {
-        let mut persisted = self.inner.persisted.lock().await;
-        if persisted.is_none() {
-            match self.inner.store.acp_agent_sessions().await {
-                Ok(sessions) => *persisted = Some(sessions),
-                Err(error) => {
-                    tracing::warn!(%error, "cannot read stored ACP agent sessions");
-                    *persisted = Some(HashMap::new());
-                }
-            }
-        }
-        persisted
-            .as_ref()
-            .and_then(|sessions| sessions.get(conversation_id).cloned())
-    }
-
-    /// Persists the new binding, evicting the oldest rows past the cap.
-    async fn record(&self, request: &AgentSessionRequest, agy_session_id: &str) {
-        let mut persisted = self.inner.persisted.lock().await;
-        let Some(sessions) = persisted.as_mut() else {
-            return;
-        };
-        let previous = sessions.get(&request.conversation_id).cloned();
-        let resumed_same = previous
-            .as_ref()
-            .is_some_and(|prev| prev.session_id == agy_session_id);
+    async fn publish_binding(
+        &self,
+        id: &str,
+        clean: Option<CleanBinding>,
+        settled: Option<CheckpointId>,
+    ) -> Result<()> {
+        let _write = self.inner.binding_writes.lock().await;
+        let mut sessions = self.inner.store.acp_agent_sessions().await?;
+        let last_native_checkpoint_id = settled.map(|cp| cp.0).or_else(|| {
+            sessions
+                .get(id)
+                .and_then(|entry| entry.last_native_checkpoint_id)
+        });
         sessions.insert(
-            request.conversation_id.clone(),
+            id.to_owned(),
             StoredAgentSession {
-                conversation_id: request.conversation_id.clone(),
-                session_id: agy_session_id.to_owned(),
-                cwd: request.cwd.to_string_lossy().into_owned(),
+                conversation_id: id.to_owned(),
                 touched_ms: now_ms(),
-                synced_checkpoint_id: if resumed_same {
-                    previous.as_ref().and_then(|prev| prev.synced_checkpoint_id)
-                } else {
-                    None
-                },
-                last_native_checkpoint_id: previous
-                    .as_ref()
-                    .and_then(|prev| prev.last_native_checkpoint_id),
+                last_native_checkpoint_id,
+                clean,
             },
         );
         if sessions.len() > MAX_STORED_SESSIONS {
-            let mut ordered = sessions.values().cloned().collect::<Vec<_>>();
-            ordered.sort_by_key(|session| session.touched_ms);
-            for evicted in ordered
+            let mut oldest: Vec<_> = sessions
+                .values()
+                .filter(|entry| entry.conversation_id != id)
+                .map(|entry| (entry.touched_ms, entry.conversation_id.clone()))
+                .collect();
+            oldest.sort();
+            for (_, key) in oldest
                 .into_iter()
                 .take(sessions.len() - MAX_STORED_SESSIONS)
             {
-                sessions.remove(&evicted.conversation_id);
+                sessions.remove(&key);
             }
         }
-        if let Err(error) = self.inner.store.save_acp_agent_sessions(sessions).await {
-            tracing::warn!(%error, "cannot persist ACP agent sessions");
-        }
+        self.inner.store.save_acp_agent_sessions(&sessions).await
     }
 
     /// Kills the least recently used idle sessions until a new one fits the cap.
     async fn evict_lru(&self) {
         let victims = {
             let mut sessions = self.inner.sessions.lock().await;
-            if sessions.len() < MAX_LIVE_SESSIONS {
+            if sessions.len() <= MAX_LIVE_SESSIONS {
                 return;
             }
             let mut by_use = sessions
                 .iter()
                 .filter_map(|(id, slot)| {
-                    let session = slot.session.as_ref()?;
-                    if session.busy.load(Ordering::Acquire) {
+                    if Arc::strong_count(&slot.turn) != 1 {
                         return None;
                     }
-                    Some((id.clone(), *session.last_used.lock()))
+                    Some((
+                        id.clone(),
+                        slot.session.as_ref().map(|s| *s.last_used.lock()),
+                    ))
                 })
                 .collect::<Vec<_>>();
             by_use.sort_by_key(|(_, used)| *used);
             by_use
                 .into_iter()
-                .take(sessions.len().saturating_sub(MAX_LIVE_SESSIONS - 1))
+                .take(sessions.len().saturating_sub(MAX_LIVE_SESSIONS))
                 .filter_map(|(id, _)| sessions.remove(&id))
                 .collect::<Vec<_>>()
         };
@@ -599,11 +606,17 @@ impl AcpAgentManager {
         }
     }
 
-    /// Aborts the conversation's turn and drops its session: a cancelled agy
-    /// turn leaves the session mid-prompt, so the next run starts a new one.
-    pub(crate) async fn cancel(&self, conversation_id: &str) {
-        let slot = self.inner.sessions.lock().await.remove(conversation_id);
-        if let Some(session) = slot.and_then(|slot| slot.session) {
+    /// A running prompt has already consumed its durable binding. Keep the
+    /// slot's gate so a waiting replacement cannot race the cancellation.
+    pub(super) async fn cancel(&self, conversation_id: &str) {
+        let session = self
+            .inner
+            .sessions
+            .lock()
+            .await
+            .get_mut(conversation_id)
+            .and_then(|slot| slot.session.take());
+        if let Some(session) = session {
             let _ = session
                 .connection
                 .notify(
@@ -743,15 +756,49 @@ async fn sync_session_options(
     Ok(())
 }
 
-impl AgentSession {
+impl BoundSession {
     pub(crate) fn session_id(&self) -> &str {
         &self.inner.agy_session_id
     }
 
-    /// The process is still up: a dead session gets evicted so the next turn
-    /// spawns fresh instead of resuming a corpse.
-    pub(crate) fn is_alive(&self) -> bool {
-        self.inner.connection.is_alive()
+    pub(crate) async fn begin_turn(self, base: CheckpointId) -> Result<AgentSession> {
+        if self.branch != base {
+            return Err(Error::Cancelled);
+        }
+        // A crash, failed checkpoint publication or abandoned future must not
+        // leave any path to resume a transcript whose last prompt is unsettled.
+        self.manager
+            .publish_binding(&self.conversation_id, None, None)
+            .await?;
+        Ok(AgentSession { bound: self })
+    }
+}
+
+impl AgentSession {
+    pub(crate) fn session_id(&self) -> &str {
+        self.bound.session_id()
+    }
+    pub(crate) fn handoff(&self) -> (&[CanonicalMessage], bool) {
+        (&self.bound.unseen, self.bound.returning)
+    }
+
+    pub(crate) async fn cancel(&self) {
+        self.bound.manager.cancel(&self.bound.conversation_id).await;
+    }
+
+    pub(crate) async fn mark_synced(&self, checkpoint: CheckpointId) -> Result<()> {
+        self.bound
+            .manager
+            .publish_binding(
+                &self.bound.conversation_id,
+                Some(CleanBinding {
+                    session_id: self.session_id().to_owned(),
+                    cwd: self.bound.inner.cwd.clone(),
+                    synced_checkpoint: Some(checkpoint),
+                }),
+                Some(checkpoint),
+            )
+            .await
     }
 
     /// Sends `session/prompt` and streams this session's updates as
@@ -761,20 +808,18 @@ impl AgentSession {
     pub(crate) async fn run_turn(
         &self,
         prompt: Vec<Value>,
-        cancellation: &CancellationToken,
         events: &mpsc::UnboundedSender<AgentEvent>,
     ) -> Result<Value> {
-        let mut notifications = self.inner.connection.notifications();
-        let prompting = self.inner.connection.request(
+        let mut notifications = self.bound.inner.connection.notifications();
+        let prompting = self.bound.inner.connection.request(
             "session/prompt",
-            json!({"sessionId": self.inner.agy_session_id, "prompt": prompt}),
+            json!({"sessionId": self.bound.inner.agy_session_id, "prompt": prompt}),
         );
         let mut prompting = std::pin::pin!(prompting);
         let mut calls = HashMap::<String, AgentToolCall>::new();
         let result = loop {
             tokio::select! {
-                () = cancellation.cancelled() => break Err(Error::Cancelled),
-                reason = self.inner.connection.closed() => {
+                reason = self.bound.inner.connection.closed() => {
                     break Err(Error::Provider(format!("agy stopped mid-turn: {reason}")));
                 }
                 result = &mut prompting => break result,
@@ -784,7 +829,7 @@ impl AgentSession {
                             let mut dropped = false;
                             for event in session_update(
                                 &notification,
-                                &self.inner.agy_session_id,
+                                &self.bound.inner.agy_session_id,
                                 &mut calls,
                             ) {
                                 if events.send(event).is_err() {
@@ -807,7 +852,8 @@ impl AgentSession {
         // Queued updates between the last recv and the result still belong to
         // this turn; agy can resolve session/prompt before the reader drains.
         while let Ok(notification) = notifications.try_recv() {
-            for event in session_update(&notification, &self.inner.agy_session_id, &mut calls) {
+            for event in session_update(&notification, &self.bound.inner.agy_session_id, &mut calls)
+            {
                 let _ = events.send(event);
             }
         }
@@ -815,12 +861,8 @@ impl AgentSession {
     }
 }
 
-impl Drop for AgentSession {
-    /// Frees the session for the next turn. The flag lives on the session
-    /// itself, so marking an evicted one is harmless — a fresh slot never
-    /// shares it. The process stays alive: agy's own transcript lives on.
+impl Drop for BoundSession {
     fn drop(&mut self) {
-        self.inner.busy.store(false, Ordering::Release);
         *self.inner.last_used.lock() = Instant::now();
     }
 }
@@ -945,4 +987,77 @@ fn text_of(content: Option<&Value>) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
+}
+
+#[cfg(test)]
+impl AcpAgentManager {
+    /// Drives the real ACP connection without starting a process in the desktop workspace.
+    pub(crate) fn with_test_peer(
+        store: Store,
+        dir: PathBuf,
+        observe: impl Fn(&Value) + Send + Sync + 'static,
+    ) -> Self {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let observe = Arc::new(observe);
+        Self::with_spawner(
+            store,
+            dir,
+            Arc::new(move |_| {
+                let observe = observe.clone();
+                async move {
+                    let (client, peer) = tokio::io::duplex(64 * 1024);
+                    let (rx, tx) = tokio::io::split(client);
+                    let (read, mut write) = tokio::io::split(peer);
+                    tokio::spawn(async move {
+                        let mut lines = BufReader::new(read).lines();
+                        while let Ok(Some(line)) = lines.next_line().await {
+                            let message: Value = serde_json::from_str(&line).unwrap();
+                            observe(&message);
+                            let result = match message["method"].as_str().unwrap() {
+                                "session/new" => {
+                                    json!({"sessionId": uuid::Uuid::new_v4().to_string()})
+                                }
+                                "session/resume" => {
+                                    json!({"sessionId": message["params"]["sessionId"]})
+                                }
+                                "session/prompt" => {
+                                    match message["params"]["prompt"]
+                                        .as_array()
+                                        .unwrap()
+                                        .last()
+                                        .unwrap()["text"]
+                                        .as_str()
+                                    {
+                                        Some("hold this prompt") => continue,
+                                        Some("agent cancelled") => {
+                                            json!({"stopReason":"cancelled"})
+                                        }
+                                        _ => json!({"stopReason":"end_turn"}),
+                                    }
+                                }
+                                "session/cancel" => break,
+                                _ => json!({}),
+                            };
+                            let reply =
+                                json!({"jsonrpc":"2.0", "id": message["id"], "result":result});
+                            if write
+                                .write_all(format!("{reply}\n").as_bytes())
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    });
+                    Ok(AcpConnection::for_test(
+                        Box::new(tx),
+                        rx,
+                        PermissionPolicy::DenyAll,
+                    ))
+                }
+                .boxed()
+            }),
+        )
+    }
 }

@@ -30,11 +30,56 @@ pub struct ModelCycleFailure {
     pub partial_reasoning: String,
     pub usage: Option<Usage>,
     pub retryable: bool,
+    /// A pre-output context rejection can be retried with a smaller request even
+    /// when retrying the identical request (for example HTTP 400) is terminal.
+    pub(super) retry_with_compaction: bool,
 }
 
 struct OpenTool {
     call: ToolCall,
     ended: bool,
+}
+
+/// Only successfully published content commits an attempt. Framing and usage
+/// are not generated content; an unfinished tool start already is.
+struct CycleOutput<'a> {
+    client: &'a mpsc::Sender<RunEvent>,
+    published: bool,
+    text: String,
+    reasoning: String,
+    usage: Option<Usage>,
+}
+
+impl CycleOutput<'_> {
+    async fn send(&mut self, event: RunEvent) -> Result<(), RunFailure> {
+        let publishes = matches!(
+            event,
+            RunEvent::TextDelta(_)
+                | RunEvent::ThinkingDelta(_)
+                | RunEvent::ThinkingEnd { .. }
+                | RunEvent::ToolCallStart { .. }
+                | RunEvent::ToolCallArgumentsDelta { .. }
+                | RunEvent::ToolCallEnd { .. }
+        );
+        self.client
+            .send(event)
+            .await
+            .map_err(|_| RunFailure::Client("client event channel closed".into()))?;
+        self.published |= publishes;
+        Ok(())
+    }
+
+    fn interrupted(self, mut cause: RunFailure) -> Box<ModelCycleFailure> {
+        if self.published {
+            if let RunFailure::Protocol(message) | RunFailure::Provider(message) = &mut cause {
+                *message = format!(
+                    "model stream interrupted after output; request was not replayed: {message}"
+                );
+            }
+            return terminal_failure(cause, self.text, self.reasoning, self.usage);
+        }
+        failure(cause, self.text, self.reasoning, self.usage)
+    }
 }
 
 pub async fn consume_model_cycle(
@@ -43,15 +88,20 @@ pub async fn consume_model_cycle(
     cancellation: &CancellationToken,
 ) -> std::result::Result<ModelCycleResult, Box<ModelCycleFailure>> {
     let mut model_call_id = None;
-    let mut text = String::new();
-    let mut reasoning = String::new();
+    let mut output = CycleOutput {
+        client,
+        published: false,
+        text: String::new(),
+        reasoning: String::new(),
+        usage: None,
+    };
     let mut text_open = false;
     let mut thinking_started = None::<Instant>;
     let mut tools = BTreeMap::<usize, OpenTool>::new();
     let mut call_ids = std::collections::HashSet::new();
     let mut replay_state: Option<ProviderReplayState> = None;
-    let mut usage = None;
     let mut finish = None;
+    let invalid = |message: &str| Err(RunFailure::Protocol(message.into()));
 
     loop {
         let next = tokio::select! {
@@ -62,102 +112,87 @@ pub async fn consume_model_cycle(
             next = stream.next() => next,
             _ = cancellation.cancelled() => {
                 interrupt_cycle(client, text_open, thinking_started.take()).await;
-                return Err(failure(
-                    RunFailure::Client("run was cancelled".into()),
-                    text,
-                    reasoning,
-                    usage,
-                ));
+                return Err(output.interrupted(RunFailure::Client("run was cancelled".into())));
             }
         };
         let Some(next) = next else {
             if cancellation.is_cancelled() {
                 interrupt_cycle(client, text_open, thinking_started.take()).await;
-                return Err(failure(
-                    RunFailure::Client("run was cancelled".into()),
-                    text,
-                    reasoning,
-                    usage,
-                ));
+                return Err(output.interrupted(RunFailure::Client("run was cancelled".into())));
             }
             break;
         };
         let event = match next {
             Ok(event) => event,
             Err(error) => {
-                return Err(failure(error.into(), text, reasoning, usage));
+                return Err(output.interrupted(error.into()));
             }
         };
         if finish.is_some() {
-            return Err(failure(
-                RunFailure::Protocol("provider emitted an event after Done".into()),
-                text,
-                reasoning,
-                usage,
-            ));
+            return Err(output.interrupted(RunFailure::Protocol(
+                "provider emitted an event after Done".into(),
+            )));
         }
         let result = match event {
             ModelEvent::Start { model_call_id: id } => {
                 if model_call_id.replace(id).is_some() {
-                    Err("provider emitted duplicate Start")
+                    invalid("provider emitted duplicate Start")
                 } else {
                     Ok(())
                 }
             }
             ModelEvent::TextStart => {
                 if model_call_id.is_none() {
-                    Err("provider emitted content before Start")
+                    invalid("provider emitted content before Start")
                 } else if text_open {
-                    Err("provider emitted duplicate TextStart")
+                    invalid("provider emitted duplicate TextStart")
                 } else {
                     text_open = true;
-                    send(client, RunEvent::TextStart).await
+                    output.send(RunEvent::TextStart).await
                 }
             }
             ModelEvent::TextDelta(delta) => {
                 if !text_open {
-                    Err("provider emitted TextDelta before TextStart")
+                    invalid("provider emitted TextDelta before TextStart")
                 } else {
-                    text.push_str(&delta);
-                    send(client, RunEvent::TextDelta(delta)).await
+                    output.text.push_str(&delta);
+                    output.send(RunEvent::TextDelta(delta)).await
                 }
             }
             ModelEvent::TextEnd => {
                 if !text_open {
-                    Err("provider emitted TextEnd before TextStart")
+                    invalid("provider emitted TextEnd before TextStart")
                 } else {
                     text_open = false;
-                    send(client, RunEvent::TextEnd).await
+                    output.send(RunEvent::TextEnd).await
                 }
             }
             ModelEvent::ThinkingStart => {
                 if model_call_id.is_none() {
-                    Err("provider emitted content before Start")
+                    invalid("provider emitted content before Start")
                 } else if thinking_started.replace(Instant::now()).is_some() {
-                    Err("provider emitted duplicate ThinkingStart")
+                    invalid("provider emitted duplicate ThinkingStart")
                 } else {
-                    send(client, RunEvent::ThinkingStart).await
+                    output.send(RunEvent::ThinkingStart).await
                 }
             }
             ModelEvent::ThinkingDelta(delta) => {
                 if thinking_started.is_none() {
-                    Err("provider emitted ThinkingDelta before ThinkingStart")
+                    invalid("provider emitted ThinkingDelta before ThinkingStart")
                 } else {
-                    reasoning.push_str(&delta);
-                    send(client, RunEvent::ThinkingDelta(delta)).await
+                    output.reasoning.push_str(&delta);
+                    output.send(RunEvent::ThinkingDelta(delta)).await
                 }
             }
             ModelEvent::ThinkingEnd => {
                 if let Some(started) = thinking_started.take() {
-                    send(
-                        client,
-                        RunEvent::ThinkingEnd {
+                    output
+                        .send(RunEvent::ThinkingEnd {
                             duration: started.elapsed(),
-                        },
-                    )
-                    .await
+                        })
+                        .await
                 } else {
-                    Err("provider emitted ThinkingEnd before ThinkingStart")
+                    invalid("provider emitted ThinkingEnd before ThinkingStart")
                 }
             }
             ModelEvent::ToolCallStart {
@@ -167,17 +202,14 @@ pub async fn consume_model_cycle(
             } => {
                 let name = normalize_tool_name(&name);
                 let Some(model_call_id) = model_call_id.as_ref() else {
-                    return Err(failure(
-                        RunFailure::Protocol("provider emitted content before Start".into()),
-                        text,
-                        reasoning,
-                        usage,
-                    ));
+                    return Err(output.interrupted(RunFailure::Protocol(
+                        "provider emitted content before Start".into(),
+                    )));
                 };
                 match tools.entry(index) {
-                    Entry::Occupied(_) => Err("provider reused a tool index"),
+                    Entry::Occupied(_) => invalid("provider reused a tool index"),
                     Entry::Vacant(_) if !call_ids.insert(call_id.clone()) => {
-                        Err("provider reused a tool call_id")
+                        invalid("provider reused a tool call_id")
                     }
                     Entry::Vacant(entry) => {
                         entry.insert(OpenTool {
@@ -192,26 +224,26 @@ pub async fn consume_model_cycle(
                             },
                             ended: false,
                         });
-                        send(
-                            client,
-                            RunEvent::ToolCallStart {
+                        output
+                            .send(RunEvent::ToolCallStart {
                                 index,
                                 call_id,
                                 name,
                                 model_call_id: model_call_id.clone(),
-                            },
-                        )
-                        .await
+                            })
+                            .await
                     }
                 }
             }
             ModelEvent::ToolCallArgumentsDelta { index, delta } => match tools.get_mut(&index) {
                 Some(tool) if !tool.ended => {
                     tool.call.arguments_text.push_str(&delta);
-                    send(client, RunEvent::ToolCallArgumentsDelta { index, delta }).await
+                    output
+                        .send(RunEvent::ToolCallArgumentsDelta { index, delta })
+                        .await
                 }
-                Some(_) => Err("provider emitted tool arguments after ToolCallEnd"),
-                None => Err("provider emitted tool arguments for an unknown index"),
+                Some(_) => invalid("provider emitted tool arguments after ToolCallEnd"),
+                None => invalid("provider emitted tool arguments for an unknown index"),
             },
             ModelEvent::ToolCallEnd { index } => match tools.get_mut(&index) {
                 Some(tool) if !tool.ended => {
@@ -240,10 +272,10 @@ pub async fn consume_model_cycle(
                         }
                     }
                     tool.ended = true;
-                    send(client, RunEvent::ToolCallEnd { index }).await
+                    output.send(RunEvent::ToolCallEnd { index }).await
                 }
-                Some(_) => Err("provider emitted duplicate ToolCallEnd"),
-                None => Err("provider ended an unknown tool index"),
+                Some(_) => invalid("provider emitted duplicate ToolCallEnd"),
+                None => invalid("provider ended an unknown tool index"),
             },
             ModelEvent::ProviderReplayState(state) => {
                 // Reasoning can stream as several segments of the same turn,
@@ -256,122 +288,70 @@ pub async fn consume_model_cycle(
                 Ok(())
             }
             ModelEvent::Usage(value) => {
-                if usage.replace(value).is_some() {
-                    Err("provider emitted duplicate Usage")
-                } else if send(client, RunEvent::Usage(value)).await.is_err() {
-                    return Err(failure(
-                        RunFailure::Client("client event channel closed".into()),
-                        text,
-                        reasoning,
-                        usage,
-                    ));
+                if output.usage.replace(value).is_some() {
+                    invalid("provider emitted duplicate Usage")
                 } else {
-                    Ok(())
+                    output.send(RunEvent::Usage(value)).await
                 }
             }
             ModelEvent::Done(reason) => {
                 if model_call_id.is_none() {
-                    Err("provider emitted content before Start")
+                    invalid("provider emitted content before Start")
                 } else if text_open
                     || thinking_started.is_some()
                     || tools.values().any(|tool| !tool.ended)
                 {
-                    Err("provider emitted Done with an open content block")
+                    invalid("provider emitted Done with an open content block")
                 } else {
                     finish = Some(reason);
                     Ok(())
                 }
             }
         };
-        if let Err(message) = result {
-            return Err(failure(
-                RunFailure::Protocol(message.into()),
-                text,
-                reasoning,
-                usage,
-            ));
+        if let Err(cause) = result {
+            return Err(output.interrupted(cause));
         }
     }
 
     let Some(finish_reason) = finish else {
-        return Err(failure(
-            RunFailure::Provider("provider stream reached EOF before Done".into()),
-            text,
-            reasoning,
-            usage,
-        ));
+        return Err(output.interrupted(RunFailure::Provider(
+            "provider stream reached EOF before Done".into(),
+        )));
     };
     let calls = tools
         .into_values()
         .map(|tool| tool.call)
         .collect::<Vec<_>>();
-    // Hitting the output cap is a completed turn with a truncated answer, not
-    // a failed call: the text the user already saw must become the assistant
-    // message, otherwise the next turn loses it and the run reports an error
-    // for something the model did correctly.
-    if finish_reason == FinishReason::Length {
-        if calls.is_empty() && !text.trim().is_empty() {
-            let model_call_id = model_call_id.ok_or_else(|| {
-                failure(
-                    RunFailure::Protocol("provider completed without Start".into()),
-                    text.clone(),
-                    reasoning.clone(),
-                    usage,
-                )
-            })?;
-            return Ok(ModelCycleResult {
-                model_call_id,
-                text,
-                reasoning,
-                replay_state,
-                calls,
-                usage,
-                finish_reason,
-            });
-        }
+    let has_tool_calls = !calls.is_empty();
+    // A length-limited text answer is complete enough to commit; truncated
+    // tool arguments must never execute.
+    if finish_reason == FinishReason::Length && (has_tool_calls || output.text.trim().is_empty()) {
         return Err(terminal_failure(
             RunFailure::Provider("model stopped before completing the response".into()),
-            text,
-            reasoning,
-            usage,
+            output.text,
+            output.reasoning,
+            output.usage,
         ));
     }
-    let has_tool_calls = !calls.is_empty();
     if matches!(finish_reason, FinishReason::ToolUse) != has_tool_calls {
-        return Err(failure(
-            RunFailure::Protocol("finish reason and tool calls disagree".into()),
-            text,
-            reasoning,
-            usage,
-        ));
+        return Err(output.interrupted(RunFailure::Protocol(
+            "finish reason and tool calls disagree".into(),
+        )));
     }
-    let model_call_id = model_call_id.ok_or_else(|| {
-        failure(
-            RunFailure::Protocol("provider completed without Start".into()),
-            text.clone(),
-            reasoning.clone(),
-            usage,
-        )
-    })?;
+    let Some(model_call_id) = model_call_id else {
+        return Err(output.interrupted(RunFailure::Protocol(
+            "provider completed without Start".into(),
+        )));
+    };
     Ok(ModelCycleResult {
         model_call_id,
-        text,
-        reasoning,
+        text: output.text,
+        reasoning: output.reasoning,
         replay_state,
         calls,
-        usage,
+        usage: output.usage,
         finish_reason,
     })
-}
-
-async fn send(
-    client: &mpsc::Sender<RunEvent>,
-    event: RunEvent,
-) -> std::result::Result<(), &'static str> {
-    client
-        .send(event)
-        .await
-        .map_err(|_| "client event channel closed")
 }
 
 async fn interrupt_cycle(
@@ -380,16 +360,14 @@ async fn interrupt_cycle(
     thinking_started: Option<Instant>,
 ) {
     if text_open {
-        let _ = send(client, RunEvent::TextEnd).await;
+        let _ = client.send(RunEvent::TextEnd).await;
     }
     if let Some(started) = thinking_started {
-        let _ = send(
-            client,
-            RunEvent::ThinkingEnd {
+        let _ = client
+            .send(RunEvent::ThinkingEnd {
                 duration: started.elapsed(),
-            },
-        )
-        .await;
+            })
+            .await;
     }
 }
 
@@ -406,7 +384,10 @@ fn failure(
         RunFailure::Provider(_) => true,
         RunFailure::ProviderRefusal(_) | RunFailure::Store(_) | RunFailure::Client(_) => false,
     };
+    let retry_with_compaction = matches!(&failure, RunFailure::Provider(message)
+        if super::compaction::is_context_overflow(message));
     Box::new(ModelCycleFailure {
+        retry_with_compaction,
         failure,
         partial_text,
         partial_reasoning,
@@ -463,6 +444,7 @@ fn terminal_failure(
         partial_reasoning,
         usage,
         retryable: false,
+        retry_with_compaction: false,
     })
 }
 
@@ -583,6 +565,45 @@ mod tests {
         let result = cycle.await.unwrap().unwrap();
         assert_eq!(result.usage, Some(usage));
         assert!(event_rx.try_recv().is_err(), "usage must be forwarded once");
+    }
+
+    #[tokio::test]
+    async fn a_closed_downstream_is_a_terminal_client_failure() {
+        let (client, events) = mpsc::channel(1);
+        drop(events);
+        let stream = Box::pin(tokio_stream::iter([
+            Ok(ModelEvent::Start {
+                model_call_id: "id".into(),
+            }),
+            Ok(ModelEvent::TextStart),
+        ]));
+        let error = consume_model_cycle(stream, &client, &CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(matches!(error.failure, RunFailure::Client(_)));
+        assert!(!error.retryable);
+    }
+
+    #[tokio::test]
+    async fn framing_and_accounting_without_content_leave_a_disconnect_retryable() {
+        let (client, _events) = mpsc::channel(4);
+        let usage = Usage {
+            input_tokens: Some(5),
+            ..Default::default()
+        };
+        let stream = Box::pin(tokio_stream::iter([
+            Ok(ModelEvent::Start {
+                model_call_id: "id".into(),
+            }),
+            Ok(ModelEvent::Usage(usage)),
+            Ok(ModelEvent::TextStart),
+            Err(crate::Error::Provider("connection reset".into())),
+        ]));
+        let error = consume_model_cycle(stream, &client, &CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(error.retryable);
+        assert_eq!(error.usage, Some(usage));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { connectionOf, isByok, safeHeaders, webUrl } from './policy.js';
+import { connectionOf, isByok, safeHeaders, safeUrl, webUrl } from './policy.js';
 
 const byok = 'http://127.0.0.1:3010';
 
@@ -31,6 +31,26 @@ test('BYOK itself, which holds the keys, is not a website Grok Build can open', 
   }
   assert(!isByok('http://localhost:3000', byok));
   assert(!isByok('https://example.org:3010', byok));
+});
+
+test('navigation requires a nonempty string even when a base page is available', () => {
+  for (const value of [undefined, null, '', '  ', 42]) {
+    assert.throws(() => webUrl(value, byok, 'https://example.org/'), /http/);
+  }
+  assert.equal(webUrl('HTTPS://BÜCHER.example:443/a', byok), 'https://xn--bcher-kva.example/a');
+});
+
+test('loopback aliases on the management port stay private', () => {
+  for (const host of ['127.0.0.2', '[::ffff:127.0.0.1]', 'LOCALHOST.', 'dev.localhost.']) {
+    assert.equal(isByok(`http://${host}:3010/`, byok), true);
+  }
+  assert.equal(isByok('http://localhost.example:3010/', byok), false);
+});
+
+test('redacting a URL leaves order, repeated keys and untouched escaping intact', () => {
+  assert.equal(safeUrl('https://example.org/?q=a%20b&token=one&token=two&code=x&foo=1#hidden'),
+    'https://example.org/?q=a%20b&token=[redacted]&token=[redacted]&code=[redacted]&foo=1'
+      .replaceAll('[redacted]', '%5Bredacted%5D'));
 });
 
 test('credential headers never appear in the DevTools result', () => {

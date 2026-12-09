@@ -232,7 +232,7 @@ impl ProxyTunnelClient {
     /// Opens an independent authenticated QUIC bidirectional stream targeting
     /// `host:port` on the desktop BYOK proxy.
     pub async fn open_stream(&self, target: &str) -> Result<BiStream> {
-        if target.is_empty() || target.len() > MAX_TARGET_BYTES {
+        if !valid_tunnel_target(target) {
             return Err(Error::Connection("invalid proxy tunnel target".into()));
         }
         let mut last_error = None;
@@ -409,7 +409,47 @@ async fn read_stream_header(recv: &mut RecvStream) -> Result<(String, String)> {
     recv.read_exact(&mut target).await.map_err(lost)?;
     let secret = String::from_utf8(secret).map_err(lost)?;
     let target = String::from_utf8(target).map_err(lost)?;
+    if !valid_tunnel_target(&target) {
+        return Err(lost("invalid proxy tunnel target"));
+    }
     Ok((secret, target))
+}
+
+fn valid_tunnel_target(target: &str) -> bool {
+    let Some((host, port)) = target.rsplit_once(':') else {
+        return false;
+    };
+    if target.len() > MAX_TARGET_BYTES
+        || !port.bytes().all(|b| b.is_ascii_digit())
+        || !port.parse::<u16>().is_ok_and(|p| p != 0)
+    {
+        return false;
+    }
+    if let Some(ip) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return ip.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+#[cfg(test)]
+#[test]
+fn tunnel_destinations_must_be_a_single_host_and_port() {
+    for target in [
+        "example.org",
+        "host:0",
+        "host:65536",
+        "two names:443",
+        "host\n:80",
+        "https://example.org:443",
+    ] {
+        assert!(!valid_tunnel_target(target), "{target:?}");
+    }
+    for target in ["api2.cursor.sh:443", "127.0.0.1:80", "[::1]:8080"] {
+        assert!(valid_tunnel_target(target), "{target}");
+    }
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

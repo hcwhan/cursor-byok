@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const net = require('node:net');
+const { once } = require('node:events');
 const { activate } = require('../extension.cjs');
 const { spawnRelay, responses } = require('./fakes.cjs');
 
@@ -82,6 +84,27 @@ test('each workspace root registers a relayed symbols server and a bundled byok-
   assert.ok(![...active.values()].some(server => server.args?.[0] === '/one/repo'), 'removed root unregisters both servers');
   assert.ok([...active.keys()].some(id => id.startsWith('semantic-')), 'added root keeps registering semantic');
   t.after(() => { for (const sub of context.subscriptions) sub.dispose(); });
+});
+
+test('removing a workspace disconnects its existing symbols sessions', async (t) => {
+  const folder = root('/removed/repo');
+  const { active, api, context, onFoldersChange } = setup(t, [folder]);
+  await activate(context, api).ready;
+  const symbols = [...active.entries()].find(([id]) => id.startsWith('symbols-'))[1];
+  const socket = net.connect(symbols.env.BYOK_SYMBOLS_SOCKET);
+  t.after(() => {
+    socket.destroy();
+    for (const sub of context.subscriptions) sub.dispose();
+  });
+  const next = responses(socket);
+  socket.write('{"jsonrpc":"2.0","id":1,"method":"initialize"}\n');
+  assert.equal((await next()).id, 1);
+
+  const deadline = AbortSignal.timeout(1000);
+  const disconnected = once(socket, 'close', { signal: deadline });
+  onFoldersChange({ added: [], removed: [folder] });
+  await disconnected;
+  assert.equal(active.size, 0);
 });
 
 test('activate restores the executable bit VSIX extraction drops', async (t) => {

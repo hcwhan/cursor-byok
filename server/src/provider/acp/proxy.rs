@@ -47,6 +47,10 @@ const TOOL_BATCH_WINDOW: Duration = Duration::from_millis(60);
 /// `agy acp` hard-truncates `USER_INPUT` text at ~159 KB by chopping off the
 /// tail, which would silently drop the user's latest prompt if unbounded.
 pub(crate) const ACP_MAX_PROMPT_BYTES: usize = 135_000;
+const MAX_INLINE_IMAGES: usize = 8;
+const MAX_INLINE_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const TRUNCATED_HISTORY: &str =
+    "[History truncated to fit the ACP prompt limit; recent context and any available summary are retained within the budget.]\n";
 const RECENT_FULL_MESSAGES: usize = 6;
 const RECENT_TOOL_RESULT_MAX_CHARS: usize = 4_000;
 const OLD_TOOL_RESULT_MAX_CHARS: usize = 600;
@@ -113,6 +117,8 @@ struct IdleSession {
 /// A live `agy acp` session paused mid-`session/prompt` because agy invoked one
 /// or more `client` MCP tools and is waiting on their HTTP responses.
 struct SuspendedSession {
+    conversation_id: String,
+    _retired: oneshot::Sender<()>,
     connection: AcpConnection,
     session_id: String,
     spec: SessionKeySpec,
@@ -209,25 +215,40 @@ impl ProxySessions {
         kill_all(connections).await;
     }
 
-    /// Looks up a suspended session whose pending calls match trailing
-    /// `ToolResult` messages in `history`.
-    async fn take_suspended(&self, history: &[ProjectedMessage]) -> Option<SuspendedSession> {
-        let trailing_ids: Vec<&str> = trailing_tool_results(history)
-            .iter()
-            .map(|result| result.call_id.as_str())
-            .collect();
-        if trailing_ids.is_empty() {
-            return None;
-        }
-        let mut state = self.state.lock().await;
-        let key = trailing_ids
-            .iter()
-            .find_map(|id| state.call_index.get(*id).cloned())?;
-        let session = state.suspended.remove(&key)?;
-        for call_id in session.pending_calls.keys() {
-            state.call_index.remove(call_id);
-        }
-        Some(session)
+    // HTTP requests have no stable conversation ID. Their opaque tool IDs
+    // authorize continuation, but never retire another request's sessions.
+    async fn take_suspended(
+        &self,
+        conversation_id: &str,
+        spec: &SessionKeySpec,
+        history: &[ProjectedMessage],
+    ) -> Option<SuspendedSession> {
+        let stateless = conversation_id.starts_with("external-api:");
+        let (resumed, superseded) = {
+            let mut state = self.state.lock().await;
+            let matching_key = trailing_tool_results(history).iter().find_map(|result| {
+                let key = state.call_index.get(&result.call_id)?;
+                let session = state.suspended.get(key)?;
+                (session.spec == *spec
+                    && (session.conversation_id == conversation_id
+                        || (stateless && session.conversation_id.starts_with("external-api:"))))
+                .then(|| key.clone())
+            });
+            let resumed = matching_key.and_then(|key| remove_suspended(&mut state, &key));
+            let keys: Vec<_> = state
+                .suspended
+                .iter()
+                .filter(|(_, session)| session.conversation_id == conversation_id)
+                .map(|(key, _)| key.clone())
+                .collect();
+            let superseded: Vec<_> = keys
+                .iter()
+                .filter_map(|key| remove_suspended(&mut state, key))
+                .collect();
+            (resumed, superseded)
+        };
+        retire_suspended(superseded, "ACP prompt was superseded").await;
+        resumed
     }
 
     /// Finds an idle session with identical spec whose `committed_history` is a
@@ -255,54 +276,97 @@ impl ProxySessions {
     }
 
     async fn put_idle(&self, session: IdleSession) {
-        let evicted = {
+        let (idle, suspended) = {
             let mut state = self.state.lock().await;
             if state.closed || !session.connection.is_alive() {
-                vec![session.connection]
+                (vec![session.connection], Vec::new())
             } else {
                 state.idle.push(session);
                 evict_over_cap(&mut state)
             }
         };
-        kill_all(evicted).await;
+        retire_suspended(suspended, "ACP proxy session limit reached").await;
+        kill_all(idle).await;
     }
 
-    async fn put_suspended(&self, mut session: SuspendedSession) {
-        let key = format!("susp-{}", uuid::Uuid::new_v4().simple());
-        let (evicted_conns, evicted_waiters) = {
+    async fn put_suspended(
+        self: &Arc<Self>,
+        mut session: SuspendedSession,
+        cancellation: CancellationToken,
+        retired: oneshot::Receiver<()>,
+    ) {
+        let key = uuid::Uuid::new_v4().to_string();
+        let (idle, suspended) = {
             let mut state = self.state.lock().await;
-            if state.closed || !session.connection.is_alive() {
-                let waiters = session.pending_calls.into_values().collect();
-                (vec![session.connection], waiters)
+            if state.closed || !session.connection.is_alive() || cancellation.is_cancelled() {
+                (Vec::new(), vec![session])
             } else {
                 for call_id in session.pending_calls.keys() {
                     state.call_index.insert(call_id.clone(), key.clone());
                 }
                 session.last_used = Instant::now();
-                state.suspended.insert(key, session);
-                (evict_over_cap(&mut state), Vec::new())
+                state.suspended.insert(key.clone(), session);
+                evict_over_cap(&mut state)
             }
         };
-        fail_waiters(evicted_waiters, "Antigravity proxy shut down");
-        kill_all(evicted_conns).await;
+        let sessions = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = retired => {}
+                () = cancellation.cancelled() => {
+                    let Some(sessions) = sessions.upgrade() else { return; };
+                    let session = remove_suspended(&mut *sessions.state.lock().await, &key);
+                    retire_suspended(session.into_iter().collect(), "ACP prompt cancelled").await;
+                }
+            }
+        });
+        retire_suspended(suspended, "ACP proxy session no longer available").await;
+        kill_all(idle).await;
     }
 }
 
-fn evict_over_cap(state: &mut ProxyState) -> Vec<AcpConnection> {
-    let mut evicted = Vec::new();
+fn remove_suspended(state: &mut ProxyState, key: &str) -> Option<SuspendedSession> {
+    let session = state.suspended.remove(key)?;
+    for call_id in session.pending_calls.keys() {
+        state.call_index.remove(call_id);
+    }
+    Some(session)
+}
+
+fn evict_over_cap(state: &mut ProxyState) -> (Vec<AcpConnection>, Vec<SuspendedSession>) {
+    let mut idle = Vec::new();
+    let mut suspended = Vec::new();
     while state.idle.len() + state.suspended.len() > MAX_PROXY_SESSIONS {
-        if let Some((idx, _)) = state
+        let oldest_idle = state
             .idle
             .iter()
             .enumerate()
-            .min_by_key(|(_, session)| session.last_used)
-        {
-            evicted.push(state.idle.swap_remove(idx).connection);
-        } else {
-            break;
+            .min_by_key(|(_, s)| s.last_used);
+        let oldest_suspended = state.suspended.iter().min_by_key(|(_, s)| s.last_used);
+        if let Some((idx, _)) = oldest_idle.filter(|(_, s)| {
+            oldest_suspended.is_none_or(|(_, other)| s.last_used <= other.last_used)
+        }) {
+            idle.push(state.idle.swap_remove(idx).connection);
+        } else if let Some((key, _)) = oldest_suspended {
+            let key = key.clone();
+            suspended.extend(remove_suspended(state, &key));
         }
     }
-    evicted
+    (idle, suspended)
+}
+
+async fn retire_suspended(sessions: Vec<SuspendedSession>, reason: &str) {
+    for session in sessions {
+        let _ = tokio::time::timeout(
+            Duration::from_millis(100),
+            session
+                .connection
+                .notify("session/cancel", json!({"sessionId": session.session_id})),
+        )
+        .await;
+        fail_waiters(session.pending_calls.into_values().collect(), reason);
+        session.connection.kill().await;
+    }
 }
 
 fn drain_all(state: &mut ProxyState) -> (Vec<AcpConnection>, Vec<oneshot::Sender<Value>>) {
@@ -371,13 +435,16 @@ async fn run_inner(
     let ModelInvocation {
         call_id,
         conversation_id,
-        request,
+        mut request,
         ..
     } = invocation;
     let spec = SessionKeySpec::from_request(&request);
 
     // Path 1: Resume a suspended ACP session waiting on client MCP tool results.
-    if let Some(mut suspended) = sessions.take_suspended(&request.history).await {
+    if let Some(mut suspended) = sessions
+        .take_suspended(&conversation_id, &spec, &request.history)
+        .await
+    {
         if suspended.connection.is_alive() {
             let results = trailing_tool_results(&request.history);
             for tool_result in &results {
@@ -411,6 +478,7 @@ async fn run_inner(
             return consume_turn(
                 &sessions,
                 ActiveTurn {
+                    conversation_id,
                     connection: suspended.connection,
                     session_id: suspended.session_id,
                     spec: suspended.spec,
@@ -466,6 +534,18 @@ async fn run_inner(
         } else {
             (Vec::new(), None)
         };
+        let history = request.history;
+        let handoff_dir = pool.handoff_dir().map(std::path::Path::to_owned);
+        let archive_id = conversation_id.clone();
+        let (history, prompt) = tokio::task::spawn_blocking(move || {
+            let prompt =
+                render_messages_with_handoff(&history, handoff_dir.as_deref(), Some(&archive_id));
+            (history, prompt)
+        })
+        .await
+        .map_err(|error| Error::Provider(format!("ACP replay renderer failed: {error}")))?;
+        request.history = history;
+        let prompt = prompt?;
         let connection = pool.spawn_connection().await?;
         let session_id =
             match setup_fresh_session(&connection, pool.cwd(), &request, &mcp_servers).await {
@@ -475,11 +555,6 @@ async fn run_inner(
                     return Err(error);
                 }
             };
-        let prompt = render_messages_with_handoff(
-            &request.history,
-            pool.handoff_dir(),
-            Some(conversation_id.as_str()),
-        )?;
         (connection, session_id, tool_calls_rx, mcp_guard, prompt)
     };
 
@@ -507,6 +582,7 @@ async fn run_inner(
     consume_turn(
         &sessions,
         ActiveTurn {
+            conversation_id,
             connection,
             session_id,
             spec,
@@ -524,6 +600,7 @@ async fn run_inner(
 }
 
 struct ActiveTurn {
+    conversation_id: String,
     connection: AcpConnection,
     session_id: String,
     spec: SessionKeySpec,
@@ -619,8 +696,11 @@ async fn consume_turn(
                 }
 
                 let latest_context_used = active.latest_context_used;
+                let (retired, retired_rx) = oneshot::channel();
                 sessions
                     .put_suspended(SuspendedSession {
+                        conversation_id: active.conversation_id,
+                        _retired: retired,
                         connection: active.connection,
                         session_id: active.session_id,
                         spec: active.spec,
@@ -630,7 +710,7 @@ async fn consume_turn(
                         latest_context_used,
                         _mcp_guard: active.mcp_guard,
                         last_used: Instant::now(),
-                    })
+                    }, cancellation.clone(), retired_rx)
                     .await;
                 if let Some(used) = latest_context_used {
                     // Report live context occupancy between suspended tool
@@ -1137,7 +1217,15 @@ pub(crate) fn render_messages_with_handoff(
     if let [single] = messages {
         if single.role == Role::User {
             if let ProjectedContent::Parts(parts) = &single.content {
-                let blocks = parts_to_blocks_budgeted(parts, ACP_MAX_PROMPT_BYTES);
+                let mut blocks = parts_to_blocks(parts);
+                if text_blocks_bytes(&blocks) > ACP_MAX_PROMPT_BYTES {
+                    archive_proxy_history(handoff_dir, conversation_id, messages);
+                    cap_text_blocks_preserving_tail(
+                        &mut blocks,
+                        ACP_MAX_PROMPT_BYTES - TRUNCATED_HISTORY.len(),
+                    );
+                    blocks.insert(0, json!({"type":"text","text":TRUNCATED_HISTORY}));
+                }
                 if !blocks.is_empty() {
                     return Ok(blocks);
                 }
@@ -1148,7 +1236,7 @@ pub(crate) fn render_messages_with_handoff(
     let last_user_idx = messages.iter().rposition(|msg| {
         msg.role == Role::User && matches!(msg.content, ProjectedContent::Parts(_))
     });
-    let include_images_from = last_user_idx.unwrap_or_else(|| messages.len().saturating_sub(1));
+    let include_images_from = last_user_idx.unwrap_or(0);
 
     let verbatim = render_verbatim_slice(messages, messages.len() > 1, include_images_from);
     if verbatim.is_empty() {
@@ -1158,7 +1246,8 @@ pub(crate) fn render_messages_with_handoff(
         return Ok(verbatim);
     }
 
-    render_budgeted_blocks(messages, include_images_from, handoff_dir, conversation_id)
+    archive_proxy_history(handoff_dir, conversation_id, messages);
+    render_budgeted_blocks(messages, include_images_from, TRUNCATED_HISTORY)
 }
 
 fn render_verbatim_slice(
@@ -1168,9 +1257,17 @@ fn render_verbatim_slice(
 ) -> Vec<Value> {
     let mut blocks = Vec::new();
     let mut text = String::new();
+    let mut images = ImageBudget::default();
     for (idx, message) in messages.iter().enumerate() {
         let include_images = idx >= include_images_from;
-        append_projected_message(&mut blocks, &mut text, message, label_parts, include_images);
+        append_projected_message(
+            &mut blocks,
+            &mut text,
+            message,
+            label_parts,
+            include_images,
+            &mut images,
+        );
     }
     flush_text_block(&mut blocks, &mut text);
     blocks
@@ -1182,6 +1279,7 @@ fn append_projected_message(
     message: &ProjectedMessage,
     label_parts: bool,
     include_images: bool,
+    images: &mut ImageBudget,
 ) {
     match &message.content {
         ProjectedContent::Parts(parts) => {
@@ -1195,11 +1293,13 @@ fn append_projected_message(
                         text.push('\n');
                     }
                     ContentPart::Image { mime_type, data } => {
-                        if include_images {
-                            flush_text_block(blocks, text);
-                            blocks.push(image_block(mime_type, data));
-                        } else {
+                        if !include_images {
                             text.push_str("[earlier image omitted]\n");
+                        } else if let Some(block) = images.encode(mime_type, data) {
+                            flush_text_block(blocks, text);
+                            blocks.push(block);
+                        } else {
+                            text.push_str("[image omitted to fit ACP attachment limit]\n");
                         }
                     }
                 }
@@ -1234,11 +1334,13 @@ fn append_projected_message(
                         text.push('\n');
                     }
                     ContentPart::Image { mime_type, data } => {
-                        if include_images {
-                            flush_text_block(blocks, text);
-                            blocks.push(image_block(mime_type, data));
-                        } else {
+                        if !include_images {
                             text.push_str("[earlier image omitted]\n");
+                        } else if let Some(block) = images.encode(mime_type, data) {
+                            flush_text_block(blocks, text);
+                            blocks.push(block);
+                        } else {
+                            text.push_str("[image omitted to fit ACP attachment limit]\n");
                         }
                     }
                 }
@@ -1249,75 +1351,74 @@ fn append_projected_message(
 
 struct CompactMessage {
     text: String,
-    compacted: bool,
     had_image: bool,
+    atomic_tool_round: bool,
+    message_count: usize,
 }
 
 fn render_budgeted_blocks(
     messages: &[ProjectedMessage],
     tail_start: usize,
-    handoff_dir: Option<&std::path::Path>,
-    conversation_id: Option<&str>,
+    export_note: &str,
 ) -> Result<Vec<Value>> {
-    let transcript_path = handoff_dir
-        .and_then(|dir| write_proxy_transcript(dir, conversation_id.unwrap_or("chat"), messages));
-
     // Always pin the trailing turn verbatim so `<user_query>` and its own
     // screenshots are preserved even when the prior conversation is huge.
     let mut tail_blocks = render_verbatim_slice(&messages[tail_start..], messages.len() > 1, 0);
-    let max_tail_bytes = ACP_MAX_PROMPT_BYTES.saturating_sub(1_024);
-    cap_text_blocks_preserving_tail(&mut tail_blocks, max_tail_bytes);
-    let tail_bytes = text_blocks_bytes(&tail_blocks);
-
-    let has_summary_header = tail_start > 0 && message_contains_conversation_summary(&messages[0]);
+    let prefix = &messages[..tail_start];
+    let is_context = |m: &ProjectedMessage| m.message_id.starts_with("request-context:");
     let mut header_text = String::new();
-    if has_summary_header {
-        let header_budget = ACP_MAX_PROMPT_BYTES
-            .saturating_sub(tail_bytes)
-            .saturating_sub(512)
-            .min(MAX_SUMMARY_HEADER_BYTES);
-        if header_budget >= 256 {
-            let rendered = render_compact_message(&messages[0], false);
-            header_text = truncate_head_tail_bytes(&rendered.text, header_budget);
-        }
+    for message in [
+        prefix.iter().rfind(|m| is_context(m)),
+        prefix
+            .iter()
+            .rfind(|m| message_contains_conversation_summary(m)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let rendered = render_compact_message(message, true);
+        header_text.push_str(&truncate_head_tail_bytes(
+            &rendered.text,
+            MAX_SUMMARY_HEADER_BYTES,
+        ));
     }
-    let prefix_start = usize::from(!header_text.is_empty());
-
-    let mut prefix_items = Vec::with_capacity(tail_start.saturating_sub(prefix_start));
-    for (idx, msg) in messages[prefix_start..tail_start].iter().enumerate() {
-        let abs_idx = prefix_start + idx;
+    cap_text_blocks_preserving_tail(
+        &mut tail_blocks,
+        ACP_MAX_PROMPT_BYTES - header_text.len() - export_note.len() - 1024,
+    );
+    let tail_bytes = text_blocks_bytes(&tail_blocks);
+    let mut prefix_items = Vec::new();
+    for (abs_idx, msg) in prefix.iter().enumerate() {
+        if is_context(msg) || message_contains_conversation_summary(msg) {
+            continue;
+        }
         let is_recent = tail_start.saturating_sub(abs_idx) <= RECENT_FULL_MESSAGES;
-        prefix_items.push(render_compact_message(msg, is_recent));
+        let item = render_compact_message(msg, is_recent);
+        if matches!(msg.content, ProjectedContent::ToolResult(_)) {
+            if let Some(round) = prefix_items
+                .last_mut()
+                .filter(|round: &&mut CompactMessage| round.atomic_tool_round)
+            {
+                round.text.push_str(&item.text);
+                round.had_image |= item.had_image;
+                round.message_count += 1;
+            }
+        } else {
+            prefix_items.push(item);
+        }
     }
 
     let base_budget = ACP_MAX_PROMPT_BYTES
         .saturating_sub(tail_bytes)
-        .saturating_sub(header_text.len());
+        .saturating_sub(header_text.len() + export_note.len());
     let any_prefix_image = prefix_items.iter().any(|item| item.had_image);
     let total_prefix_bytes: usize = prefix_items.iter().map(|item| item.text.len()).sum();
 
     let (kept_texts, notice) = if total_prefix_bytes <= base_budget {
-        let any_compacted = prefix_items.iter().any(|item| item.compacted);
-        let optional_notice = if any_compacted {
-            transcript_path.as_deref().map(|path| {
-                format!(
-                    "[Note: Older tool outputs were shortened to fit the ACP prompt limit; complete lossless transcript saved at: {}]\n",
-                    path.display()
-                )
-            })
-        } else {
-            None
-        }
-        .filter(|note| total_prefix_bytes + note.len() <= base_budget)
-        .unwrap_or_default();
         let texts: Vec<String> = prefix_items.into_iter().map(|item| item.text).collect();
-        (texts, optional_notice)
+        (texts, String::new())
     } else {
-        let max_notice = format_omission_notice(
-            prefix_items.len(),
-            any_prefix_image,
-            transcript_path.as_deref(),
-        );
+        let max_notice = format_omission_notice(prefix.len(), any_prefix_image);
         let pack_budget = base_budget.saturating_sub(max_notice.len());
         let mut kept_indices = Vec::new();
         let mut kept_rev = Vec::new();
@@ -1327,7 +1428,7 @@ fn render_budgeted_blocks(
                 used += item.text.len();
                 kept_rev.push(item.text.clone());
                 kept_indices.push(idx);
-            } else if kept_rev.is_empty() && pack_budget >= 512 {
+            } else if kept_rev.is_empty() && !item.atomic_tool_round && pack_budget >= 512 {
                 let trimmed = truncate_head_tail_bytes(&item.text, pack_budget);
                 kept_rev.push(trimmed);
                 kept_indices.push(idx);
@@ -1338,7 +1439,10 @@ fn render_budgeted_blocks(
         }
         kept_rev.reverse();
         let first_kept = kept_indices.into_iter().min().unwrap_or(prefix_items.len());
-        let omitted_count = first_kept;
+        let omitted_count = prefix_items[..first_kept]
+            .iter()
+            .map(|item| item.message_count)
+            .sum();
         let omitted_image = prefix_items[..first_kept].iter().any(|item| item.had_image);
         let kept_already_has_image_marker = kept_rev
             .iter()
@@ -1347,7 +1451,6 @@ fn render_budgeted_blocks(
             format_omission_notice(
                 omitted_count,
                 omitted_image && !kept_already_has_image_marker,
-                transcript_path.as_deref(),
             )
         } else {
             String::new()
@@ -1379,6 +1482,7 @@ fn render_budgeted_blocks(
     if !header_text.is_empty() {
         pending_text.push_str(&header_text);
     }
+    pending_text.push_str(export_note);
     if !notice.is_empty() {
         pending_text.push_str(&notice);
     }
@@ -1408,7 +1512,6 @@ fn render_budgeted_blocks(
 
 fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> CompactMessage {
     let mut text = String::new();
-    let mut compacted = false;
     let mut had_image = false;
     let text_char_limit = if is_recent {
         usize::MAX
@@ -1427,8 +1530,8 @@ fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> Compac
             for part in parts {
                 match part {
                     ContentPart::Text { text: chunk } => {
-                        let (formatted, trimmed) = truncate_head_tail_chars(chunk, text_char_limit);
-                        compacted |= trimmed;
+                        let (formatted, _) = truncate_head_tail_chars(chunk, text_char_limit);
+
                         text.push_str(&formatted);
                         text.push('\n');
                     }
@@ -1444,19 +1547,19 @@ fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> Compac
         } => {
             text.push_str("[Assistant]\n");
             if !reply.is_empty() {
-                let (formatted, trimmed) = truncate_head_tail_chars(reply, text_char_limit);
-                compacted |= trimmed;
+                let (formatted, _) = truncate_head_tail_chars(reply, text_char_limit);
+
                 text.push_str(&formatted);
                 text.push('\n');
             }
             for call in calls {
                 let raw_args = serde_json::to_string(&call.arguments).unwrap_or_default();
-                let (args, trimmed) = if is_recent {
+                let (args, _) = if is_recent {
                     (raw_args, false)
                 } else {
                     truncate_chars_with_ellipsis(&raw_args, OLD_TOOL_ARGS_MAX_CHARS)
                 };
-                compacted |= trimmed;
+
                 text.push_str(&format!(
                     "[Tool call {} ({}): {}]\n",
                     call.name, call.call_id, args
@@ -1464,9 +1567,8 @@ fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> Compac
             }
         }
         ProjectedContent::ToolResult(result) => {
-            let (content, trimmed) =
-                truncate_head_tail_chars(&result.content, tool_result_char_limit);
-            compacted |= trimmed;
+            let (content, _) = truncate_head_tail_chars(&result.content, tool_result_char_limit);
+
             text.push_str(&format!(
                 "[Tool result {} ({}) error={}]: {}\n",
                 result.name, result.call_id, result.is_error, content
@@ -1474,9 +1576,9 @@ fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> Compac
             for part in &result.provider_parts {
                 match part {
                     ContentPart::Text { text: chunk } => {
-                        let (formatted, trimmed) =
+                        let (formatted, _) =
                             truncate_head_tail_chars(chunk, tool_result_char_limit);
-                        compacted |= trimmed;
+
                         text.push_str(&formatted);
                         text.push('\n');
                     }
@@ -1491,27 +1593,18 @@ fn render_compact_message(message: &ProjectedMessage, is_recent: bool) -> Compac
 
     CompactMessage {
         text,
-        compacted,
         had_image,
+        atomic_tool_round: matches!(&message.content, ProjectedContent::Assistant { calls, .. } if !calls.is_empty()),
+        message_count: 1,
     }
 }
 
-fn format_omission_notice(
-    omitted: usize,
-    include_image_note: bool,
-    transcript_path: Option<&std::path::Path>,
-) -> String {
+fn format_omission_notice(omitted: usize, include_image_note: bool) -> String {
     let mut note = format!(
         "[Earlier conversation history omitted ({omitted} messages) to stay under ACP prompt limit"
     );
     if include_image_note {
         note.push_str("; [earlier image omitted]");
-    }
-    if let Some(path) = transcript_path {
-        note.push_str(&format!(
-            "; complete lossless transcript saved at: {}",
-            path.display()
-        ));
     }
     note.push_str("]\n");
     note
@@ -1522,16 +1615,32 @@ fn message_contains_conversation_summary(message: &ProjectedMessage) -> bool {
         return false;
     };
     parts.iter().any(|part| match part {
-        ContentPart::Text { text } => text.contains("<conversation_summary>"),
+        ContentPart::Text { text } => {
+            message.role == Role::User
+                && text.trim().starts_with("<conversation_summary>")
+                && text.trim().ends_with("</conversation_summary>")
+        }
         ContentPart::Image { .. } => false,
     })
 }
 
+fn archive_proxy_history(
+    dir: Option<&std::path::Path>,
+    conversation_id: Option<&str>,
+    messages: &[ProjectedMessage],
+) {
+    if let Some(dir) = dir {
+        if let Err(error) = write_proxy_transcript(dir, messages) {
+            tracing::warn!(?conversation_id, %error, "failed to archive truncated ACP proxy replay");
+        }
+    }
+}
+
 fn write_proxy_transcript(
     handoff_dir: &std::path::Path,
-    conversation_id: &str,
     messages: &[ProjectedMessage],
-) -> Option<std::path::PathBuf> {
+) -> Result<()> {
+    use std::io::Write;
     let mut sections = Vec::new();
     for (idx, message) in messages.iter().enumerate() {
         let turn = idx + 1;
@@ -1540,11 +1649,13 @@ fn write_proxy_transcript(
                 let mut body = Vec::new();
                 for part in parts {
                     match part {
-                        ContentPart::Text { text } if !text.trim().is_empty() => {
-                            body.push(text.trim().to_owned());
+                        ContentPart::Text { text } => {
+                            body.push(text.to_owned());
                         }
-                        ContentPart::Image { .. } => body.push("[image]".to_owned()),
-                        _ => {}
+                        ContentPart::Image { mime_type, data } => body.push(format!(
+                            "![Image](data:{mime_type};base64,{})",
+                            STANDARD.encode(data)
+                        )),
                     }
                 }
                 if !body.is_empty() {
@@ -1558,7 +1669,7 @@ fn write_proxy_transcript(
             ProjectedContent::Assistant { text, calls, .. } => {
                 let mut body = Vec::new();
                 if !text.trim().is_empty() {
-                    body.push(text.trim().to_owned());
+                    body.push(text.to_owned());
                 }
                 for call in calls {
                     let args = serde_json::to_string_pretty(&call.arguments)
@@ -1576,94 +1687,71 @@ fn write_proxy_transcript(
                 let flag = if result.is_error { " [ERROR]" } else { "" };
                 let mut body = format!(
                     "### Tool Result {} ({}){}\n{}",
-                    result.name,
-                    result.call_id,
-                    flag,
-                    result.content.trim()
+                    result.name, result.call_id, flag, result.content
                 );
                 for part in &result.provider_parts {
                     match part {
-                        ContentPart::Text { text } if !text.trim().is_empty() => {
+                        ContentPart::Text { text } => {
                             body.push_str("\n\n");
-                            body.push_str(text.trim());
+                            body.push_str(text);
                         }
-                        ContentPart::Image { .. } => body.push_str("\n\n[image]"),
-                        _ => {}
+                        ContentPart::Image { mime_type, data } => body.push_str(&format!(
+                            "\n\n![Image](data:{mime_type};base64,{})",
+                            STANDARD.encode(data)
+                        )),
                     }
                 }
                 sections.push(body);
             }
         }
     }
-    if sections.is_empty() {
-        return None;
-    }
-    std::fs::create_dir_all(handoff_dir).ok()?;
-    let slug: String = conversation_id
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .take(48)
-        .collect();
-    let slug = if slug.is_empty() { "chat" } else { &slug };
-    let mut index = 1usize;
-    let path = loop {
-        let candidate = handoff_dir.join(format!("{slug}-proxy-{index}.md"));
-        if !candidate.exists() {
-            break candidate;
-        }
-        index += 1;
-    };
-    let markdown = format!(
-        "# Conversation Handoff Transcript\n\nLossless history exported for ACP replay.\n\n{}\n",
+    std::fs::create_dir_all(handoff_dir)?;
+    // Retain only the latest diagnostic export; concurrent renders replace it
+    // atomically and no request depends on the archive being available.
+    let mut file = tempfile::NamedTempFile::new_in(handoff_dir)?;
+    write!(
+        file,
+        "# ACP Proxy Replay (local diagnostic archive)\n\n{}\n",
         sections.join("\n\n---\n\n")
-    );
-    std::fs::write(&path, markdown).ok()?;
-    Some(path)
-}
-
-fn parts_to_blocks_budgeted(parts: &[ContentPart], max_text_bytes: usize) -> Vec<Value> {
-    let total_text_bytes: usize = parts
-        .iter()
-        .filter_map(|part| match part {
-            ContentPart::Text { text } if !text.is_empty() => Some(text.len()),
-            _ => None,
-        })
-        .sum();
-    let mut blocks = parts_to_blocks(parts);
-    if total_text_bytes > max_text_bytes {
-        cap_text_blocks_preserving_tail(&mut blocks, max_text_bytes);
-    }
-    blocks
+    )?;
+    file.persist(handoff_dir.join("latest-proxy-replay.md"))
+        .map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn cap_text_blocks_preserving_tail(blocks: &mut Vec<Value>, max_bytes: usize) {
-    let mut remaining = max_bytes;
-    let mut keep = vec![true; blocks.len()];
-    for (idx, block) in blocks.iter_mut().enumerate().rev() {
-        if block.get("type").and_then(Value::as_str) != Some("text") {
-            continue;
-        }
-        let Some(text) = block.get("text").and_then(Value::as_str) else {
-            continue;
-        };
-        if text.len() <= remaining {
-            remaining -= text.len();
-        } else if remaining > 0 {
-            let capped = truncate_head_tail_bytes(text, remaining);
-            *block = json!({"type": "text", "text": capped});
-            remaining = 0;
-        } else {
-            keep[idx] = false;
-        }
+    let total = text_blocks_bytes(blocks);
+    if total <= max_bytes {
+        return;
     }
-    let mut iter = keep.into_iter();
-    blocks.retain(|_| iter.next().unwrap_or(true));
+    const GAP: &str = "\n...[truncated]...\n";
+    let head = max_bytes.saturating_sub(GAP.len()) * 3 / 10;
+    let tail = total - max_bytes.saturating_sub(GAP.len() + head);
+    let mut offset = 0;
+    let mut gap = Some(GAP);
+    blocks.retain_mut(|block| {
+        let Some(text) = block.get("text").and_then(Value::as_str) else {
+            return true;
+        };
+        let start = offset;
+        offset += text.len();
+        if offset <= head || start >= tail {
+            return true;
+        }
+        let first = floor_char_boundary(text, head.saturating_sub(start).min(text.len()));
+        let last = ceil_char_boundary(text, tail.saturating_sub(start).min(text.len()));
+        let kept = format!(
+            "{}{}{}",
+            &text[..first],
+            gap.take().unwrap_or(""),
+            &text[last..]
+        );
+        if kept.is_empty() {
+            return false;
+        }
+        block["text"] = Value::String(kept);
+        true
+    });
 }
 
 fn text_blocks_bytes(blocks: &[Value]) -> usize {
@@ -1756,6 +1844,24 @@ fn flush_text_block(blocks: &mut Vec<Value>, text: &mut String) {
     }
 }
 
+#[derive(Default)]
+struct ImageBudget {
+    count: usize,
+    bytes: usize,
+}
+
+impl ImageBudget {
+    fn encode(&mut self, mime_type: &str, data: &[u8]) -> Option<Value> {
+        let bytes = data.len().div_ceil(3).saturating_mul(4);
+        if self.count >= MAX_INLINE_IMAGES || bytes > MAX_INLINE_IMAGE_BYTES - self.bytes {
+            return None;
+        }
+        self.count += 1;
+        self.bytes += bytes;
+        Some(image_block(mime_type, data))
+    }
+}
+
 fn image_block(mime_type: &str, data: &[u8]) -> Value {
     json!({
         "type": "image",
@@ -1766,13 +1872,16 @@ fn image_block(mime_type: &str, data: &[u8]) -> Value {
 
 fn parts_to_blocks(parts: &[ContentPart]) -> Vec<Value> {
     let mut blocks = Vec::new();
+    let mut images = ImageBudget::default();
     for part in parts {
         match part {
             ContentPart::Text { text } if !text.is_empty() => {
                 blocks.push(json!({"type": "text", "text": text}));
             }
             ContentPart::Image { mime_type, data } => {
-                blocks.push(image_block(mime_type, data));
+                blocks.push(images.encode(mime_type, data).unwrap_or_else(
+                    || json!({"type":"text", "text":"[image omitted to fit ACP attachment limit]"}),
+                ));
             }
             _ => {}
         }
