@@ -1,8 +1,8 @@
 //! Routes Cursor metadata calls according to the supplied authentication token.
 use axum::{
-    body::{to_bytes, Body},
+    body::Body,
     extract::{Extension, Request},
-    http::{header, HeaderValue, Response},
+    http::Response,
 };
 use prost::Message;
 
@@ -11,6 +11,10 @@ use crate::{
     cursor::protocol::proto::agent::v1 as agent,
     local_app, Result,
 };
+
+#[path = "../protocol/respond.rs"]
+pub(super) mod respond;
+use respond::{consume_body, proto};
 
 #[derive(Clone, Copy, PartialEq, Message)]
 struct EmptyResponse {}
@@ -56,31 +60,9 @@ async fn route<M: Message>(
     let local = local_app::request_uses_local_cursor_token(request.headers());
     if local {
         consume_body(request).await?;
-        return Ok(proto(mock));
+        return proto(mock);
     }
     proxy::forward(Extension(proxy.clone()), request).await
-}
-
-async fn consume_body(request: Request<Body>) -> Result<()> {
-    to_bytes(request.into_body(), usize::MAX)
-        .await
-        .map_err(|error| crate::Error::Protocol(format!("cannot read request body: {error}")))?;
-    Ok(())
-}
-
-fn proto(message: impl Message) -> Response<Body> {
-    let body = message.encode_to_vec();
-    let length = body.len();
-    let mut response = Response::new(Body::from(body));
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/proto"),
-    );
-    response.headers_mut().insert(
-        header::CONTENT_LENGTH,
-        HeaderValue::from_str(&length.to_string()).expect("body length is valid"),
-    );
-    response
 }
 
 #[cfg(test)]
@@ -90,7 +72,10 @@ mod tests {
         Arc,
     };
 
-    use axum::body::{to_bytes, Bytes};
+    use axum::{
+        body::{to_bytes, Bytes},
+        http::header,
+    };
     use futures_util::stream;
 
     use super::*;
@@ -111,7 +96,7 @@ mod tests {
 
     #[tokio::test]
     async fn empty_unary_mock_is_bare_protobuf_without_connect_frame() {
-        let response = proto(EmptyResponse {});
+        let response = proto(EmptyResponse {}).unwrap();
         assert_eq!(response.headers()[header::CONTENT_LENGTH], "0");
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert!(body.is_empty());

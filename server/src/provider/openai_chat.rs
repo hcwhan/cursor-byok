@@ -3,12 +3,11 @@ use std::collections::BTreeMap;
 
 use async_stream::try_stream;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
 
 use crate::{
-    config::ProviderConfig,
+    config::{ProviderConfig, ProviderKind},
     model::{
         ContentPart, ModelInvocation, ModelLatency, ProjectedContent, ProjectedMessage, Role,
         ToolCallContent, Usage,
@@ -17,11 +16,8 @@ use crate::{
 };
 
 use super::{
-    apply_body_allowlist, apply_openai_prompt_cache_key,
-    attempt::{send_once, Attempt},
-    map_sse_error, merge_extra_params, provider_event_error,
-    recorder::recorded_headers,
-    CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
+    apply_body_allowlist, apply_openai_prompt_cache_key, attempt::Attempt, event_json,
+    merge_extra_params, send_json, sse_events, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
 #[derive(Default)]
@@ -119,26 +115,7 @@ fn merge_fields(target: &mut Map<String, Value>, patch: Map<String, Value>) {
     }
 }
 
-pub struct OpenAiChatProvider {
-    client: reqwest::Client,
-    config: ProviderConfig,
-    recorder: Option<CallRecorder>,
-}
-
-impl OpenAiChatProvider {
-    pub fn new(client: reqwest::Client, config: ProviderConfig) -> Self {
-        Self {
-            client,
-            config,
-            recorder: None,
-        }
-    }
-
-    pub fn with_recorder(mut self, recorder: Option<CallRecorder>) -> Self {
-        self.recorder = recorder;
-        self
-    }
-}
+http_provider!(OpenAiChatProvider);
 
 impl Provider for OpenAiChatProvider {
     fn stream(
@@ -160,44 +137,23 @@ impl Provider for OpenAiChatProvider {
             );
             let messages = openai_chat_messages(&request.prompt.instructions, &request.history)?;
             let mut body = json!({
-                "model": request.model.model_id,
-                "messages": messages,
+                "model": request.model.model_id, "messages": null,
                 "stream": true,
                 "stream_options": {"include_usage": true}
             });
+            body["messages"] = Value::Array(messages);
             if !request.prompt.tools.is_empty() {
-                body["tools"] = json!(request.prompt.tools.iter().map(|tool| json!({"type":"function","function":{
+                body["tools"] = Value::Array(request.prompt.tools.iter().map(|tool| json!({"type":"function","function":{
                     "name": tool.name, "description": tool.description, "parameters": tool.parameters
-                }})).collect::<Vec<_>>());
+                }})).collect());
             }
             apply_model(&mut body, &request.model, &config)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, &conversation_id)?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
-            let request_headers = recorded_headers(&config, &[("content-type", "application/json")]);
-            if let Some(recorder) = &recorder {
-                recorder.request(request_headers.clone(), &body).await?;
-            }
-            let attempt = send_once(
-                "OpenAI Chat",
-                || client.post(&config.request_url)
-                    .bearer_auth(&config.api_key).headers(config.custom_headers.clone()).json(&body),
-                &cancellation,
-                recorder.as_ref(),
-            ).await?;
+            let attempt = send_json(ProviderKind::OpenAiChat, &client, &config, &body, &cancellation, recorder.as_ref()).await?;
             let Attempt::Response(response) = attempt else { return };
             yield ModelEvent::Start { model_call_id: call_id };
-            let chunk_recorder = recorder.clone();
-            let chunks = response.bytes_stream()
-                .map(|chunk| chunk.map_err(Error::from))
-                .then(move |chunk| {
-                    let recorder = chunk_recorder.clone();
-                    async move {
-                        let chunk = chunk?;
-                        if let Some(recorder) = recorder { recorder.response_chunk(&chunk).await?; }
-                        Ok::<_, Error>(chunk)
-                    }
-                });
-            let source = chunks.eventsource();
+            let source = sse_events("OpenAI Chat", response, recorder.as_ref());
             futures_util::pin_mut!(source);
             let mut text_open = false;
             let mut thinking_open = false;
@@ -209,38 +165,23 @@ impl Provider for OpenAiChatProvider {
             let mut final_usage = None;
             let mut finish = None;
             let mut saw_done_marker = false;
-            let mut loop_iteration: u64 = 0;
+            let mut iteration = 0u64;
             loop {
-                loop_iteration += 1;
+                iteration += 1;
                 let event = tokio::select! {
                     _ = cancellation.cancelled() => {
-                        tracing::debug!(
-                            iteration = loop_iteration,
-                            saw_done_marker,
-                            tool_count = tools.len(),
-                            "OpenAI Chat stream cancelled"
-                        );
+                        tracing::debug!(iteration, saw_done_marker, tool_count = tools.len(), "OpenAI Chat stream cancelled");
                         return;
                     }
                     event = source.next() => event,
                 };
                 let Some(event) = event else {
-                    tracing::debug!(
-                        iteration = loop_iteration,
-                        saw_done_marker,
-                        "OpenAI Chat SSE stream ended"
-                    );
+                    tracing::debug!(iteration, saw_done_marker, "OpenAI Chat SSE stream ended");
                     break;
                 };
-                let event = event.map_err(|error| {
-                    tracing::debug!(iteration = loop_iteration, error = %error, "OpenAI Chat SSE event failed");
-                    map_sse_error("OpenAI Chat", error)
-                })?;
+                let event = event.inspect_err(|_| tracing::debug!(iteration, "OpenAI Chat SSE event failed"))?;
                 if event.data == "[DONE]" { saw_done_marker = true; break; }
-                let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("OpenAI Chat", &value) {
-                    Err(error)?;
-                }
+                let value = event_json("OpenAI Chat", &event.data)?;
                 if let Some(usage) = value.get("usage").filter(|value| !value.is_null()) {
                     final_usage = Some(openai_usage(usage));
                 }
@@ -273,22 +214,18 @@ impl Provider for OpenAiChatProvider {
             }
             if thinking_open { yield ModelEvent::ThinkingEnd; }
             if text_open { yield ModelEvent::TextEnd; }
-            for (index, tool) in &mut tools {
+            let saw_tool = !tools.is_empty();
+            for (index, tool) in tools {
                 if !tool.started {
                     if tool.name.is_empty() {
                         Err(Error::Provider("OpenAI Chat tool call is missing name".into()))?;
                     }
-                    if tool.call_id.is_empty() {
-                        tool.call_id = format!("call-{index}");
-                    }
-                    tool.started = true;
-                    yield ModelEvent::ToolCallStart { index: *index, call_id: tool.call_id.clone(), name: tool.name.clone() };
+                    let call_id = if tool.call_id.is_empty() { format!("call-{index}") } else { tool.call_id };
+                    yield ModelEvent::ToolCallStart { index, call_id, name: tool.name };
                 }
-                let delta = std::mem::take(&mut tool.arguments).finish(finish.is_some_and(ChatFinish::interrupted))?;
-                if !delta.is_empty() {
-                    yield ModelEvent::ToolCallArgumentsDelta { index: *index, delta };
-                }
-                yield ModelEvent::ToolCallEnd { index: *index };
+                let delta = tool.arguments.finish(finish.is_some_and(ChatFinish::interrupted))?;
+                if !delta.is_empty() { yield ModelEvent::ToolCallArgumentsDelta { index, delta }; }
+                yield ModelEvent::ToolCallEnd { index };
             }
             if let Some(usage) = final_usage { yield ModelEvent::Usage(usage); }
             if !reasoning.is_empty() {
@@ -299,7 +236,7 @@ impl Provider for OpenAiChatProvider {
             }
             let finish = finish.or(saw_done_marker.then_some(ChatFinish::Stop))
                 .ok_or_else(|| Error::Provider("OpenAI Chat stream ended without finish_reason".into()))?;
-            yield ModelEvent::Done(finish.resolve(!tools.is_empty()));
+            yield ModelEvent::Done(finish.resolve(saw_tool));
         })
     }
 }

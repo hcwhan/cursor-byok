@@ -11,6 +11,7 @@ import { PageContent } from "../../shell/layout/PageContent";
 import { AcpPage, acpGroupName, acpSummary, useAcpCatalog } from "./AcpProvider";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { MagpiePage, magpieGroupName, magpieSummary, useMagpieCatalog } from "./MagpieProvider";
+import { ProviderWorkbench } from "./ProviderWorkbench";
 import { ProviderList, protocolLabel } from "./ProviderList";
 import { ProviderPage } from "./ProviderPage";
 import { ProviderIcon, ProviderTitle } from "./ProviderParts";
@@ -56,7 +57,7 @@ export function CursorSettingsPage() {
   const activeModelTests = useRef(new Map<string, { testId: string; controller: AbortController; cancelling: boolean }>());
   const caReady = cursorHarness?.ca === "ready";
   const cursorTakenOver = cursorHarness?.settings_applied ?? false;
-  const takeoverLabel = cursorTakenOver ? t("关闭接管Cursor") : t("开启接管Cursor");
+  const takeoverLabel = cursorTakenOver ? t("关闭接管 Grok Build") : t("开启接管 Grok Build");
   const pluginModels = configuredPluginModels(plugins);
   const testTargets = [
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
@@ -378,7 +379,7 @@ export function CursorSettingsPage() {
       ? <ProviderTitle icon={<ProviderIcon provider={opened} size="0.9em" />} name={opened.name}
         detail={[opened.kind === "manual" && opened.host !== opened.name ? opened.host : null, protocolLabel(opened), t("{count} 个模型", { count: opened.models.length })].filter(Boolean).join(" · ")}
         onBack={() => open(null)} />
-      : "Cursor";
+      : "Grok Build";
   const openedTargets = opened && opened !== MAGPIE_PROVIDER && opened !== ACP_PROVIDER
     ? opened.kind === "manual" ? opened.models : opened.models.map(model => ({ model_hash: model.id, display_name: model.displayName }))
     : [];
@@ -389,6 +390,7 @@ export function CursorSettingsPage() {
   </TooltipTrigger>;
 
   return <>
+    <ProviderWorkbench models={models} targets={testTargets}/>
     <PageActions position="left">
       <div className={styles.takeoverActions}>
         <span className={styles.takeoverStatus}>{cursorTakenOver ? t("已接管") : t("未接管")}</span>
@@ -421,7 +423,7 @@ export function CursorSettingsPage() {
     <PageContent title={title} sections={[{ key: `cursor-settings:${openKey ?? "list"}`, estimatedHeight: estimatedModelHeight, content }]} />
     <ConfirmDialog
       open={confirmDisableTakeover}
-      title={t("关闭接管Cursor？")}
+      title={t("关闭接管 Grok Build？")}
       cancelLabel={t("取消")}
       confirmLabel={t("关闭接管")}
       onCancel={() => setConfirmDisableTakeover(false)}
@@ -430,7 +432,7 @@ export function CursorSettingsPage() {
         void appStore.setCursorEnabled(false);
       }}
     >
-      <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
+      <p>{t("关闭后将移除 Grok Build 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
     </ConfirmDialog>
     <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || savingAndTesting} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || savingAndTesting} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
@@ -442,7 +444,7 @@ export function CursorSettingsPage() {
     </ConfirmDialog>
     <Modal open={settingsGroup !== null} title={t("供应商设置")} busy={groupSettingsBusy || cursorBusy} onClose={() => setSettingsGroup(null)} onSubmit={() => void saveGroupSettings()} submitLabel={t("保存")}>
       {settingsGroup && <div className={styles.editor}>
-        <FormField label={t("供应商名称")} hint={t("应用于该供应商下的全部模型，并作为 Cursor 模型选择器中的徽章标签；清空则恢复显示服务器域名。")}>
+        <FormField label={t("供应商名称")} hint={t("应用于该供应商下的全部模型，并作为 Grok Build 模型选择器中的徽章标签；清空则恢复显示服务器域名。")}>
           <TextInput placeholder={settingsGroup.host} value={groupNameDraft} onChange={(event) => setGroupNameDraft(event.target.value)} />
         </FormField>
         <FormField label={t("服务器地址")} hint={t("修改后应用于该供应商下的全部模型；留空保持各模型现有配置不变。")}>

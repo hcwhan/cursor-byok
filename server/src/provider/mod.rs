@@ -1,9 +1,35 @@
 //! Defines the provider interface and exports provider implementations.
+macro_rules! http_provider {
+    ($name:ident) => {
+        pub struct $name {
+            client: reqwest::Client,
+            config: std::sync::Arc<crate::config::ProviderConfig>,
+            recorder: Option<super::CallRecorder>,
+        }
+
+        impl $name {
+            pub fn new(client: reqwest::Client, config: crate::config::ProviderConfig) -> Self {
+                Self {
+                    client,
+                    config: std::sync::Arc::new(config),
+                    recorder: None,
+                }
+            }
+
+            pub fn with_recorder(mut self, recorder: Option<super::CallRecorder>) -> Self {
+                self.recorder = recorder;
+                self
+            }
+        }
+    };
+}
+
 pub mod acp;
 mod anthropic;
 mod attempt;
 mod compat;
 mod event;
+pub mod fault;
 pub(crate) mod images;
 pub(crate) mod magpie;
 mod normalize;
@@ -53,6 +79,92 @@ pub trait Provider: Send + Sync {
         invocation: ModelInvocation,
         cancellation: CancellationToken,
     ) -> ProviderStream;
+}
+
+/// Record and send one request. Retry decisions remain with the adapter that understands the dialect.
+async fn send_json(
+    kind: crate::config::ProviderKind,
+    client: &reqwest::Client,
+    config: &crate::config::ProviderConfig,
+    body: &serde_json::Value,
+    cancel: &CancellationToken,
+    recorder: Option<&CallRecorder>,
+) -> Result<attempt::Attempt> {
+    use crate::config::ProviderKind;
+    let (label, defaults): (_, &[(&str, &str)]) = match kind {
+        ProviderKind::OpenAiChat => ("OpenAI Chat", &[("content-type", "application/json")]),
+        ProviderKind::OpenAiResponses => {
+            ("OpenAI Responses", &[("content-type", "application/json")])
+        }
+        ProviderKind::Anthropic => (
+            "Anthropic",
+            &[
+                ("content-type", "application/json"),
+                ("anthropic-version", "2023-06-01"),
+            ],
+        ),
+    };
+    if let Some(recorder) = recorder {
+        let headers = if recorder.detailed() {
+            recorder::recorded_headers(config, defaults)
+        } else {
+            serde_json::Value::Null
+        };
+        recorder.request(headers, body).await?;
+    }
+    attempt::send_once(
+        label,
+        || {
+            let post = client.post(&config.request_url);
+            let post = match kind {
+                ProviderKind::Anthropic => post
+                    .header("x-api-key", &config.api_key)
+                    .header("anthropic-version", "2023-06-01"),
+                _ => post.bearer_auth(&config.api_key),
+            };
+            post.headers(config.custom_headers.clone()).json(body)
+        },
+        cancel,
+        recorder,
+    )
+    .await
+}
+
+fn sse_events<'a>(
+    label: &'static str,
+    response: reqwest::Response,
+    recorder: Option<&'a CallRecorder>,
+) -> impl Stream<Item = Result<eventsource_stream::Event>> + 'a {
+    use eventsource_stream::Eventsource;
+    use futures_util::StreamExt;
+    let chunks = async_stream::try_stream! {
+        let mut source = response.bytes_stream();
+        while let Some(chunk) = source.next().await {
+            let mut chunk = chunk?;
+            if let Some(recorder) = recorder {
+                recorder.response_bytes(&chunk).await?;
+            }
+            // The SSE parser copies its remaining buffer after each line. Feed bounded
+            // views of dense reads without splitting a long line or inventing wire chunks.
+            const WINDOW: usize = 1024;
+            while chunk.len() > WINDOW {
+                let Some(n) = chunk[WINDOW..].iter().position(|b| matches!(b, b'\n' | b'\r')) else { break };
+                yield chunk.split_to(WINDOW + n + 1);
+            }
+            if !chunk.is_empty() { yield chunk; }
+        }
+    };
+    chunks
+        .eventsource()
+        .map(move |event| event.map_err(|e| map_sse_error(label, e)))
+}
+
+fn event_json(label: &str, data: &str) -> Result<serde_json::Value> {
+    let value = serde_json::from_str(data)?;
+    match provider_event_error(label, &value) {
+        Some(error) => Err(error),
+        None => Ok(value),
+    }
 }
 
 fn map_sse_error(
@@ -478,6 +590,38 @@ mod tests {
             let vendor = sent_body(kind, "deepseek-flash", "conversation-a").await;
             assert!(vendor.get("prompt_cache_key").is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn dense_multiline_events_keep_utf8_crlf_and_last_event_id_across_network_chunks() {
+        let long = "界".repeat(700);
+        let wire = format!(
+            ":{}\r\nid: 7\r\nevent: text\r\ndata: {long}\r\ndata: tail\r\n\r\ndata: [DONE]\r\n\r\n",
+            "x".repeat(1500)
+        );
+        let cr = wire.find('\r').unwrap() + 1;
+        let mid_character = wire.find('界').unwrap() + 1;
+        let raw = bytes::Bytes::from(wire);
+        let pieces = [
+            raw.slice(..cr),
+            raw.slice(cr..mid_character),
+            raw.slice(mid_character..),
+        ];
+        let body = reqwest::Body::wrap_stream(futures_util::stream::iter(
+            pieces.map(Ok::<_, std::io::Error>),
+        ));
+        let response = reqwest::Response::from(axum::http::Response::new(body));
+        let events: Vec<_> = sse_events("fixture", response, None)
+            .try_collect()
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!((&*events[0].event, &*events[0].id), ("text", "7"));
+        assert_eq!(events[0].data, format!("{long}\ntail"));
+        assert_eq!(
+            (&*events[1].event, &*events[1].id, &*events[1].data),
+            ("message", "7", "[DONE]")
+        );
     }
 
     #[test]

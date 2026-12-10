@@ -142,25 +142,27 @@ function symbolColumns(vscode, doc, line, text, symbol) {
 
 // --- result formatting -------------------------------------------------------
 
-async function readLineText(vscode, uri, line, cache) {
-  const key = uri.toString();
-  if (!cache.has(key)) {
-    let lines;
-    try {
-      // On a workspace extension host the document's fsPath is always a local
-      // path, including vscode-remote files, so fs reads work for file results.
-      lines = fs.readFileSync(uri.fsPath, 'utf8').split(/\r?\n/);
-    } catch {
-      try {
-        const doc = await vscode.workspace.openTextDocument(uri);
-        lines = Array.from({ length: doc.lineCount }, (_, i) => doc.lineAt(i).text);
-      } catch {
-        lines = null;
-      }
-    }
-    cache.set(key, lines);
+async function readLineText(vscode, uri, line, pending, open, recent) {
+  const key = uri.toString(), doc = open.get(key);
+  if (doc) {
+    if (line >= doc.lineCount) return undefined;
+    const id = key + ':' + line;
+    const old = recent.get(id);
+    recent.delete(id);
+    const entry = old?.doc.deref() === doc && old.version === doc.version
+      ? old : { doc: new WeakRef(doc), version: doc.version, text: doc.lineAt(line).text };
+    // Cache only small snippets; document identity also changes on close/reopen.
+    if (entry.text.length <= 4096) recent.set(id, entry);
+    if (recent.size > 512) recent.delete(recent.keys().next().value);
+    return entry.text;
   }
-  return cache.get(key)?.[line];
+  if (!pending.has(key)) {
+    pending.set(key, fs.promises.readFile(uri.fsPath, 'utf8')
+      .then(text => text.split(/\r?\n/))
+      .catch(() => vscode.workspace.openTextDocument(uri).catch(() => null)));
+  }
+  const source = await pending.get(key);
+  return Array.isArray(source) ? source[line] : source && line < source.lineCount ? source.lineAt(line).text : undefined;
 }
 
 function displayPath(ctx, uri) {
@@ -176,14 +178,14 @@ async function formatLocations(vscode, ctx, results) {
   const total = results.length;
   const shown = results.slice(0, MAX_RESULTS);
   const cache = new Map();
-  const lines = [];
-  for (const result of shown) {
+  const open = new Map((vscode.workspace.textDocuments ?? []).map(doc => [doc.uri.toString(), doc]));
+  const lines = await Promise.all(shown.map(async result => {
     const uri = result.targetUri ?? result.uri;
     const range = result.targetSelectionRange ?? result.range ?? result.targetRange;
     const line = range.start.line + 1;
-    const text = (await readLineText(vscode, uri, range.start.line, cache))?.trim();
-    lines.push(`${displayPath(ctx, uri)}:${line}${text ? `\t${text}` : ''}`);
-  }
+    const text = (await readLineText(vscode, uri, range.start.line, cache, open, ctx.recent))?.trim();
+    return `${displayPath(ctx, uri)}:${line}${text ? `\t${text}` : ''}`;
+  }));
   const header = total > MAX_RESULTS
     ? `${total} results, truncated to the first ${MAX_RESULTS}:`
     : `${total} result${total === 1 ? '' : 's'}:`;
@@ -238,9 +240,14 @@ async function navigate(vscode, ctx, name, { file_path: filePath, line, symbol }
     throw new ToolError(`${relPath}:${line} does not contain "${symbol}". Line text: ${text}`);
   }
   const command = COMMANDS[name];
-  for (const character of columns) {
-    const results = await vscode.commands.executeCommand(command, doc.uri, new vscode.Position(line - 1, character));
-    if (results?.length) return ok(await formatLocations(vscode, ctx, results));
+  // Bound language-server concurrency and keep the first matching column authoritative.
+  for (let offset = 0; offset < columns.length; offset += 4) {
+    const batch = await Promise.allSettled(columns.slice(offset, offset + 4).map(character =>
+      vscode.commands.executeCommand(command, doc.uri, new vscode.Position(line - 1, character))));
+    for (const reply of batch) {
+      if (reply.status === 'rejected') throw reply.reason;
+      if (reply.value?.length) return ok(await formatLocations(vscode, ctx, reply.value));
+    }
   }
   return ok(`The language service returned no results for "${symbol}" at ${relPath}:${line}.`);
 }
@@ -252,6 +259,7 @@ const fail = text => ({ content: [{ type: 'text', text }], isError: true });
 
 function createHandler(vscode, { rootUri, workspaceName }) {
   const ctx = {
+    recent: new Map(),
     rootUri,
     realRoot: (() => { try { return fs.realpathSync(rootUri.fsPath); } catch { return rootUri.fsPath; } })(),
     workspaceName,

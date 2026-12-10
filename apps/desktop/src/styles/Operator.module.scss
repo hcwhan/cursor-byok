@@ -1,0 +1,90 @@
+@use "./typography" as type;
+.stack {
+  display: grid;
+  align-content: start;
+  gap: var(--oa-space-3);
+  min-width: 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--oa-space-2);
+  min-width: 0;
+}
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oa-space-2);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(144px,100%),1fr));
+  gap: var(--oa-space-2);
+}
+.panel {
+  padding: var(--oa-space-3);
+  min-width: 0;
+}
+.caption {
+  color: var(--oa-muted);
+  font-size: type.$font-size-xs;
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.title {
+  margin: 0;
+  font-size: type.$font-size-base;
+  font-weight: 600;
+}
+.warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--oa-space-2);
+  padding: var(--oa-space-2) var(--oa-space-3);
+  border-inline-start: 3px solid var(--oa-warn);
+  background: var(--oa-badge-warn);
+  border-radius: 4px;
+}
+.error {
+  color: var(--oa-danger);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.fields {
+  display: grid;
+  gap: var(--oa-space-3);
+  grid-template-columns: repeat(auto-fit,minmax(min(175px,100%),1fr));
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--oa-space-2);
+}
+.toolbar > strong {
+  margin-inline-end: auto;
+}
+.detailList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(125px,100%),1fr));
+  gap: var(--oa-space-2);
+  margin: 0;
+}
+.detailList > div {
+  display: grid;
+  gap: var(--oa-space-1);
+}
+.detailList dt {
+  color: var(--oa-muted);
+  font-size: type.$font-size-2xs;
+}
+.detailList dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

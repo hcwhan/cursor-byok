@@ -186,12 +186,19 @@ async fn process(
         TraceEvent::ResponseStarted { status, .. } => {
             store.start_cursor_trace_response(&request_id, status).await
         }
-        TraceEvent::ResponseChunk { source, data, .. } => {
+        TraceEvent::ResponseChunk {
+            source,
+            data,
+            received_at_ms,
+            ..
+        } => {
             let buffer = buffers.entry(request_id.clone()).or_default();
             buffer.bytes += data.len();
-            buffer
-                .chunks
-                .push(BufferedCursorTraceChunk::new(&source, &data));
+            buffer.chunks.push(BufferedCursorTraceChunk::new_at(
+                &source,
+                &data,
+                received_at_ms,
+            ));
             if buffer.chunks.len() >= MAX_BUFFERED_CHUNKS || buffer.bytes >= MAX_BUFFERED_BYTES {
                 flush_one(store, buffers, &request_id).await;
             }

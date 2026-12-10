@@ -49,6 +49,7 @@ pub(super) enum TraceEvent {
         request_id: String,
         source: String,
         data: Bytes,
+        received_at_ms: i64,
     },
     Finish {
         request_id: String,

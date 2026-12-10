@@ -1,8 +1,9 @@
 //! Publishes the configured model catalog to Cursor.
+use super::compatibility::respond::catalog as local_response;
 use axum::{
     body::{Body, Bytes},
     extract::{Extension, State},
-    http::{header, HeaderValue, Request, Response, StatusCode},
+    http::{Request, Response},
 };
 use bytes::{BufMut, BytesMut};
 use prost::Message;
@@ -474,16 +475,6 @@ fn merge_response(upstream: proxy::BufferedResponse, extra: Vec<u8>) -> Result<R
     Ok(upstream.with_body(body))
 }
 
-fn local_response(body: Vec<u8>) -> Response<Body> {
-    let mut response = Response::new(Body::from(body));
-    *response.status_mut() = StatusCode::OK;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/proto"),
-    );
-    response
-}
-
 fn unary_payload(body: &Bytes) -> Result<(bool, &[u8])> {
     if body.len() < 5 {
         return Ok((false, body));
@@ -593,93 +584,82 @@ fn model_parameters(
     efforts: &[(&str, &str)],
     ultrafast: bool,
 ) -> Vec<ModelParameterDefinition> {
-    let mut parameters = vec![ModelParameterDefinition {
-        id: "context".into(),
-        name: "Context".into(),
-        markdown_tooltip: Some("Context size used to trigger conversation compaction.".into()),
-        parameter_type: Some(ModelParameterType {
-            boolean_parameter: None,
-            enum_parameter: Some(EnumParameter {
-                values: contexts
-                    .iter()
-                    .map(|(value, display_name)| EnumParameterValue {
-                        value: value.clone(),
-                        display_name: Some(display_name.clone()),
-                    })
-                    .collect(),
-            }),
-        }),
-        is_cycleable_by_hotkey: Some(false),
-    }];
+    let parameter = |id: &str, name: &str, tip: &str, cycle, kind| ModelParameterDefinition {
+        id: id.into(),
+        name: name.into(),
+        markdown_tooltip: Some(tip.into()),
+        parameter_type: Some(kind),
+        is_cycleable_by_hotkey: Some(cycle),
+    };
+    let mut parameters = vec![parameter(
+        "context",
+        "Context",
+        "Context size used to trigger conversation compaction.",
+        false,
+        enum_param(
+            contexts
+                .iter()
+                .map(|(id, name)| (id.as_str(), name.as_str())),
+        ),
+    )];
     if !efforts.is_empty() {
-        parameters.push(ModelParameterDefinition {
-            id: "reasoning".into(),
-            name: "Effort".into(),
-            markdown_tooltip: Some("Effort the model uses to generate its response.".into()),
-            parameter_type: Some(ModelParameterType {
-                boolean_parameter: None,
-                enum_parameter: Some(EnumParameter {
-                    values: efforts
-                        .iter()
-                        .copied()
-                        .map(|(value, display_name)| EnumParameterValue {
-                            value: value.into(),
-                            display_name: Some(display_name.into()),
-                        })
-                        .collect(),
-                }),
-            }),
-            is_cycleable_by_hotkey: Some(true),
-        });
+        parameters.push(parameter(
+            "reasoning",
+            "Effort",
+            "Effort the model uses to generate its response.",
+            true,
+            enum_param(efforts.iter().copied()),
+        ));
     }
-    if ultrafast {
-        parameters.push(ModelParameterDefinition {
-            id: "service_tier".into(),
-            name: "Speed".into(),
-            markdown_tooltip: Some(
-                "Ultrafast availability and pricing depend on the upstream model and account."
-                    .into(),
-            ),
-            parameter_type: Some(ModelParameterType {
-                boolean_parameter: None,
-                enum_parameter: Some(EnumParameter {
-                    values: SERVICE_TIERS
-                        .iter()
-                        .map(|(value, name)| EnumParameterValue {
-                            value: (*value).into(),
-                            display_name: Some((*name).into()),
-                        })
-                        .collect(),
-                }),
-            }),
-            is_cycleable_by_hotkey: Some(false),
-        });
-        return parameters;
-    }
-    parameters.push(ModelParameterDefinition {
-        id: "fast".into(),
-        name: "Fast".into(),
-        markdown_tooltip: Some("Significantly faster but consumes more usage".into()),
-        parameter_type: Some(ModelParameterType {
-            boolean_parameter: Some(BooleanParameter {
-                values: vec![
-                    BooleanParameterValue {
-                        value: "false".into(),
-                        display_name: None,
-                        increases_model_cost: None,
-                    },
-                    BooleanParameterValue {
-                        value: "true".into(),
-                        display_name: Some("Fast".into()),
-                        increases_model_cost: Some(true),
-                    },
-                ],
-            }),
-            enum_parameter: None,
-        }),
-        is_cycleable_by_hotkey: Some(false),
+    parameters.push(if ultrafast {
+        parameter(
+            "service_tier",
+            "Speed",
+            "Ultrafast availability and pricing depend on the upstream model and account.",
+            false,
+            enum_param(SERVICE_TIERS),
+        )
+    } else {
+        parameter(
+            "fast",
+            "Fast",
+            "Significantly faster but consumes more usage",
+            false,
+            bool_param(),
+        )
     });
     parameters
+}
+
+fn enum_param<'a>(values: impl IntoIterator<Item = (&'a str, &'a str)>) -> ModelParameterType {
+    ModelParameterType {
+        enum_parameter: Some(EnumParameter {
+            values: values
+                .into_iter()
+                .map(|(value, label)| EnumParameterValue {
+                    value: value.into(),
+                    display_name: Some(label.into()),
+                })
+                .collect(),
+        }),
+        boolean_parameter: None,
+    }
+}
+
+fn bool_param() -> ModelParameterType {
+    ModelParameterType {
+        boolean_parameter: Some(BooleanParameter {
+            values: FAST_TOGGLE
+                .into_iter()
+                .map(|(value, label)| BooleanParameterValue {
+                    value: value.into(),
+                    display_name: (!label.is_empty()).then(|| label.into()),
+                    increases_model_cost: (value == "true").then_some(true),
+                })
+                .collect(),
+        }),
+        enum_parameter: None,
+    }
 }
 
 fn model_variants(
@@ -922,6 +902,31 @@ mod tests {
             thinking_budget_tokens: None,
             created_at_ms: 0,
             updated_at_ms: 0,
+        }
+    }
+
+    #[test]
+    fn model_parameter_wire_bytes_keep_optional_false_and_absent_labels_distinct() {
+        use sha2::{Digest, Sha256};
+        for (ultrafast, expected) in [
+            (
+                false,
+                "2a37f831d7eaa9293c8364b6d5ba806b5731aa083528fc27788a236de529d250",
+            ),
+            (
+                true,
+                "dde39837aa98f08366ba4b04b7d59a837bb71f05e3a62e1bbd0c870317d4f503",
+            ),
+        ] {
+            let mut wire = Vec::new();
+            for parameter in model_parameters(
+                &[("8K".into(), "Small".into())],
+                &[("high", "High")],
+                ultrafast,
+            ) {
+                parameter.encode_length_delimited(&mut wire).unwrap();
+            }
+            assert_eq!(hex::encode(Sha256::digest(wire)), expected);
         }
     }
 

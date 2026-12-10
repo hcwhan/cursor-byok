@@ -9,7 +9,6 @@ use rmcp::{tool, tool_handler, tool_router, ErrorData, ServerHandler};
 use schemars::JsonSchema;
 use semble_core::{FindRelatedRequest, SearchEngine, SearchRequest, SembleConfig};
 use serde::Deserialize;
-use tokio::sync::OnceCell;
 
 const INSTRUCTIONS: &str = "Use search for code or documentation in this workspace. \
      Results contain one-based source lines. Use the language server for definitions and \
@@ -40,17 +39,15 @@ pub struct FindRelatedArguments {
 /// Binds the search tools to one workspace root; `repo` never crosses the wire.
 pub struct SemanticServer {
     root: PathBuf,
-    // Loading downloads model assets and takes seconds, so it is deferred from
-    // construction to the first tool call and cached for the process lifetime.
-    engine: OnceCell<Arc<SearchEngine>>,
+    engine: Arc<SearchEngine>,
 }
 
 impl SemanticServer {
     pub fn new(root: PathBuf) -> Self {
-        Self {
+        Self::with_engine(
             root,
-            engine: OnceCell::new(),
-        }
+            SearchEngine::with_default_model(SembleConfig::default()),
+        )
     }
 
     /// Lets tests serve an engine built on an injected embedder instead of the
@@ -58,26 +55,8 @@ impl SemanticServer {
     pub fn with_engine(root: PathBuf, engine: SearchEngine) -> Self {
         Self {
             root,
-            engine: OnceCell::new_with(Some(Arc::new(engine))),
+            engine: Arc::new(engine),
         }
-    }
-
-    async fn engine(&self) -> Result<Arc<SearchEngine>, String> {
-        self.engine
-            .get_or_try_init(|| async {
-                // The engine embedder is a shared global inside semble-core, but
-                // model loading is blocking work that must not stall the stdio loop.
-                let engine = tokio::task::spawn_blocking(|| {
-                    SearchEngine::load_default(SembleConfig::default())
-                })
-                .await
-                .map_err(|error| format!("semantic engine loader panicked: {error}"))?;
-                engine
-                    .map(Arc::new)
-                    .map_err(|error| format!("failed to load the semantic engine: {error}"))
-            })
-            .await
-            .cloned()
     }
 
     fn format_results(response: &semble_core::SearchResponse) -> Vec<ContentBlock> {
@@ -121,10 +100,7 @@ impl SemanticServer {
         &self,
         Parameters(arguments): Parameters<SearchArguments>,
     ) -> Result<CallToolResult, ErrorData> {
-        let engine = match self.engine().await {
-            Ok(engine) => engine,
-            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(error)])),
-        };
+        let engine = self.engine.clone();
         let root = self.root.clone();
         let mut request = SearchRequest::new(arguments.query, root);
         request.top_k = arguments.top_k.unwrap_or(DEFAULT_TOP_K);
@@ -148,10 +124,7 @@ impl SemanticServer {
         &self,
         Parameters(arguments): Parameters<FindRelatedArguments>,
     ) -> Result<CallToolResult, ErrorData> {
-        let engine = match self.engine().await {
-            Ok(engine) => engine,
-            Err(error) => return Ok(CallToolResult::error(vec![ContentBlock::text(error)])),
-        };
+        let engine = self.engine.clone();
         let root = self.root.clone();
         let request = FindRelatedRequest {
             repo: root,

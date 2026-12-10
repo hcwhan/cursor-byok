@@ -1,0 +1,31 @@
+// Shared semantic roles use the current desktop theme rather than provider brand colors.
+:root {
+  --oa-accent: var(--vscode-textLink-foreground);
+  --oa-chart-accent: #3f86d8;
+  --oa-chart-grid: #ffffff12;
+  --oa-chart-pointer: #ffffff10;
+  --oa-success: #78cea2;
+  --oa-warn: #efc16c;
+  --oa-danger: #ff8580;
+  --oa-muted: var(--vscode-descriptionForeground);
+  --oa-line: var(--vscode-sideBar-border);
+  --oa-surface: var(--vscode-editorWidget-background);
+  --oa-badge-accent: color-mix(in srgb, var(--oa-accent) 13%, transparent);
+  --oa-badge-success: color-mix(in srgb, var(--oa-success) 12%, transparent);
+  --oa-badge-warn: color-mix(in srgb, var(--oa-warn) 14%, transparent);
+  --oa-badge-danger: color-mix(in srgb, var(--oa-danger) 12%, transparent);
+  --oa-badge-neutral: var(--vscode-list-activeSelectionBackground);
+  --oa-space-1: 4px;
+  --oa-space-2: 8px;
+  --oa-space-3: 12px;
+  --oa-space-4: 16px;
+  --oa-space-5: 24px;
+}
+:root[data-theme="default-light"] {
+  --oa-chart-accent: #2f74c8;
+  --oa-chart-grid: #00000014;
+  --oa-chart-pointer: #0000000a;
+  --oa-success: #12613a;
+  --oa-warn: #825300;
+  --oa-danger: #a32c2c;
+}

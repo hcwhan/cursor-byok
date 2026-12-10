@@ -312,3 +312,21 @@ test('line out of range reports isError', async (t) => {
   assert.equal(res.result.isError, true);
   assert.match(res.result.content[0].text, /line 5/);
 });
+
+test('reference snippets use the current editor version, not stale disk content', async t => {
+  const root = setup(t), file = path.join(root, '源.js');
+  const docs = { [file]: { lines: ['sample'] } };
+  touch(root, docs);
+  const vscode = makeVscode({docs, commandResults: {'vscode.executeReferenceProvider': () => [location(file,0),location(file,0)]}});
+  let reads = 0;
+  const doc = {uri: location(file,0).uri, version: 1, lineCount: 1, lineAt: () => ({text: '编辑'+(++reads)})};
+  vscode.workspace.textDocuments = [doc];
+  const h = handler(vscode, root);
+  const request = {jsonrpc:'2.0', id:1, method:'tools/call', params:{name:'find_references', arguments:{file_path:file,line:1,symbol:'sample'}}};
+  for (const version of [1,1,2]) {
+    doc.version = version;
+    const res = await h(request);
+    assert.ok(res.result.content[0].text.includes('编辑'+version));
+    assert.equal(reads,version);
+  }
+});

@@ -1,11 +1,10 @@
+import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
 import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy, type RetentionSettings, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
-import { BrowserDevToolsCard } from "./BrowserDevToolsCard";
-import { LocalRunSettingsCard } from "./LocalRunSettingsCard";
 import { RemoteControlCard } from "./RemoteControlCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
@@ -50,14 +49,11 @@ export function SettingsPage() {
   const [savingTab, setSavingTab] = useState(false);
   const [cacheWarmup, setCacheWarmup] = useState<boolean | null>(null);
   const [savingCacheWarmup, setSavingCacheWarmup] = useState(false);
-  const [minimalMode, setMinimalMode] = useState<boolean | null>(null);
-  const [savingMinimalMode, setSavingMinimalMode] = useState(false);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
     void api.retentionSettings().then((next) => { setRetention(next); setRetentionDraft(next); }).catch(report);
     void api.cacheWarmupSettings().then(({ enabled }) => setCacheWarmup(enabled)).catch(report);
-    void api.minimalModeSettings().then(({ enabled }) => setMinimalMode(enabled)).catch(report);
     void api.proxySettings().then((next) => {
       setOutboundProxy(next);
       setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
@@ -208,36 +204,12 @@ export function SettingsPage() {
       setSavingCacheWarmup(false);
     }
   };
-  const updateMinimalMode = async (enabled: boolean) => {
-    setSavingMinimalMode(true);
-    try {
-      setMinimalMode((await api.setMinimalMode(enabled)).enabled);
-    } catch (cause) {
-      message(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setSavingMinimalMode(false);
-    }
-  };
   const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
   const clearDescription = clearScope === "all"
     ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
     : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
   const content = (
     <div className={styles.page}>
-      <TitledCard title={t("Agent 设置")}>
-        <div className={styles.settingRow}>
-          <div>
-            <strong>{t("极简模式")}</strong>
-            <small>{t("从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。")}</small>
-          </div>
-          <Checkbox
-            label={t("极简模式")}
-            checked={minimalMode === true}
-            disabled={minimalMode === null || savingMinimalMode}
-            onChange={(checked) => void updateMinimalMode(checked)}
-          />
-        </div>
-      </TitledCard>
       <TitledCard title={t("调用观测")}>
         <div className={styles.settingRow}>
           <div>
@@ -268,13 +240,13 @@ export function SettingsPage() {
           <Button variant="primary" size="small" disabled={savingPorts} onClick={() => void savePorts()}>{savingPorts ? t("保存中…") : t("保存")}</Button>
         </div>
       ) : (
-        <button type="button" className={styles.textButton} onClick={editPorts}>{t("编辑")}</button>
+        <TextButton  onClick={editPorts}>{t("编辑")}</TextButton>
       )}>
         <div className={styles.portSettings}>
           <div className={styles.portFields}>
             {editingPorts ? <><FormField
               label={t("代理端口")}
-              hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
+              hint={t("Grok Build 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >
               <TextInput
                 type="number"
@@ -317,8 +289,6 @@ export function SettingsPage() {
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <VisionSettingsCard />
-      <BrowserDevToolsCard />
-      <LocalRunSettingsCard />
       <RemoteControlCard />
       <CommitSettingsCard />
       <AppLifecycleSettingsCard />
@@ -374,13 +344,13 @@ export function SettingsPage() {
             <strong>{t("统计数据")}</strong>
             <small>{storage ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.call_count, traces: storage.trace_count }) : t("计算中…")}</small>
           </div>
-          <button
-            type="button"
-            className={styles.textButton}
+          <TextButton
+
+
             onClick={() => { setClearScope("details"); setConfirmClear(true); }}
           >
             {t("清理存储空间")}
-          </button>
+          </TextButton>
         </div>
         <div className={styles.storageRow}>
           <div>
@@ -412,14 +382,14 @@ export function SettingsPage() {
                 }}
               />
             )}
-            <button
-              type="button"
-              className={styles.textButton}
+            <TextButton
+
+
               disabled={savingRetention || !retentionDraft}
               onClick={() => void saveRetention()}
             >
               {savingRetention ? t("保存中…") : t("保存")}
-            </button>
+            </TextButton>
           </div>
         </div>
         <div className={styles.storageRow}>
@@ -427,14 +397,14 @@ export function SettingsPage() {
             <strong>{t("压缩数据库")}</strong>
             <small>{t("把已删除数据占用的空间还给磁盘。压缩期间数据库会被独占，通常只需要几秒。")}</small>
           </div>
-          <button
-            type="button"
-            className={styles.textButton}
+          <TextButton
+
+
             disabled={compacting}
             onClick={() => void compactStorage()}
           >
             {compacting ? t("压缩中…") : t("压缩")}
-          </button>
+          </TextButton>
         </div>
       </TitledCard>
       <ConfirmDialog

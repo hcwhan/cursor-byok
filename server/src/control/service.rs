@@ -32,15 +32,17 @@ use crate::{
 pub struct ControlService {
     pub(super) magpie: crate::provider::magpie::Magpie,
     pub(super) antigravity: crate::provider::acp::Antigravity,
-    remote: crate::remote::RemoteControl,
-    default_prices: crate::pricing::DefaultPrices,
-    store: Store,
-    cursor_harness: CursorHarness,
-    provider: Arc<dyn Provider>,
-    plugin_runtime: PluginRuntime,
-    plugins: PluginRegistry,
-    clients: crate::network::NetworkClients,
-    app_version: String,
+    pub(super) remote: crate::remote::RemoteControl,
+    pub(super) default_prices: crate::pricing::DefaultPrices,
+    pub(super) store: Store,
+    pub(super) cursor_harness: CursorHarness,
+    pub(super) provider: Arc<dyn Provider>,
+    pub(super) plugin_runtime: PluginRuntime,
+    pub(super) plugins: PluginRegistry,
+    pub(super) clients: crate::network::NetworkClients,
+    pub(super) app_version: String,
+    pub(super) faults: crate::provider::fault::FaultRegistry,
+    pub(super) started_at_ms: i64,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
 }
 
@@ -146,6 +148,15 @@ pub struct ObservabilitySettings {
     pub detailed: bool,
 }
 
+// Keep the public control API typed while the owning service implements the operation.
+macro_rules! forward {
+    ($owner:ident; $( $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $method:ident; )+) => {
+        $(pub async fn $name(&self, $($arg: $ty),*) -> $ret {
+            self.$owner.$method($($arg),*).await
+        })+
+    };
+}
+
 impl ControlService {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -170,8 +181,15 @@ impl ControlService {
             plugins,
             clients,
             app_version,
+            faults: crate::provider::fault::FaultRegistry::default(),
+            started_at_ms: crate::store::now_ms(),
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
         })
+    }
+
+    pub fn with_faults(mut self, faults: crate::provider::fault::FaultRegistry) -> Self {
+        self.faults = faults;
+        self
     }
 
     pub(crate) fn magpie(&self) -> &crate::provider::magpie::Magpie {
@@ -190,37 +208,18 @@ impl ControlService {
         &self.cursor_harness
     }
 
-    pub async fn plugins(&self) -> Vec<PluginDescriptor> {
-        self.plugins.plugins().await
-    }
-
-    pub async fn plugin_oauth_begin(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-        method_id: &str,
-    ) -> Result<crate::plugin::OAuthBeginResponse> {
-        self.plugins
-            .oauth_begin(plugin_id, resource_type, method_id)
-            .await
-    }
-
-    pub async fn plugin_oauth_poll(
-        &self,
-        session_id: &str,
-    ) -> Result<crate::plugin::OAuthPollResponse> {
-        self.plugins.oauth_poll(session_id).await
-    }
-
-    pub async fn plugin_import(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-        files: serde_json::Value,
-    ) -> Result<crate::plugin::ImportResponse> {
-        self.plugins
-            .import_resources(plugin_id, resource_type, files)
-            .await
+    forward! { plugins;
+        plugins() -> Vec<PluginDescriptor> => plugins;
+        plugin_oauth_begin(plugin_id: &str, resource_type: &str, method_id: &str) -> Result<crate::plugin::OAuthBeginResponse> => oauth_begin;
+        plugin_oauth_poll(session_id: &str) -> Result<crate::plugin::OAuthPollResponse> => oauth_poll;
+        plugin_import(plugin_id: &str, resource_type: &str, files: serde_json::Value) -> Result<crate::plugin::ImportResponse> => import_resources;
+        plugin_export_resources(plugin_id: &str, resource_type: &str) -> Result<serde_json::Value> => export_resources;
+        plugin_refresh_resource(plugin_id: &str, resource_type: &str, resource_id: &str) -> Result<()> => refresh_resource;
+        plugin_resource_action(plugin_id: &str, resource_type: &str, resource_id: &str, action_id: &str, input: serde_json::Value) -> Result<serde_json::Value> => resource_action;
+        plugin_delete_resource(plugin_id: &str, resource_type: &str, resource_id: &str) -> Result<()> => delete_resource;
+        plugin_sync_models(plugin_id: &str, provider_id: &str) -> Result<usize> => sync_models;
+        plugin_set_model_enabled(plugin_id: &str, provider_id: &str, model_id: &str, enabled: bool) -> Result<()> => set_model_enabled;
+        remove_plugin_configuration(plugin_id: &str) -> Result<()> => remove;
     }
 
     pub async fn migration_export(&self) -> Result<super::migration::MigrationFile> {
@@ -320,71 +319,6 @@ impl ControlService {
             resources_updated,
             warnings,
         })
-    }
-
-    pub async fn plugin_export_resources(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-    ) -> Result<serde_json::Value> {
-        self.plugins
-            .export_resources(plugin_id, resource_type)
-            .await
-    }
-
-    pub async fn plugin_refresh_resource(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-        resource_id: &str,
-    ) -> Result<()> {
-        self.plugins
-            .refresh_resource(plugin_id, resource_type, resource_id)
-            .await
-    }
-
-    pub async fn plugin_resource_action(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-        resource_id: &str,
-        action_id: &str,
-        input: serde_json::Value,
-    ) -> Result<serde_json::Value> {
-        self.plugins
-            .resource_action(plugin_id, resource_type, resource_id, action_id, input)
-            .await
-    }
-
-    pub async fn plugin_delete_resource(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-        resource_id: &str,
-    ) -> Result<()> {
-        self.plugins
-            .delete_resource(plugin_id, resource_type, resource_id)
-            .await
-    }
-
-    pub async fn plugin_sync_models(&self, plugin_id: &str, provider_id: &str) -> Result<usize> {
-        self.plugins.sync_models(plugin_id, provider_id).await
-    }
-
-    pub async fn plugin_set_model_enabled(
-        &self,
-        plugin_id: &str,
-        provider_id: &str,
-        model_id: &str,
-        enabled: bool,
-    ) -> Result<()> {
-        self.plugins
-            .set_model_enabled(plugin_id, provider_id, model_id, enabled)
-            .await
-    }
-
-    pub async fn remove_plugin_configuration(&self, plugin_id: &str) -> Result<()> {
-        self.plugins.remove(plugin_id).await
     }
 
     pub fn plugin_runtime_status(&self) -> PluginRuntimeStatus {
@@ -693,26 +627,7 @@ impl ControlService {
     pub(super) async fn calls(&self, query: &super::calls::CallQuery) -> Result<Vec<CallSummary>> {
         let calls = self
             .store
-            .llm_call_page(
-                (query.limit, query.offset),
-                query.from_ms.unwrap_or(i64::MIN)..=query.to_ms.unwrap_or(i64::MAX),
-                &query.status,
-                query
-                    .model
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty()),
-                query
-                    .error_kind
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty()),
-                query
-                    .q
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty()),
-            )
+            .llm_call_page((query.limit, query.offset), &query.filter())
             .await?;
         let redactor = self.call_redactor(None).await?;
         Ok(calls
@@ -722,6 +637,13 @@ impl ControlService {
                 call_summary(call)
             })
             .collect())
+    }
+
+    pub(super) async fn calls_summary(
+        &self,
+        query: &super::calls::CallQuery,
+    ) -> Result<crate::store::LlmCallScopeSummary> {
+        self.store.llm_call_summary(&query.filter()).await
     }
 
     pub async fn call(&self, call_id: &str) -> Result<CallDetail> {
@@ -825,44 +747,36 @@ impl ControlService {
         Ok(settings)
     }
 
-    pub async fn ports(&self) -> Result<PortSettings> {
-        self.store.port_settings().await
-    }
-
-    pub async fn external_api_settings(&self) -> Result<ExternalApiSettings> {
-        self.store.external_api_settings().await
-    }
-
-    pub async fn set_external_api_settings(
-        &self,
-        settings: ExternalApiSettings,
-    ) -> Result<ExternalApiSettings> {
-        self.store.set_external_api_settings(settings).await
+    forward! { store;
+        ports() -> Result<PortSettings> => port_settings;
+        external_api_settings() -> Result<ExternalApiSettings> => external_api_settings;
+        set_external_api_settings(settings: ExternalApiSettings) -> Result<ExternalApiSettings> => set_external_api_settings;
+        statistics_storage() -> Result<StatisticsStorage> => statistics_storage;
+        clear_statistics_storage() -> Result<StatisticsStorage> => clear_statistics_storage;
+        clear_all_statistics_storage() -> Result<StatisticsStorage> => clear_all_statistics_storage;
+        compact_storage() -> Result<crate::store::Compaction> => compact;
+        retention_settings() -> Result<crate::store::RetentionSettings> => retention_settings;
+        proxy_settings() -> Result<ProxySettings> => proxy_settings;
+        tab_settings() -> Result<TabSettings> => tab_settings;
+        desktop_settings() -> Result<DesktopSettings> => desktop_settings;
+        set_desktop_settings(settings: DesktopSettings) -> Result<()> => set_desktop_settings;
+        set_desktop_language(language: &str) -> Result<DesktopSettings> => set_desktop_language;
+        local_run_settings() -> Result<crate::store::LocalRunSettings> => local_run_settings;
+        set_local_run_settings(settings: crate::store::LocalRunSettings) -> Result<crate::store::LocalRunSettings> => set_local_run_settings;
+        minimal_mode_enabled() -> Result<bool> => minimal_mode_enabled;
+        set_minimal_mode_enabled(enabled: bool) -> Result<()> => set_minimal_mode_enabled;
+        cache_warmup_enabled() -> Result<bool> => cache_warmup_enabled;
+        set_cache_warmup_enabled(enabled: bool) -> Result<()> => set_cache_warmup_enabled;
+        semantic_search_enabled() -> Result<bool> => semantic_search_enabled;
+        set_semantic_search_enabled(enabled: bool) -> Result<()> => set_semantic_search_enabled;
+        vision_settings() -> Result<crate::store::VisionSettings> => vision_settings;
+        commit_settings() -> Result<CommitSettings> => commit_settings;
+        set_commit_settings(settings: CommitSettings) -> Result<CommitSettings> => set_commit_settings;
     }
 
     pub async fn set_ports(&self, settings: PortSettings) -> Result<PortSettings> {
         self.store.set_port_settings(settings).await?;
         Ok(settings)
-    }
-
-    pub async fn statistics_storage(&self) -> Result<StatisticsStorage> {
-        self.store.statistics_storage().await
-    }
-
-    pub async fn clear_statistics_storage(&self) -> Result<StatisticsStorage> {
-        self.store.clear_statistics_storage().await
-    }
-
-    pub async fn clear_all_statistics_storage(&self) -> Result<StatisticsStorage> {
-        self.store.clear_all_statistics_storage().await
-    }
-
-    pub async fn compact_storage(&self) -> Result<crate::store::Compaction> {
-        self.store.compact().await
-    }
-
-    pub async fn retention_settings(&self) -> Result<crate::store::RetentionSettings> {
-        self.store.retention_settings().await
     }
 
     /// Saving a policy also applies it now, so shrinking the window frees
@@ -878,10 +792,6 @@ impl ControlService {
         Ok(saved)
     }
 
-    pub async fn proxy_settings(&self) -> Result<ProxySettings> {
-        self.store.proxy_settings().await
-    }
-
     pub async fn set_proxy_settings(&self, settings: ProxySettingsInput) -> Result<ProxySettings> {
         if settings.mode.is_custom() {
             let local_proxy_port = match self.cursor_harness.proxy_port().await {
@@ -895,64 +805,10 @@ impl ControlService {
         Ok(settings)
     }
 
-    pub async fn tab_settings(&self) -> Result<TabSettings> {
-        self.store.tab_settings().await
-    }
-
     pub async fn set_tab_settings(&self, settings: TabSettings) -> Result<TabSettings> {
         self.cursor_harness.set_tab_settings(settings).await
     }
 
-    pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
-        self.store.desktop_settings().await
-    }
-
-    pub async fn set_desktop_settings(&self, settings: DesktopSettings) -> Result<()> {
-        self.store.set_desktop_settings(settings).await
-    }
-
-    pub async fn set_desktop_language(&self, language: &str) -> Result<DesktopSettings> {
-        self.store.set_desktop_language(language).await
-    }
-
-    pub async fn local_run_settings(&self) -> Result<crate::store::LocalRunSettings> {
-        self.store.local_run_settings().await
-    }
-
-    pub async fn set_local_run_settings(
-        &self,
-        settings: crate::store::LocalRunSettings,
-    ) -> Result<crate::store::LocalRunSettings> {
-        self.store.set_local_run_settings(settings).await
-    }
-
-    pub async fn minimal_mode_enabled(&self) -> Result<bool> {
-        self.store.minimal_mode_enabled().await
-    }
-
-    pub async fn set_minimal_mode_enabled(&self, enabled: bool) -> Result<()> {
-        self.store.set_minimal_mode_enabled(enabled).await
-    }
-
-    pub async fn cache_warmup_enabled(&self) -> Result<bool> {
-        self.store.cache_warmup_enabled().await
-    }
-
-    pub async fn set_cache_warmup_enabled(&self, enabled: bool) -> Result<()> {
-        self.store.set_cache_warmup_enabled(enabled).await
-    }
-
-    pub async fn semantic_search_enabled(&self) -> Result<bool> {
-        self.store.semantic_search_enabled().await
-    }
-
-    pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
-        self.store.set_semantic_search_enabled(enabled).await
-    }
-
-    pub async fn vision_settings(&self) -> Result<crate::store::VisionSettings> {
-        self.store.vision_settings().await
-    }
     pub async fn set_vision_settings(&self, settings: &crate::store::VisionSettings) -> Result<()> {
         if let crate::store::VisionSettings::Model { model_id } = settings {
             if !crate::run::vision::model_image_support(&self.store, Some(&self.plugins), model_id)
@@ -965,14 +821,6 @@ impl ControlService {
             }
         }
         self.store.set_vision_settings(settings).await
-    }
-
-    pub async fn commit_settings(&self) -> Result<CommitSettings> {
-        self.store.commit_settings().await
-    }
-
-    pub async fn set_commit_settings(&self, settings: CommitSettings) -> Result<CommitSettings> {
-        self.store.set_commit_settings(settings).await
     }
 
     pub async fn model_price_entries(&self) -> Result<Vec<ModelPriceEntry>> {

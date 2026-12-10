@@ -59,7 +59,7 @@ export function RemoteControlCard() {
       <div className={styles.row}>
         <div className={styles.details}>
           <strong>{t("开启手机遥控")}</strong>
-          <small>{t("用手机 App 或浏览器查看 Cursor 对话、发消息、批准操作和回答提问。App 的配对长期有效，重新开启不用再配；浏览器的地址每次都会变，要重新配对。不用的手机在下面移除。")}</small>
+          <small>{t("用手机 App 或浏览器查看 Grok Build 对话、发消息、批准操作和回答提问。App 的配对长期有效，重新开启不用再配；浏览器的地址每次都会变，要重新配对。不用的手机在下面移除。")}</small>
         </div>
         <Switch label={t("开启手机遥控")} checked={enabled} disabled={!status || busy} onChange={(next) => next ? setConfirming(true) : void turn(false)} />
       </div>
@@ -67,11 +67,11 @@ export function RemoteControlCard() {
       {status && !status.cloudflared && <small className={styles.notice}>{t("没有找到 cloudflared，只能用 App 连接。要用浏览器请先安装。macOS：brew install cloudflared")}</small>}
       {status?.error && <small className={styles.notice}>{t("浏览器用的隧道没有连上，App 不受影响。要用浏览器请重新开启。")}</small>}
       {enabled && !status?.cursor && <small className={styles.notice}>
-        {t("还没有连上 Cursor。在 Cursor 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Cursor。")}
+        {t("还没有连上 Grok Build。在 Grok Build 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Grok Build。")}
       </small>}
       {pairing && <Tabs items={[
-        { value: "app", label: "App", content: <PairingCode qr={pairing.app} hint={t("在 Gond 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> },
-        ...(pairing.web ? [{ value: "web", label: t("浏览器"), content: <PairingCode qr={pairing.web} hint={t("用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。")} /> }] : []),
+        { value: "app", label: "App", content: <PairingCode qr={pairing.app} hint={t("在 Gond 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。")} /> },
+        ...(pairing.web ? [{ value: "web", label: t("浏览器"), content: <PairingCode qr={pairing.web} hint={t("用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。")} /> }] : []),
       ]} />}
       {devices.map((device) => <div className={styles.row} key={device.id}>
         <div className={styles.details}>
@@ -83,7 +83,7 @@ export function RemoteControlCard() {
     </div>
     <ConfirmDialog open={confirming} title={t("要开启手机遥控吗？")} busy={busy} cancelLabel={t("取消")} confirmLabel={t("开启")}
       onCancel={() => setConfirming(false)} onConfirm={() => void turn(true).then(() => setConfirming(false))}>
-      {t("配对的手机可以让 Cursor 在这台电脑上运行命令。Grok BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Grok BYOK 应答。")}
+      {t("配对的手机可以让 Grok Build 在这台电脑上运行命令。Grok BYOK 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 Grok BYOK 应答。")}
     </ConfirmDialog>
   </TitledCard>;
 }

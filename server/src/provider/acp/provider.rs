@@ -119,13 +119,48 @@ pub(crate) fn find_option<'a>(options: &'a Value, id: &str) -> Option<&'a Value>
 
 pub(crate) fn acp_usage(usage: &Value) -> Usage {
     let input_tokens = usage.get("inputTokens").and_then(Value::as_u64);
+    let cache_read_tokens = usage.get("cachedReadTokens").and_then(Value::as_u64);
+    let cache_write_tokens = usage.get("cachedWriteTokens").and_then(Value::as_u64);
+    // ACP reports fresh input separately from cached tokens (like Anthropic),
+    // so full prompt context includes all three parts.
+    let context_input_tokens =
+        if input_tokens.is_some() || cache_read_tokens.is_some() || cache_write_tokens.is_some() {
+            Some(
+                input_tokens
+                    .unwrap_or(0)
+                    .saturating_add(cache_read_tokens.unwrap_or(0))
+                    .saturating_add(cache_write_tokens.unwrap_or(0)),
+            )
+        } else {
+            None
+        };
     Usage {
         input_tokens,
-        context_input_tokens: input_tokens,
+        context_input_tokens,
         output_tokens: usage.get("outputTokens").and_then(Value::as_u64),
         total_tokens: usage.get("totalTokens").and_then(Value::as_u64),
-        cache_read_tokens: usage.get("cachedReadTokens").and_then(Value::as_u64),
-        cache_write_tokens: usage.get("cachedWriteTokens").and_then(Value::as_u64),
+        cache_read_tokens,
+        cache_write_tokens,
         reasoning_tokens: usage.get("thoughtTokens").and_then(Value::as_u64),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acp_usage_counts_cached_tokens_in_context_input_tokens() {
+        let usage = acp_usage(&serde_json::json!({
+            "inputTokens": 89_831,
+            "cachedReadTokens": 457_104,
+            "cachedWriteTokens": 0,
+            "outputTokens": 6_263,
+            "totalTokens": 553_198,
+            "thoughtTokens": 4_985,
+        }));
+        assert_eq!(usage.input_tokens, Some(89_831));
+        assert_eq!(usage.cache_read_tokens, Some(457_104));
+        assert_eq!(usage.context_input_tokens, Some(546_935));
     }
 }

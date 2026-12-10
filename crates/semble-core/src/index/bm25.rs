@@ -148,11 +148,16 @@ impl Bm25Index {
     }
 }
 
+#[cfg(test)]
 pub fn lexical_document(content: &str) -> IndexedLexicalDocument {
-    let tokens = tokenize(content);
-    let length = u32::try_from(tokens.len()).unwrap_or(u32::MAX);
+    document_terms(tokenize(content))
+}
+
+pub(super) fn document_terms(tokens: impl IntoIterator<Item = String>) -> IndexedLexicalDocument {
+    let mut length = 0u32;
     let mut counts = HashMap::<String, u32>::new();
     for token in tokens {
+        length = length.saturating_add(1);
         *counts.entry(token).or_default() += 1;
     }
     let mut terms = counts

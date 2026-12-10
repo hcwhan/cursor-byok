@@ -18,6 +18,8 @@ mod runs;
 mod settings;
 mod sqlite;
 mod storage;
+#[cfg(test)]
+pub(crate) mod testing;
 mod tool_rounds;
 mod vision;
 mod writer;
@@ -26,7 +28,10 @@ pub use vision::VisionSettings;
 
 pub use cas::*;
 pub(crate) use cursor_traces::BufferedCursorTraceChunk;
-pub(crate) use llm_calls::{BufferedLlmChunk, ContextUsageAnchor, MODEL_TEST_CALL_PREFIX};
+pub(crate) use llm_calls::{
+    BufferedLlmChunk, ContextUsageAnchor, LlmCallFilter, LlmCallScopeSummary,
+    MODEL_TEST_CALL_PREFIX,
+};
 pub use messages::CHECKPOINT_MESSAGES_SQL;
 pub use overview::overview_filter_predicate;
 pub use runs::*;

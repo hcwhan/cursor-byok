@@ -8,79 +8,9 @@
   font-family: var(--oa-metrics-font);
 }
 
-.card {
-  position: relative;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 12px 14px 0;
-  overflow: hidden;
-}
-
-.label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 16px;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-xs;
-  line-height: 1;
-}
-
-.info {
-  width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: auto;
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  opacity: 0.55;
-  transition: opacity 150ms ease, color 150ms ease;
-
-  &:hover,
-  &:focus-visible {
-    color: var(--vscode-foreground);
-    opacity: 1;
-  }
-}
-
-.value {
-  margin-top: 10px;
-  overflow: hidden;
-  color: var(--vscode-foreground);
-  font-family: var(--oa-number-font);
-  font-size: type.$font-size-xl;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.detail {
-  margin-top: 4px;
-  overflow: hidden;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-2xs;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.detailWarning {
-  color: var(--vscode-editorWarning-foreground, #cca700);
-}
-
-.detailDanger {
-  color: var(--vscode-errorForeground, #f48771);
-}
-
 // Bleeds to the card edges so the area fill reads as the card's floor.
 .sparkline {
-  --spark-color: var(--vscode-charts-blue, #3794ff);
+  --spark-color: var(--oa-accent);
 
   position: relative;
   height: 34px;
@@ -96,7 +26,7 @@
 }
 
 .sparklineDanger {
-  --spark-color: var(--vscode-charts-red, #f14c4c);
+  --spark-color: var(--oa-danger);
 }
 
 .sparkLine {
@@ -147,8 +77,4 @@
     font-variant-numeric: tabular-nums;
     font-weight: 600;
   }
-}
-
-.tooltipText {
-  white-space: pre-wrap;
 }

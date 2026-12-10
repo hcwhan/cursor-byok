@@ -4,11 +4,14 @@ import KeepAliveRouteOutlet from "keepalive-for-react-router";
 import { NavLink, useLocation } from "react-router-dom";
 import cursorIconUrl from "../shared/assets/icons/cursor.svg";
 import { PageLayout } from "./layout/PageLayout";
+import { CommandPalette } from "../shared/ui/CommandPalette";
+import { StatusBadge } from "../shared/ui/StatusBadge";
+import { refreshOperatorViews } from "../shared/store/operatorViews";
 import { Card } from "../shared/ui/Card";
 import controls from "../shared/ui/Controls.module.scss";
 import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
-import { flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
+import { flatColorComboChartIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorDataConfigurationIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
 import { useUpdateStore } from "../shared/store/updateStore";
@@ -20,7 +23,7 @@ type MenuItem =
   | { kind: "page"; path: string; label: string; icon: IconifyIcon | string }
   | { kind: "group"; label: string };
 
-const keptAlivePages = ["/", "/calls", "/settings", "/harness/cursor", "/plugins"];
+const keptAlivePages = ["/", "/snapshot", "/calls", "/agent", "/settings", "/harness/cursor", "/plugins"];
 
 export function AppLayout() {
   const { busy, cursorHarness, workspaceExtension } = useAppStore();
@@ -31,14 +34,16 @@ export function AppLayout() {
   const [rightActionTarget, setRightActionTarget] = useState<HTMLDivElement | null>(null);
   const menuItems: MenuItem[] = [
     { kind: "page", path: "/", label: t("数据概览"), icon: flatColorAreaChartIcon },
+    { kind: "page", path: "/snapshot", label: t("态势快照"), icon: flatColorComboChartIcon },
     { kind: "page", path: "/calls", label: t("调用详细"), icon: flatColorSalesPerformanceIcon },
     { kind: "group", label: t("模型配置") },
-    { kind: "page", path: "/harness/cursor", label: "Cursor", icon: cursorIconUrl },
+    { kind: "page", path: "/harness/cursor", label: "Grok Build", icon: cursorIconUrl },
     { kind: "group", label: t("设置") },
+    { kind: "page", path: "/agent", label: t("Agent 设置"), icon: flatColorDataConfigurationIcon },
     { kind: "page", path: "/plugins", label: t("插件配置"), icon: flatColorCrystalOscillatorIcon },
     { kind: "page", path: "/settings", label: t("系统设置"), icon: flatColorSettingsIcon },
   ];
-  const pluginsNeedAttention = workspaceExtensionNeedsAttention(workspaceExtension);
+  const agentNeedsAttention = workspaceExtensionNeedsAttention(workspaceExtension);
 
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
@@ -58,17 +63,15 @@ export function AppLayout() {
                 ? <Icon src={item.icon} size="1.3em" />
                 : <Icon icon={item.icon} size="1.3em" />}
               <span>{item.label}</span>
-              {item.path === "/harness/cursor" && cursorHarness && <span
-                className={styles.menuStatusTag}
-                data-taken={cursorHarness.settings_applied || undefined}
-              >
+              {item.path === "/harness/cursor" && cursorHarness && <span className={styles.menuStatusTag}><StatusBadge tone={cursorHarness.settings_applied?"success":"neutral"}>
                 {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
-              </span>}
+              </StatusBadge></span>}
               {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
-              {item.path === "/plugins" && pluginsNeedAttention && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
+              {item.path === "/agent" && agentNeedsAttention && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
             </NavLink>
           </div>}
         </VirtualList>
+        <div className={styles.operatorNav}><CommandPalette/></div>
       </nav>
     </Card>
     <main className={styles.content}>
@@ -76,7 +79,7 @@ export function AppLayout() {
         <div ref={setTitleTarget} className={styles.pageTitle} />
         <Card className={styles.actions}>
           <div ref={setLeftActionTarget} className={styles.pageActions} />
-          {location.pathname !== "/" && <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={() => void appStore.refresh()}>
+          {location.pathname !== "/" && <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={() => {refreshOperatorViews();void appStore.refresh();}}>
             <Icon className={busy ? controls.spin : ""} icon={refreshIcon} size="1.1em" />
           </button></TooltipTrigger>}
           <div ref={setRightActionTarget} className={styles.pageActions} />

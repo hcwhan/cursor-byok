@@ -1,3 +1,4 @@
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useEffect, useRef, useState } from "react";
 import { api, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
@@ -14,7 +15,6 @@ import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import { AcpEntry } from "./AcpEntry";
 import { MagpieEntry } from "./MagpieEntry";
-import { WorkspaceSearchEntry } from "./WorkspaceSearchEntry";
 import styles from "./PluginManagementPage.module.scss";
 
 export function PluginManagementPage() {
@@ -60,7 +60,6 @@ export function PluginManagementPage() {
 
   const content = <>
     <div className={styles.pluginGrid}>
-      <WorkspaceSearchEntry />
       <MagpieEntry />
       <AcpEntry />
       {pluginRuntime?.state === "ready" && plugins.map((plugin) => (
@@ -234,11 +233,9 @@ function PluginCard({ plugin, onOpen }: {
           <span className={styles.pluginId}>{subtitle}</span>
         </div>
         <div className={styles.pluginState}>
-          <span
-            className={`${styles.stateBadge} ${configured && enabled ? styles.stateReady : ""}`}
-          >
+          <StatusBadge tone={configured && enabled ? "success" : "neutral"}>
             {stateLabel}
-          </span>
+          </StatusBadge>
           {models.length > 0 && (
             <TooltipTrigger label={t("启用 {model}", { model: plugin.name })}>
               <Switch

@@ -16,7 +16,7 @@ export function callErrorLabel(kind: string | null) {
     case "timeout": return t("请求超时");
     case "protocol": return t("响应协议错误");
     case "provider": return t("上游错误");
-    case "cursor_official": return t("Cursor 官方上游错误");
+    case "cursor_official": return t("官方上游错误");
     case "store": return t("存储错误");
     case "internal": return t("内部错误");
     default: return kind ? t("未分类错误") : null;

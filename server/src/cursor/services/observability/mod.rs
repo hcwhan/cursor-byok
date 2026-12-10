@@ -4,18 +4,25 @@ mod event;
 mod worker;
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
     Arc,
 };
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use crate::store::{BlobId, Store};
+use crate::store::{now_ms, BlobId, Store};
 
 use event::{TraceEvent, TRACE_DISABLED, TRACE_UNKNOWN};
 
 const TRACE_QUEUE_CAPACITY: usize = 512;
+
+static TRACE_DROPPED_EVENTS: AtomicU64 = AtomicU64::new(0);
+
+/// Returns the number of Cursor trace events dropped due to a full worker queue.
+pub fn trace_dropped_events() -> u64 {
+    TRACE_DROPPED_EVENTS.load(Ordering::Relaxed)
+}
 
 #[derive(Clone)]
 pub struct CursorTraceService {
@@ -50,6 +57,10 @@ pub struct CursorTraceRecorder {
 impl CursorTraceRecorder {
     pub fn request_id(&self) -> &str {
         &self.request_id
+    }
+
+    pub fn is_disabled(&self) -> bool {
+        self.activation.load(Ordering::Acquire) == TRACE_DISABLED
     }
 
     pub fn begin(&self, conversation_id: Option<&str>, route: &str, model_id: Option<&str>) {
@@ -125,6 +136,7 @@ impl CursorTraceRecorder {
             request_id: self.request_id.to_string(),
             source: source.to_owned(),
             data,
+            received_at_ms: now_ms(),
         });
     }
 
@@ -147,11 +159,32 @@ impl CursorTraceRecorder {
 
     fn send_control(&self, event: TraceEvent) {
         if let Err(error) = self.sender.try_send(event) {
+            TRACE_DROPPED_EVENTS.fetch_add(1, Ordering::Relaxed);
             tracing::warn!(
                 request_id = %self.request_id,
                 %error,
                 "dropping Cursor trace event"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_trace_queue_increments_dropped_event_counter() {
+        let (sender, _receiver) = mpsc::channel(1);
+        let recorder = CursorTraceRecorder {
+            request_id: Arc::from("req-drop-test"),
+            sender,
+            finished: Arc::new(AtomicBool::new(false)),
+            activation: Arc::new(AtomicU8::new(TRACE_UNKNOWN)),
+        };
+        let before = trace_dropped_events();
+        recorder.response_started(200);
+        recorder.response_started(200);
+        assert!(trace_dropped_events() > before);
     }
 }

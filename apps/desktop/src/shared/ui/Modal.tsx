@@ -11,6 +11,7 @@ type ModalProps = {
   children: ReactNode;
   banner?: ReactNode;
   busy?: boolean;
+  dismissOnBackdrop?: boolean;
   wide?: boolean;
   compact?: boolean;
   fullHeight?: boolean;
@@ -39,7 +40,7 @@ function focusableElements(root: HTMLElement) {
     .filter((element) => element.getClientRects().length > 0);
 }
 
-export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, role = "dialog", ariaDescribedBy, initialFocus = "first", onClose, onSubmit, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitDisabled = false }: ModalProps) {
+export function Modal({ id, open, title, children, banner, busy, dismissOnBackdrop, wide, compact, fullHeight, role = "dialog", ariaDescribedBy, initialFocus = "first", onClose, onSubmit, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitDisabled = false }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const closeRef = useRef(onClose);
@@ -51,6 +52,7 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape" && !busyRef.current) {
         event.preventDefault();
         closeRef.current();
@@ -88,7 +90,7 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
     };
   }, [initialFocus, open]);
   if (!open) return null;
-  return createPortal(<div className={styles.mask}>
+  return createPortal(<div className={styles.mask} onPointerDown={e=>{if(dismissOnBackdrop && !busy && e.target===e.currentTarget)onClose();}}>
     <div className={styles.dragLayer} data-tauri-drag-region aria-hidden="true" />
     <div id={id} ref={dialog} className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
       <header id={titleId}>{title}</header>

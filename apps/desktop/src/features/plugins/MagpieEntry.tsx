@@ -1,4 +1,5 @@
 //! Built-in Magpie entry in the plugin list: the local gateway needs no install, it is discovered and synced by the app.
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useEffect, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { useNavigate } from "react-router-dom";
@@ -29,10 +30,10 @@ export function MagpieEntry() {
 
   const enabled = catalog?.models.filter(model => !catalog.disabled.includes(model.id)).length ?? 0;
   const stateBadge = catalog === undefined
-    ? <span className={styles.stateBadge}>{t("读取中…")}</span>
+    ? <StatusBadge>{t("读取中…")}</StatusBadge>
     : catalog === null
-      ? <span className={styles.stateBadge}>{t("未连接")}</span>
-      : <span className={`${styles.stateBadge} ${styles.stateReady}`}>{t("已连接")}</span>;
+      ? <StatusBadge>{t("未连接")}</StatusBadge>
+      : <StatusBadge tone="success">{t("已连接")}</StatusBadge>;
   const note = catalog === undefined
     ? ""
     : catalog === null

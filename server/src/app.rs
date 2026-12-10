@@ -14,8 +14,7 @@ use crate::{
     },
     local_app::CursorHarness,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::acp::AcpPool,
-    provider::ProviderRouter,
+    provider::{acp::AcpPool, fault::FaultRegistry, ProviderRouter},
     search::WebCache,
     store::Store,
     Result,
@@ -91,15 +90,19 @@ impl App {
             &config.app_version,
         )?);
         let acp_mcp = crate::provider::acp::AcpMcpServer::start(config.app_version.clone()).await?;
-        let provider = std::sync::Arc::new(ProviderRouter::new(
-            store.clone(),
-            plugins.clone(),
-            clients.clone(),
-            acp_pool.clone(),
-            Some(acp_mcp.clone()),
-            config.provider_request_timeout,
-            config.provider_stream_idle_timeout,
-        ));
+        let faults = FaultRegistry::default();
+        let provider = std::sync::Arc::new(
+            ProviderRouter::new(
+                store.clone(),
+                plugins.clone(),
+                clients.clone(),
+                acp_pool.clone(),
+                Some(acp_mcp.clone()),
+                config.provider_request_timeout,
+                config.provider_stream_idle_timeout,
+            )
+            .with_faults(faults.clone()),
+        );
         let inference = api::byok::router(
             store.clone(),
             plugins.clone(),
@@ -137,7 +140,8 @@ impl App {
             clients.clone(),
             remote.clone(),
             config.app_version.clone(),
-        )?;
+        )?
+        .with_faults(faults);
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients, &remote)?.nest(
             "/byok",

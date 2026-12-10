@@ -1,4 +1,6 @@
 //! The local Antigravity CLI as a provider: connect `agy acp`, choose which of its models Cursor offers, and test them.
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { TextButton } from "../../shared/ui/TextButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type AcpCatalog, type AcpCustomize, type Model } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
@@ -118,7 +120,7 @@ export function AcpPage({ catalog, setCatalog, models, busy: pageBusy, testing, 
     });
   }, [catalog, query]);
 
-  if (catalog === undefined) return <Card className={styles.list}><div className={styles.empty}>{t("正在读取 Antigravity 状态…")}</div></Card>;
+  if (catalog === undefined) return <Card className={styles.list}><EmptyState>{t("正在读取 Antigravity 状态…")}</EmptyState></Card>;
 
   if (catalog === null) {
     return <Card className={styles.list}>
@@ -156,11 +158,11 @@ export function AcpPage({ catalog, setCatalog, models, busy: pageBusy, testing, 
         <button type="button" disabled={busy} onClick={() => void disconnect()}>{t("断开连接")}</button>
       </div>
     </PageActions>
-    {filtered.length === 0 ? <Card className={styles.list}><div className={styles.empty}>{t("没有匹配的模型")}</div></Card> : <Card className={styles.list}>
+    {filtered.length === 0 ? <Card className={styles.list}><EmptyState>{t("没有匹配的模型")}</EmptyState></Card> : <Card className={styles.list}>
       <div className={styles.groupHeader}>
         <strong>{acpGroupName(catalog)}</strong>
         <span className={styles.groupCount}>{enabled} / {ids.length}</span>
-        <button type="button" className={styles.textButton} onClick={() => select(ids, !all)}>{all ? t("全不选") : t("全选")}</button>
+        <TextButton  onClick={() => select(ids, !all)}>{all ? t("全不选") : t("全选")}</TextButton>
       </div>
       {filtered.map(model => {
         const on = !catalog.disabled.includes(model.id);
@@ -225,7 +227,7 @@ function ChannelSettingsModal({ open, catalog, busy, onClose, onSubmit }: {
     }
   }, [open, catalog]);
   return <Modal open={open} title={t("渠道设置")} busy={busy} onClose={onClose} onSubmit={() => onSubmit(name, binaryPath.trim(), nativeAgent)}>
-    <FormField label={t("渠道名称")} hint={t("这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Antigravity 恢复默认")}>
+    <FormField label={t("渠道名称")} hint={t("这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Antigravity 恢复默认")}>
       <TextInput value={name} placeholder="Antigravity" onChange={event => setName(event.target.value)} />
     </FormField>
     <FormField label={t("agy 可执行文件")} hint={t("留空自动发现；换路径后新开的会话使用新程序")}>

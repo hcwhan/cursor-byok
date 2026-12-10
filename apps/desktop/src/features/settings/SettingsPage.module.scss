@@ -30,7 +30,7 @@
   gap: 20px;
   padding: 16px;
 
-  > div {
+  > div:first-child {
     display: grid;
     gap: 5px;
   }
@@ -44,18 +44,20 @@
 .retentionControls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
+  white-space: nowrap;
+
+  > button:first-child {
+    width: auto;
+    min-width: 112px;
+  }
+
+  input {
+    width: 84px;
+  }
 }
 
-.textButton {
-  padding: 4px;
-  color: var(--vscode-textLink-foreground);
-  background: transparent;
-  border: 0;
-
-  &:hover { color: var(--vscode-textLink-activeForeground); }
-}
 
 .importRow {
   display: flex;

@@ -200,19 +200,19 @@
 }
 
 .ready {
-  color: var(--vscode-testing-iconPassed, #73c991) !important;
+  color: var(--oa-success) !important;
 }
 
 .cooling {
-  color: var(--vscode-editorWarning-foreground, #cca700) !important;
+  color: var(--oa-warn) !important;
 }
 
 .invalid {
-  color: var(--vscode-errorForeground, #f48771) !important;
+  color: var(--oa-danger) !important;
 }
 
 .success {
-  color: var(--vscode-testing-iconPassed, #73c991);
+  color: var(--oa-success);
   font-size: type.$font-size-xs;
 }
 
@@ -232,6 +232,6 @@
 }
 
 .error {
-  color: var(--vscode-errorForeground, #f48771);
+  color: var(--oa-danger);
   font-size: type.$font-size-xs;
 }

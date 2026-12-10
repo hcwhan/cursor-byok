@@ -1,3 +1,4 @@
+import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
 import { api, pluginText, type VisionSettings } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
@@ -27,7 +28,7 @@ export function VisionSettingsCard() {
   }, [message]);
 
   const readers = [
-    { value: "cursor", label: t("Cursor 原生识图") },
+    { value: "cursor", label: t("Grok Build 原生识图") },
     { value: "model", label: t("指定视觉模型") },
     { value: "mcp", label: t("识图 MCP") },
   ];
@@ -56,12 +57,12 @@ export function VisionSettingsCard() {
   return <TitledCard title={t("图片识别")} action={draft ? <div className={styles.actionGroup}>
     <Button size="small" disabled={saving} onClick={() => setDraft(null)}>{t("取消")}</Button>
     <Button size="small" variant="primary" disabled={!canSave || saving} onClick={() => void save()}>{t("保存")}</Button>
-  </div> : <button className={styles.textButton} disabled={!saved} onClick={() => setDraft(saved)}>{t("编辑")}</button>}>
+  </div> : <TextButton  disabled={!saved} onClick={() => setDraft(saved)}>{t("编辑")}</TextButton>}>
     <div className={styles.content}>
       <div className={styles.row}>
         <div className={styles.details}>
           <strong>{t("识图方式")}</strong>
-          <small>{t("主模型能识图时直接使用原图。纯文本模型默认由 Cursor 识图，也可指定视觉模型或 MCP。")}</small>
+          <small>{t("主模型能识图时直接使用原图。纯文本模型默认由 Grok Build 识图，也可指定视觉模型或 MCP。")}</small>
         </div>
         {!draft && <span className={styles.value}>{saved ? label : t("加载中…")}</span>}
       </div>

@@ -271,8 +271,12 @@ async fn bidi_handler(
     registry.message_modes().fill(&mut decoded.message);
     let first_model = decoded.model_id().map(str::to_owned);
     let conversation_id = decoded.conversation_id().map(str::to_owned);
-    let trace_metadata = decoded.trace_metadata();
     let trace = registry.trace(&decoded.request_id);
+    let trace_metadata = if trace.is_disabled() {
+        serde_json::Value::Null
+    } else {
+        decoded.trace_metadata()
+    };
     let local = if let Some(model_id) = decoded.model_id() {
         // 插件模型 ID 只在本地有意义,永远不转发到 Cursor 官方上游。
         if model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX)

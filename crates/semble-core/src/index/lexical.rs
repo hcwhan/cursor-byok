@@ -105,6 +105,7 @@ fn split_identifier(token: &str) -> Vec<String> {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Definition {
     symbol: String,
+    compound: bool,
     parts: Vec<String>,
     chunk: usize,
     /// Source line of the definition's name, 1-based.
@@ -151,7 +152,12 @@ impl SymbolIndex {
                 let position = definitions.len();
                 definitions.push(Definition {
                     symbol: symbol.clone(),
-                    parts,
+                    compound: parts.len() > 1,
+                    parts: parts
+                        .into_iter()
+                        .filter(|p| !is_generic_symbol_part(p))
+                        .map(|p| normalize_term(&p))
+                        .collect(),
                     chunk: chunk_offset + indexed.chunk,
                     line: indexed.line,
                     implementation: indexed.implementation,
@@ -208,16 +214,12 @@ impl SymbolIndex {
             .max(1) as f32;
         let mut symbols = HashMap::<&str, (f32, f32, bool)>::new();
         for definition in self.definitions.iter().filter(|value| !value.member) {
-            let meaningful = definition
-                .parts
-                .iter()
-                .filter(|part| !is_generic_symbol_part(part))
-                .collect::<Vec<_>>();
+            let meaningful = &definition.parts;
             let matched = meaningful
                 .iter()
-                .filter(|part| query_terms.contains(&normalize_term(part)))
+                .filter(|part| query_terms.contains(*part))
                 .count();
-            let exact = definition.parts.len() > 1 && raw_terms.contains(&definition.symbol);
+            let exact = definition.compound && raw_terms.contains(&definition.symbol);
             let qualifies = exact
                 || (meaningful.len() == 1 && matched == 1)
                 || (meaningful.len() >= 2 && matched == meaningful.len())
@@ -227,10 +229,9 @@ impl SymbolIndex {
             }
             let coverage = matched as f32 / meaningful.len().max(1) as f32;
             let unmatched = meaningful.len().saturating_sub(matched) as f32;
-            let action_match = meaningful.iter().any(|part| {
-                let normalized = normalize_term(part);
-                query_terms.contains(&normalized) && is_action_symbol_part(&normalized)
-            });
+            let action_match = meaningful
+                .iter()
+                .any(|part| query_terms.contains(part) && is_action_symbol_part(part));
             let score = if exact { 1.0 } else { 0.0 } + coverage * 5.0 + matched as f32 * 2.0
                 - unmatched * 3.0
                 - meaningful.len() as f32 * 0.1
