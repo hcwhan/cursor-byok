@@ -21,28 +21,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Select target platforms
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - id: select
+        env:
+          SELECTED: ${{ inputs.platforms }}
+        run: |
+          node -e '
+            const all = [
+              { platform: "windows-x86_64", os: "windows-latest", key: "windows", target: "", args: "--bundles nsis" },
+              { platform: "macos-aarch64", os: "macos-15", key: "macos-arm64", target: "aarch64-apple-darwin", args: "--target aarch64-apple-darwin --bundles app" },
+              { platform: "linux-x86_64", os: "ubuntu-22.04", key: "linux", target: "", args: "--bundles appimage,deb" },
+            ];
+            const selected = process.env.SELECTED || "windows";
+            const include = selected === "all" ? all : all.filter((entry) => entry.key === selected);
+            require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          '
+
   build:
     name: Build test package (${{ matrix.platform }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: windows-x86_64
-            os: windows-latest
-            key: windows
-            target: ""
-            args: "--bundles nsis"
-          - platform: macos-aarch64
-            os: macos-15
-            key: macos-arm64
-            target: aarch64-apple-darwin
-            args: "--target aarch64-apple-darwin --bundles app"
-          - platform: linux-x86_64
-            os: ubuntu-22.04
-            key: linux
-            target: ""
-            args: "--bundles appimage,deb"
-    if: inputs.platforms == 'all' || inputs.platforms == matrix.key
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
 
     steps:
