@@ -180,6 +180,7 @@ pub fn api_router(service: ControlService) -> Router {
             post(models::test).delete(models::cancel),
         )
         .route("/__byok-api__/api/llm-calls", get(calls::list))
+        .route("/__byok-api__/api/llm-calls/summary", get(calls::summary))
         .route("/__byok-api__/api/browser-devtools", get(browser_devtools::status))
         .route("/__byok-api__/api/llm-calls/{call_id}", get(calls::detail))
         .route("/__byok-api__/api/llm-calls/{call_id}/diagnostic", get(calls::diagnostic))

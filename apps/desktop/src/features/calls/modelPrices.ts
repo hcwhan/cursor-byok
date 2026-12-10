@@ -4,14 +4,16 @@ import type { LlmCall, ModelPrice } from "../../shared/api";
 const MILLION = 1_000_000;
 
 /**
- * Fresh input tokens per call: Anthropic reports input_tokens excluding cache,
- * OpenAI reports input_tokens containing cache traffic — same rule as the server.
+ * Fresh input tokens per call: Anthropic and ACP report input_tokens excluding
+ * cache, OpenAI reports input_tokens containing cache traffic — same rule as the server.
  */
 export function freshInput(call: Pick<LlmCall, "request_type" | "input_tokens" | "cache_read_tokens" | "cache_write_tokens">): number {
   const input = call.input_tokens ?? 0;
   const read = call.cache_read_tokens ?? 0;
   const write = call.cache_write_tokens ?? 0;
-  return call.request_type === "anthropic" ? Math.max(0, input) : Math.max(0, input - read - write);
+  return call.request_type === "anthropic" || call.request_type === "acp"
+    ? Math.max(0, input)
+    : Math.max(0, input - read - write);
 }
 
 /** NULL cache prices bill at the input rate. */

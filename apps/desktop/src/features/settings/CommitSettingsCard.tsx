@@ -58,7 +58,7 @@ export function CommitSettingsCard() {
   }, [locale, message]);
 
   const modelOptions = useMemo(() => {
-    const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
+    const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Grok Build" }];
     const seen = new Set<string>();
     for (const model of models) {
       seen.add(model.model_hash);

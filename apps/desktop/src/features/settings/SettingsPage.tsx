@@ -1,14 +1,10 @@
 import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
 import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy, type RetentionSettings, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
-import { publishOperatorChange, useOperatorRevision } from "../../shared/store/operatorViews";
-import { useResource } from "../../shared/store/useResource";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
-import { BrowserDevToolsCard } from "./BrowserDevToolsCard";
-import { LocalRunSettingsCard } from "./LocalRunSettingsCard";
 import { RemoteControlCard } from "./RemoteControlCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
@@ -53,9 +49,6 @@ export function SettingsPage() {
   const [savingTab, setSavingTab] = useState(false);
   const [cacheWarmup, setCacheWarmup] = useState<boolean | null>(null);
   const [savingCacheWarmup, setSavingCacheWarmup] = useState(false);
-  const minimal = useResource("settings-minimal",api.minimalModeSettings,useOperatorRevision());
-  const minimalMode = minimal.data?.enabled ?? null;
-  const [savingMinimalMode, setSavingMinimalMode] = useState(false);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
@@ -211,37 +204,12 @@ export function SettingsPage() {
       setSavingCacheWarmup(false);
     }
   };
-  const updateMinimalMode = async (enabled: boolean) => {
-    setSavingMinimalMode(true);
-    try {
-      await publishOperatorChange(api.setMinimalMode(enabled));
-    } catch (cause) {
-      message(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setSavingMinimalMode(false);
-    }
-  };
-  useEffect(()=>{if(minimal.error)message(minimal.error);},[minimal.error,message]);
   const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
   const clearDescription = clearScope === "all"
     ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
     : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
   const content = (
     <div className={styles.page}>
-      <TitledCard title={t("Agent 设置")}>
-        <div className={styles.settingRow}>
-          <div>
-            <strong>{t("极简模式")}</strong>
-            <small>{t("从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。")}</small>
-          </div>
-          <Checkbox
-            label={t("极简模式")}
-            checked={minimalMode === true}
-            disabled={minimalMode === null || savingMinimalMode}
-            onChange={(checked) => void updateMinimalMode(checked)}
-          />
-        </div>
-      </TitledCard>
       <TitledCard title={t("调用观测")}>
         <div className={styles.settingRow}>
           <div>
@@ -278,7 +246,7 @@ export function SettingsPage() {
           <div className={styles.portFields}>
             {editingPorts ? <><FormField
               label={t("代理端口")}
-              hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
+              hint={t("Grok Build 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >
               <TextInput
                 type="number"
@@ -321,8 +289,6 @@ export function SettingsPage() {
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <VisionSettingsCard />
-      <BrowserDevToolsCard />
-      <LocalRunSettingsCard />
       <RemoteControlCard />
       <CommitSettingsCard />
       <AppLifecycleSettingsCard />

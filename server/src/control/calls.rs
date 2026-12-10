@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::{Error, Result};
+use crate::{store::LlmCallFilter, Error, Result};
 
 use super::ControlService;
 
@@ -22,11 +22,31 @@ pub struct CallQuery {
     #[serde(default = "all_statuses")]
     pub(super) status: String,
     pub(super) model: Option<String>,
+    pub(super) conversation_id: Option<String>,
+    pub(super) agent: Option<String>,
     pub(super) error_kind: Option<String>,
     pub(super) q: Option<String>,
 }
 
 impl CallQuery {
+    pub(super) fn filter(&self) -> LlmCallFilter<'_> {
+        fn trim(value: &Option<String>) -> Option<&str> {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+        }
+        LlmCallFilter {
+            time: self.from_ms.unwrap_or(i64::MIN)..=self.to_ms.unwrap_or(i64::MAX),
+            status: &self.status,
+            model: trim(&self.model),
+            conversation_id: trim(&self.conversation_id),
+            agent: trim(&self.agent),
+            error_kind: trim(&self.error_kind),
+            search: trim(&self.q),
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         if !matches!(
             self.status.as_str(),
@@ -58,6 +78,17 @@ pub async fn list(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(service.calls(&query).await?),
+    ))
+}
+
+pub async fn summary(
+    State(service): State<ControlService>,
+    Query(query): Query<CallQuery>,
+) -> Result<impl IntoResponse> {
+    query.validate()?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(service.calls_summary(&query).await?),
     ))
 }
 

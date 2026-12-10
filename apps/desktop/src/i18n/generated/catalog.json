@@ -39,6 +39,18 @@
         }
       ]
     },
+    "0164f80178a2f12a": {
+      "source": "全部模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 141,
+          "column": 25
+        }
+      ]
+    },
     "016bf26f13df5e4a": {
       "source": "测试通过",
       "kind": "text",
@@ -147,8 +159,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 134,
+          "line": 127,
           "column": 15
+        }
+      ]
+    },
+    "03a36a136dcefc12": {
+      "source": "在 Gond 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 73,
+          "column": 84
         }
       ]
     },
@@ -179,7 +203,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 275,
+          "line": 243,
           "column": 43
         },
         {
@@ -252,7 +276,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 110,
+          "line": 169,
           "column": 24
         }
       ]
@@ -264,7 +288,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 348,
+          "line": 346,
           "column": 21
         }
       ]
@@ -290,7 +314,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 38,
+          "line": 95,
           "column": 64
         }
       ]
@@ -340,6 +364,18 @@
         }
       ]
     },
+    "07eb730af89936bf": {
+      "source": "时间范围",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 180,
+          "column": 20
+        }
+      ]
+    },
     "081626a0ce569ca7": {
       "source": "已发起工具调用",
       "kind": "text",
@@ -347,7 +383,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 40,
+          "line": 97,
           "column": 6
         }
       ]
@@ -362,7 +398,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 255,
+          "line": 253,
           "column": 12
         }
       ]
@@ -439,6 +475,18 @@
         }
       ]
     },
+    "0bab4cf8a3ac7cbe": {
+      "source": "这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Magpie 恢复默认",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 243,
+          "column": 40
+        }
+      ]
+    },
     "0bbb2c0ce279d6d5": {
       "source": "尚未同步模型",
       "kind": "text",
@@ -495,6 +543,18 @@
         }
       ]
     },
+    "0c8409c82677461e": {
+      "source": "安装浏览器插件，Grok Build 接管你的 Chrome/Edge，享受极致的开发体验。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/BrowserDevToolsCard.tsx",
+          "line": 18,
+          "column": 19
+        }
+      ]
+    },
     "0d2dab3d62eb73d6": {
       "source": "全部统计数据已清理",
       "kind": "text",
@@ -502,7 +562,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 119,
+          "line": 112,
           "column": 38
         }
       ]
@@ -519,6 +579,18 @@
         }
       ]
     },
+    "0db24603a35b481b": {
+      "source": "筛选会话",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 199,
+          "column": 20
+        }
+      ]
+    },
     "0e14d148b46b8c0b": {
       "source": "速度",
       "kind": "text",
@@ -526,7 +598,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 52,
+          "line": 77,
           "column": 67
         }
       ]
@@ -538,7 +610,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 375,
+          "line": 341,
           "column": 26
         }
       ]
@@ -782,18 +854,6 @@
         }
       ]
     },
-    "13a9ac7a68c5fd96": {
-      "source": "CA 仅保存在本机，用于安全解析 Cursor 的 HTTPS 请求。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorGates.tsx",
-          "line": 20,
-          "column": 65
-        }
-      ]
-    },
     "13b61c5f697b6700": {
       "source": "缓存命中率",
       "kind": "text",
@@ -937,18 +997,6 @@
         }
       ]
     },
-    "18012c3a5d4cf60e": {
-      "source": "Cursor 扩展，安装后重载窗口生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 83,
-          "column": 9
-        }
-      ]
-    },
     "18045b8c40f135cd": {
       "source": "延迟",
       "kind": "text",
@@ -1006,7 +1054,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 103,
+          "line": 210,
           "column": 26
         }
       ]
@@ -1088,6 +1136,18 @@
         }
       ]
     },
+    "19c6c208f94e3e09": {
+      "source": "全部会话",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 152,
+          "column": 25
+        }
+      ]
+    },
     "1a3f0617d6de8e52": {
       "source": "用户名",
       "kind": "text",
@@ -1115,7 +1175,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 181,
+          "line": 179,
           "column": 23
         },
         {
@@ -1173,7 +1233,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 379,
+          "line": 345,
           "column": 131
         }
       ]
@@ -1235,30 +1295,18 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 89,
+          "line": 82,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 280,
+          "line": 248,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 307,
+          "line": 275,
           "column": 58
-        }
-      ]
-    },
-    "1cc261361b1d391b": {
-      "source": "这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Magpie 恢复默认",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 243,
-          "column": 40
         }
       ]
     },
@@ -1304,9 +1352,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 101,
-          "column": 78
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 42,
+          "column": 80
         }
       ]
     },
@@ -1329,7 +1377,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 48,
+          "line": 73,
           "column": 66
         },
         {
@@ -1380,7 +1428,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 23,
+          "line": 44,
           "column": 25
         }
       ]
@@ -1470,7 +1518,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 47,
+          "line": 72,
           "column": 66
         },
         {
@@ -1513,7 +1561,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 352,
+          "line": 318,
           "column": 43
         }
       ]
@@ -1525,7 +1573,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 20,
+          "line": 21,
           "column": 80
         },
         {
@@ -1537,6 +1585,18 @@
           "file": "shared/ui/ResourceState.tsx",
           "line": 7,
           "column": 17
+        }
+      ]
+    },
+    "2261b06712a3c505": {
+      "source": "近 7 天",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 134,
+          "column": 27
         }
       ]
     },
@@ -1559,7 +1619,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 173,
+          "line": 166,
           "column": 15
         }
       ]
@@ -1586,7 +1646,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 456,
+          "line": 422,
           "column": 24
         }
       ]
@@ -1614,7 +1674,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 332,
+          "line": 330,
           "column": 122
         }
       ]
@@ -1626,7 +1686,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 391,
+          "line": 357,
           "column": 22
         }
       ]
@@ -1691,7 +1751,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 392,
+          "line": 358,
           "column": 265
         }
       ]
@@ -1713,18 +1773,6 @@
         }
       ]
     },
-    "26ebf39d48d71244": {
-      "source": "Cursor 官方上游错误",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/callDiagnostics.ts",
-          "line": 19,
-          "column": 36
-        }
-      ]
-    },
     "28384d7afd2e4fa6": {
       "source": "失败",
       "kind": "text",
@@ -1737,8 +1785,8 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 107,
-          "column": 68
+          "line": 158,
+          "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
@@ -1769,7 +1817,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 147,
+          "line": 140,
           "column": 11
         }
       ]
@@ -1780,9 +1828,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 100,
-          "column": 54
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 40,
+          "column": 28
         }
       ]
     },
@@ -1793,7 +1841,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 440,
+          "line": 406,
           "column": 27
         }
       ]
@@ -1809,18 +1857,6 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 154,
           "column": 13
-        }
-      ]
-    },
-    "296da37506328d89": {
-      "source": "关闭接管Cursor",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 60,
-          "column": 43
         }
       ]
     },
@@ -1942,7 +1978,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 312,
+          "line": 310,
           "column": 70
         },
         {
@@ -1972,12 +2008,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 271,
+          "line": 239,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 448,
+          "line": 414,
           "column": 22
         },
         {
@@ -1999,18 +2035,6 @@
           "file": "shared/ui/Modal.tsx",
           "line": 43,
           "column": 219
-        }
-      ]
-    },
-    "2cdf7d3275016cc2": {
-      "source": "关闭接管Cursor？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 426,
-          "column": 14
         }
       ]
     },
@@ -2069,6 +2093,18 @@
         }
       ]
     },
+    "2eec2d92a21a8f60": {
+      "source": "这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Antigravity 恢复默认",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/AcpProvider.tsx",
+          "line": 230,
+          "column": 40
+        }
+      ]
+    },
     "2f280a8120c0db12": {
       "source": "仅用于界面展示，不会改变发送给模型服务的模型名称。",
       "kind": "text",
@@ -2102,7 +2138,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 197,
+          "line": 190,
           "column": 15
         }
       ]
@@ -2257,18 +2293,6 @@
         }
       ]
     },
-    "31a9f5e75b069b51": {
-      "source": "装好扩展就会自动连接，不用配对。Grok Build 会自己打开网页，或把你已打开的网页放进蓝色「Grok Build」标签组；拖出标签组就收回了。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 18,
-          "column": 19
-        }
-      ]
-    },
     "31aad3057708012a": {
       "source": "服务运行时间",
       "kind": "text",
@@ -2278,6 +2302,18 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 89,
           "column": 30
+        }
+      ]
+    },
+    "31abd0c78725c36b": {
+      "source": "主模型能识图时直接使用原图。纯文本模型默认由 Grok Build 识图，也可指定视觉模型或 MCP。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/VisionSettingsCard.tsx",
+          "line": 65,
+          "column": 19
         }
       ]
     },
@@ -2312,30 +2348,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 217,
           "column": 64
-        }
-      ]
-    },
-    "3294d1c5316c2339": {
-      "source": "在 Gond 里扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 73,
-          "column": 84
-        }
-      ]
-    },
-    "32c72a94d460b1b9": {
-      "source": "Cursor 原生识图",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 31,
-          "column": 31
         }
       ]
     },
@@ -2387,7 +2399,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 337,
+          "line": 303,
           "column": 27
         }
       ]
@@ -2440,8 +2452,8 @@
         },
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 117,
-          "column": 63
+          "line": 235,
+          "column": 65
         }
       ]
     },
@@ -2481,6 +2493,18 @@
         }
       ]
     },
+    "372de251576d4cc0": {
+      "source": "重载 Grok Build 窗口后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 82,
+          "column": 9
+        }
+      ]
+    },
     "378bb0eec39fa8a2": {
       "source": "最后一页",
       "kind": "text",
@@ -2505,7 +2529,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 458,
+          "line": 424,
           "column": 42
         }
       ]
@@ -2522,7 +2546,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 280,
+          "line": 278,
           "column": 32
         }
       ]
@@ -2558,7 +2582,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 148,
+          "line": 141,
           "column": 11
         }
       ]
@@ -2630,7 +2654,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 386,
+          "line": 352,
           "column": 14
         }
       ]
@@ -2686,20 +2710,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 337,
+          "line": 303,
           "column": 39
-        }
-      ]
-    },
-    "3b0437d0883e53e9": {
-      "source": "重载 Cursor 窗口后生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 82,
-          "column": 9
         }
       ]
     },
@@ -2780,12 +2792,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 344,
+          "line": 310,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 350,
+          "line": 316,
           "column": 26
         }
       ]
@@ -2812,18 +2824,6 @@
         }
       ]
     },
-    "3df73865e8bf9448": {
-      "source": "本页上下文走势",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallTimeline.tsx",
-          "line": 107,
-          "column": 24
-        }
-      ]
-    },
     "3f024307eca66962": {
       "source": "已导出到 {path}",
       "kind": "template",
@@ -2835,6 +2835,18 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 57,
           "column": 26
+        }
+      ]
+    },
+    "3f35a6fd43b36a2c": {
+      "source": "控制 Grok Build TAB 相关接口的连接方式。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 52,
+          "column": 21
         }
       ]
     },
@@ -2913,7 +2925,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 312,
+          "line": 310,
           "column": 80
         },
         {
@@ -2940,7 +2952,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 128,
+          "line": 126,
           "column": 68
         }
       ]
@@ -2964,7 +2976,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
+          "line": 207,
           "column": 66
         }
       ]
@@ -2976,7 +2988,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 370,
+          "line": 336,
           "column": 52
         }
       ]
@@ -3024,23 +3036,6 @@
           "file": "features/settings/MigrationSettingsCard.tsx",
           "line": 67,
           "column": 20
-        }
-      ]
-    },
-    "42e1cdf9b522cbfe": {
-      "source": "排队 {queue} · 请求 {request} · 响应 {response} · 事件 {events}",
-      "kind": "template",
-      "placeholders": [
-        "queue",
-        "request",
-        "response",
-        "events"
-      ],
-      "refs": [
-        {
-          "file": "features/calls/CallList.tsx",
-          "line": 67,
-          "column": 14
         }
       ]
     },
@@ -3170,18 +3165,6 @@
         }
       ]
     },
-    "48588a00d06b7803": {
-      "source": "这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Antigravity 恢复默认",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 230,
-          "column": 40
-        }
-      ]
-    },
     "48a3bf87eb254591": {
       "source": "开始登录",
       "kind": "text",
@@ -3290,12 +3273,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 236,
+          "line": 301,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 237,
+          "line": 302,
           "column": 119
         },
         {
@@ -3360,6 +3343,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 39,
+          "column": 13
+        },
+        {
           "file": "features/calls/tokenParts.ts",
           "line": 58,
           "column": 48
@@ -3403,7 +3391,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 309,
           "column": 12
         }
       ]
@@ -3432,7 +3420,7 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 68,
+          "line": 69,
           "column": 34
         }
       ]
@@ -3444,7 +3432,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 128,
+          "line": 126,
           "column": 46
         }
       ]
@@ -3578,6 +3566,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 137,
+          "column": 70
+        },
+        {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 92,
           "column": 9
@@ -3599,7 +3592,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 401,
+          "line": 367,
           "column": 43
         },
         {
@@ -3640,6 +3633,36 @@
         }
       ]
     },
+    "50ccc4a418da811c": {
+      "source": "上下文走势（最近 {shown} / {total} 次）",
+      "kind": "template",
+      "placeholders": [
+        "shown",
+        "total"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallTimeline.tsx",
+          "line": 160,
+          "column": 7
+        }
+      ]
+    },
+    "50e008ba1f9d0ba6": {
+      "source": "第 {page} 页 · 共 {total} 条",
+      "kind": "template",
+      "placeholders": [
+        "page",
+        "total"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallList.tsx",
+          "line": 99,
+          "column": 13
+        }
+      ]
+    },
     "516a6a6359f718ed": {
       "source": "选择要添加的模型",
       "kind": "text",
@@ -3661,8 +3684,8 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 117,
-          "column": 31
+          "line": 165,
+          "column": 33
         }
       ]
     },
@@ -3733,8 +3756,20 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 66,
+          "line": 67,
           "column": 51
+        }
+      ]
+    },
+    "532c0ebe969b848d": {
+      "source": "配对的手机可以让 Grok Build 在这台电脑上运行命令。Grok BYOK 接管 Grok Build 期间，Grok Build 自带的远程控制一直由 Grok BYOK 应答。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 86,
+          "column": 8
         }
       ]
     },
@@ -3757,7 +3792,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 269,
+          "line": 237,
           "column": 26
         }
       ]
@@ -3926,7 +3961,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 330,
+          "line": 296,
           "column": 78
         }
       ]
@@ -3984,12 +4019,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 263,
+          "line": 231,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 266,
+          "line": 234,
           "column": 28
         }
       ]
@@ -4013,7 +4048,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 334,
+          "line": 300,
           "column": 21
         }
       ]
@@ -4114,7 +4149,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 392,
+          "line": 358,
           "column": 139
         },
         {
@@ -4131,7 +4166,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 304,
+          "line": 302,
           "column": 7
         }
       ]
@@ -4172,7 +4207,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 44,
+          "line": 70,
           "column": 16
         }
       ]
@@ -4220,7 +4255,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 260,
+          "line": 228,
           "column": 26
         }
       ]
@@ -4372,6 +4407,18 @@
         }
       ]
     },
+    "6303cdd4da57f1c6": {
+      "source": "还没有连上 Grok Build。在 Grok Build 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Grok Build。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 70,
+          "column": 10
+        }
+      ]
+    },
     "6320b4a8722a851f": {
       "source": "状态",
       "kind": "text",
@@ -4381,6 +4428,11 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 64,
           "column": 6
+        },
+        {
+          "file": "features/calls/CallFiltersDialog.tsx",
+          "line": 39,
+          "column": 25
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
@@ -4444,8 +4496,20 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 732,
+          "line": 785,
           "column": 43
+        }
+      ]
+    },
+    "64a9426438c8cb65": {
+      "source": "上下文走势",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallTimeline.tsx",
+          "line": 161,
+          "column": 7
         }
       ]
     },
@@ -4487,7 +4551,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 112,
+          "line": 214,
           "column": 52
         }
       ]
@@ -4535,7 +4599,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 264,
+          "line": 232,
           "column": 21
         }
       ]
@@ -4547,20 +4611,8 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 61,
+          "line": 62,
           "column": 29
-        }
-      ]
-    },
-    "6730e73bdb90f340": {
-      "source": "本页请求",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallTimeline.tsx",
-          "line": 39,
-          "column": 6
         }
       ]
     },
@@ -4612,7 +4664,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 119,
+          "line": 112,
           "column": 55
         }
       ]
@@ -4658,12 +4710,12 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 57,
+          "line": 58,
           "column": 19
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 43,
+          "line": 44,
           "column": 47
         }
       ]
@@ -4711,7 +4763,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 31,
+          "line": 49,
           "column": 27
         },
         {
@@ -4859,7 +4911,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 74,
+          "line": 129,
           "column": 138
         }
       ]
@@ -4938,11 +4990,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 100,
           "column": 12
-        },
-        {
-          "file": "features/calls/CallList.tsx",
-          "line": 46,
-          "column": 45
         }
       ]
     },
@@ -5015,7 +5062,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 250,
+          "line": 218,
           "column": 16
         }
       ]
@@ -5056,15 +5103,15 @@
         }
       ]
     },
-    "75797fd6edec404b": {
-      "source": "主模型能识图时直接使用原图。纯文本模型默认由 Cursor 识图，也可指定视觉模型或 MCP。",
+    "7529641dcf3cc104": {
+      "source": "Grok Build 的 GenerateImage 工具用它出图；清空关闭生图",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 65,
-          "column": 19
+          "file": "features/models/MagpieProvider.tsx",
+          "line": 246,
+          "column": 42
         }
       ]
     },
@@ -5104,6 +5151,18 @@
         }
       ]
     },
+    "768c496ff79e9457": {
+      "source": "关闭接管 Grok Build？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 426,
+          "column": 14
+        }
+      ]
+    },
     "77c9e582e85583af": {
       "source": "测试失败",
       "kind": "text",
@@ -5121,15 +5180,15 @@
         }
       ]
     },
-    "77e239d000355ac0": {
-      "source": "配对的手机可以让 Cursor 在这台电脑上运行命令。Grok BYOK 接管 Cursor 期间，Cursor 自带的远程控制一直由 Grok BYOK 应答。",
+    "78649e73e8cf3f59": {
+      "source": "CA 仅保存在本机，用于安全解析 Grok Build 的 HTTPS 请求。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 86,
-          "column": 8
+          "file": "features/models/CursorGates.tsx",
+          "line": 20,
+          "column": 65
         }
       ]
     },
@@ -5140,7 +5199,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 362,
+          "line": 328,
           "column": 26
         }
       ]
@@ -5154,6 +5213,18 @@
           "file": "features/calls/ModelPricesCard.tsx",
           "line": 135,
           "column": 38
+        }
+      ]
+    },
+    "78ff877d9636b56b": {
+      "source": "Grok Build 原生识图",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/VisionSettingsCard.tsx",
+          "line": 31,
+          "column": 31
         }
       ]
     },
@@ -5188,7 +5259,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 728,
+          "line": 781,
           "column": 43
         }
       ]
@@ -5248,7 +5319,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 449,
+          "line": 415,
           "column": 23
         }
       ]
@@ -5284,7 +5355,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 347,
+          "line": 345,
           "column": 31
         }
       ]
@@ -5296,7 +5367,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 41,
+          "line": 98,
           "column": 24
         }
       ]
@@ -5394,7 +5465,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 67,
+          "line": 69,
           "column": 21
         }
       ]
@@ -5406,7 +5477,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 191,
+          "line": 184,
           "column": 83
         }
       ]
@@ -5477,6 +5548,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/calls/CallList.tsx",
+          "line": 80,
+          "column": 66
+        },
+        {
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 94,
           "column": 20
@@ -5490,18 +5566,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 79,
           "column": 14
-        }
-      ]
-    },
-    "8013e45121adf2b8": {
-      "source": "模型 ID 或名称",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 27,
-          "column": 25
         }
       ]
     },
@@ -5527,8 +5591,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 154,
+          "line": 152,
           "column": 7
+        }
+      ]
+    },
+    "80fc72cd8bedec20": {
+      "source": "应用于该供应商下的全部模型，并作为 Grok Build 模型选择器中的徽章标签；清空则恢复显示服务器域名。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 447,
+          "column": 45
         }
       ]
     },
@@ -5539,7 +5615,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 640,
+          "line": 693,
           "column": 21
         }
       ]
@@ -5551,7 +5627,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 400,
+          "line": 366,
           "column": 45
         }
       ]
@@ -5575,7 +5651,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 121,
+          "line": 119,
           "column": 25
         }
       ]
@@ -5587,13 +5663,25 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 116,
-          "column": 89
+          "line": 164,
+          "column": 91
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 34,
           "column": 14
+        }
+      ]
+    },
+    "826cb162a1466c1e": {
+      "source": "关闭后将移除 Grok Build 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 435,
+          "column": 11
         }
       ]
     },
@@ -5656,7 +5744,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 332,
+          "line": 330,
           "column": 20
         }
       ]
@@ -5740,7 +5828,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 64,
+          "line": 65,
           "column": 42
         }
       ]
@@ -5787,9 +5875,19 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 231,
-          "column": 26
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 60,
+          "column": 30
+        },
+        {
+          "file": "shared/commands/registry.ts",
+          "line": 56,
+          "column": 16
+        },
+        {
+          "file": "shell/AppLayout.tsx",
+          "line": 42,
+          "column": 44
         }
       ]
     },
@@ -5801,7 +5899,7 @@
         {
           "file": "features/calls/CallDetails.tsx",
           "line": 69,
-          "column": 99
+          "column": 94
         },
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
@@ -5860,23 +5958,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 348,
           "column": 33
-        }
-      ]
-    },
-    "8716e1344b0daddb": {
-      "source": "Cursor 官方",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 69,
-          "column": 50
-        },
-        {
-          "file": "features/calls/CallList.tsx",
-          "line": 93,
-          "column": 80
         }
       ]
     },
@@ -5940,7 +6021,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 344,
+          "line": 342,
           "column": 32
         }
       ]
@@ -5953,7 +6034,7 @@
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 164,
-          "column": 349
+          "column": 353
         }
       ]
     },
@@ -5999,9 +6080,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 109,
-          "column": 103
+          "file": "features/calls/CallList.tsx",
+          "line": 104,
+          "column": 90
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
@@ -6032,7 +6113,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 43,
+          "line": 69,
           "column": 16
         }
       ]
@@ -6085,8 +6166,20 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 71,
+          "line": 72,
           "column": 14
+        }
+      ]
+    },
+    "8be184e80f615141": {
+      "source": "Grok Build 使用的本地代理端口；填写 0 时启动时随机选择。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 249,
+          "column": 21
         }
       ]
     },
@@ -6095,11 +6188,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "shared/commands/registry.ts",
-          "line": 55,
-          "column": 25
-        },
         {
           "file": "shell/AppLayout.tsx",
           "line": 39,
@@ -6114,7 +6202,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 333,
+          "line": 299,
           "column": 22
         }
       ]
@@ -6208,18 +6296,6 @@
         }
       ]
     },
-    "8f9b0d6cc477d334": {
-      "source": "控制 Cursor TAB 相关接口的连接方式。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/TabSettingsCard.tsx",
-          "line": 52,
-          "column": 21
-        }
-      ]
-    },
     "90800c48a1dd0655": {
       "source": "{label} 必须是 JSON 对象",
       "kind": "template",
@@ -6270,7 +6346,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 268,
+          "line": 266,
           "column": 18
         }
       ]
@@ -6282,7 +6358,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 228,
+          "line": 210,
           "column": 7
         }
       ]
@@ -6359,7 +6435,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 66,
+          "line": 67,
           "column": 62
         }
       ]
@@ -6383,7 +6459,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 346,
+          "line": 344,
           "column": 31
         }
       ]
@@ -6470,18 +6546,6 @@
         }
       ]
     },
-    "962baf8b0d5fda49": {
-      "source": "未检测到 Cursor 命令行，无法自动安装；可另存 VSIX 后在 Cursor 里手动安装。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 80,
-          "column": 7
-        }
-      ]
-    },
     "966498853d801a52": {
       "source": "TAB 选择",
       "kind": "text",
@@ -6533,18 +6597,6 @@
         }
       ]
     },
-    "96f7642963ca0dbf": {
-      "source": "开启接管Cursor",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 60,
-          "column": 61
-        }
-      ]
-    },
     "9845c165151daee3": {
       "source": "已使用",
       "kind": "text",
@@ -6571,6 +6623,18 @@
         }
       ]
     },
+    "98d088559c5ace2e": {
+      "source": "用手机 App 或浏览器查看 Grok Build 对话、发消息、批准操作和回答提问。App 的配对长期有效，重新开启不用再配；浏览器的地址每次都会变，要重新配对。不用的手机在下面移除。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 62,
+          "column": 19
+        }
+      ]
+    },
     "98ee7e7457d808cd": {
       "source": "推理 Token",
       "kind": "text",
@@ -6592,7 +6656,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 41,
+          "line": 98,
           "column": 38
         }
       ]
@@ -6693,18 +6757,6 @@
         }
       ]
     },
-    "9bb8f8d13651f879": {
-      "source": "安装完成，重载 Cursor 窗口后生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 51,
-          "column": 15
-        }
-      ]
-    },
     "9c41b3a9e12ac994": {
       "source": "思考强度",
       "kind": "text",
@@ -6782,12 +6834,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 114,
+          "line": 112,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 306,
+          "line": 304,
           "column": 9
         }
       ]
@@ -6830,6 +6882,18 @@
         }
       ]
     },
+    "9e7e94a1956a18db": {
+      "source": "官方上游错误",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 19,
+          "column": 36
+        }
+      ]
+    },
     "9ebeab8c4532d671": {
       "source": "{name} 账号管理",
       "kind": "template",
@@ -6839,7 +6903,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 94,
+          "line": 92,
           "column": 11
         }
       ]
@@ -6851,7 +6915,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 345,
+          "line": 343,
           "column": 30
         }
       ]
@@ -6863,7 +6927,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 402,
+          "line": 368,
           "column": 46
         }
       ]
@@ -6877,7 +6941,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 183,
+          "line": 181,
           "column": 17
         },
         {
@@ -6901,7 +6965,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 392,
+          "line": 358,
           "column": 33
         }
       ]
@@ -6913,7 +6977,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 341,
+          "line": 307,
           "column": 26
         }
       ]
@@ -6939,8 +7003,8 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 39,
-          "column": 48
+          "line": 96,
+          "column": 45
         }
       ]
     },
@@ -6963,7 +7027,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 81,
+          "line": 74,
           "column": 34
         }
       ]
@@ -6989,7 +7053,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 40,
+          "line": 60,
           "column": 41
         }
       ]
@@ -7054,7 +7118,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 440,
+          "line": 406,
           "column": 39
         }
       ]
@@ -7118,12 +7182,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 272,
+          "line": 240,
           "column": 133
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 425,
+          "line": 391,
           "column": 46
         },
         {
@@ -7210,17 +7274,17 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 207,
+          "line": 272,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 210,
+          "line": 275,
           "column": 77
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 37,
+          "line": 61,
           "column": 77
         }
       ]
@@ -7359,7 +7423,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 95,
+          "line": 93,
           "column": 11
         }
       ]
@@ -7449,9 +7513,21 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 235,
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 42,
           "column": 21
+        }
+      ]
+    },
+    "a87ee639f34b4091": {
+      "source": "筛选代理",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 205,
+          "column": 20
         }
       ]
     },
@@ -7520,8 +7596,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 399,
+          "line": 365,
           "column": 44
+        }
+      ]
+    },
+    "aa7beeb2f9ba6f59": {
+      "source": "关闭接管 Grok Build",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 60,
+          "column": 43
         }
       ]
     },
@@ -7640,7 +7728,7 @@
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 164,
-          "column": 132
+          "column": 136
         }
       ]
     },
@@ -7664,9 +7752,9 @@
       ],
       "refs": [
         {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 107,
-          "column": 63
+          "file": "features/calls/CallList.tsx",
+          "line": 100,
+          "column": 13
         }
       ]
     },
@@ -7675,6 +7763,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 34,
+          "column": 38
+        },
         {
           "file": "features/calls/tokenParts.ts",
           "line": 57,
@@ -7718,7 +7811,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 431,
+          "line": 397,
           "column": 22
         }
       ]
@@ -7757,12 +7850,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 81,
+          "line": 82,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 81,
+          "line": 82,
           "column": 125
         }
       ]
@@ -7882,13 +7975,25 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 119,
+          "line": 117,
           "column": 23
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 335,
+          "line": 333,
           "column": 86
+        }
+      ]
+    },
+    "b28e2113fe3a14e6": {
+      "source": "全部时间",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 136,
+          "column": 28
         }
       ]
     },
@@ -7899,7 +8004,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 38,
+          "line": 95,
           "column": 6
         }
       ]
@@ -7959,8 +8064,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 117,
+          "line": 115,
           "column": 11
+        }
+      ]
+    },
+    "b4de26e01a0514db": {
+      "source": "全部代理",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 166,
+          "column": 25
         }
       ]
     },
@@ -8000,18 +8117,6 @@
         }
       ]
     },
-    "b59454f2d9778281": {
-      "source": "用手机 App 或浏览器查看 Cursor 对话、发消息、批准操作和回答提问。App 的配对长期有效，重新开启不用再配；浏览器的地址每次都会变，要重新配对。不用的手机在下面移除。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 62,
-          "column": 19
-        }
-      ]
-    },
     "b5cadf1628bcf6a5": {
       "source": "{currency} 费用：{amount}",
       "kind": "template",
@@ -8034,7 +8139,7 @@
       "refs": [
         {
           "file": "features/calls/CallsPage.tsx",
-          "line": 103,
+          "line": 210,
           "column": 71
         }
       ]
@@ -8070,7 +8175,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 37,
+          "line": 94,
           "column": 40
         }
       ]
@@ -8094,7 +8199,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
+          "line": 207,
           "column": 45
         }
       ]
@@ -8132,7 +8237,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 378,
+          "line": 344,
           "column": 22
         }
       ]
@@ -8235,7 +8340,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 37,
+          "line": 94,
           "column": 6
         }
       ]
@@ -8308,30 +8413,6 @@
         }
       ]
     },
-    "bb2b7736433ae867": {
-      "source": "Cursor 追踪",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 144,
-          "column": 52
-        }
-      ]
-    },
-    "bb2f248839c6f64b": {
-      "source": "还没有连上 Cursor。在 Cursor 里打开 Agents Window，可以最小化，不要关闭；还连不上就重启一次 Cursor。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 70,
-          "column": 10
-        }
-      ]
-    },
     "bb4e1ee4a6ae46df": {
       "source": "调用记录 {calls} 条 · 追踪记录 {traces} 条",
       "kind": "template",
@@ -8342,7 +8423,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 379,
+          "line": 345,
           "column": 31
         }
       ]
@@ -8354,7 +8435,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 370,
+          "line": 336,
           "column": 40
         }
       ]
@@ -8407,7 +8488,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 128,
+          "line": 126,
           "column": 83
         }
       ]
@@ -8477,12 +8558,12 @@
         },
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 38,
+          "line": 58,
           "column": 25
         },
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 39,
+          "line": 59,
           "column": 28
         }
       ]
@@ -8494,8 +8575,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 312,
+          "line": 310,
           "column": 45
+        }
+      ]
+    },
+    "c0e44fc65bf5b18b": {
+      "source": "Grok Build 追踪",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 144,
+          "column": 52
         }
       ]
     },
@@ -8504,6 +8597,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 37,
+          "column": 15
+        },
         {
           "file": "features/calls/tokenParts.ts",
           "line": 58,
@@ -8650,7 +8748,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 36,
+          "line": 93,
           "column": 6
         }
       ]
@@ -8662,7 +8760,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 116,
+          "line": 114,
           "column": 11
         }
       ]
@@ -8674,7 +8772,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 20,
+          "line": 30,
           "column": 49
         }
       ]
@@ -8798,13 +8896,18 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 234,
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 38,
+          "column": 26
+        },
+        {
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 41,
           "column": 22
         },
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 238,
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 45,
           "column": 20
         },
         {
@@ -8821,7 +8924,7 @@
       "refs": [
         {
           "file": "features/calls/CallTimeline.tsx",
-          "line": 35,
+          "line": 92,
           "column": 6
         }
       ]
@@ -8843,6 +8946,23 @@
         }
       ]
     },
+    "c97ce837713e6d0a": {
+      "source": "官方上游",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 69,
+          "column": 50
+        },
+        {
+          "file": "features/calls/CallList.tsx",
+          "line": 144,
+          "column": 82
+        }
+      ]
+    },
     "c98e118e0a43f078": {
       "source": "模型",
       "kind": "text",
@@ -8855,7 +8975,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 45,
+          "line": 71,
           "column": 16
         },
         {
@@ -8881,9 +9001,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallsPage.tsx",
-          "line": 106,
-          "column": 119
+          "file": "features/calls/CallList.tsx",
+          "line": 103,
+          "column": 92
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
@@ -8909,7 +9029,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 411,
+          "line": 377,
           "column": 29
         }
       ]
@@ -8950,8 +9070,8 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 21,
-          "column": 105
+          "line": 37,
+          "column": 10
         }
       ]
     },
@@ -8962,7 +9082,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 122,
+          "line": 120,
           "column": 9
         }
       ]
@@ -9046,12 +9166,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 216,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 254,
+          "line": 222,
           "column": 20
         },
         {
@@ -9068,7 +9188,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 294,
+          "line": 262,
           "column": 21
         }
       ]
@@ -9129,6 +9249,18 @@
         }
       ]
     },
+    "d0e71511c384cc6a": {
+      "source": "Grok Build 扩展，安装后重载窗口生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 83,
+          "column": 9
+        }
+      ]
+    },
     "d1251cd752d4ec25": {
       "source": "留空时使用 adaptive thinking。",
       "kind": "text",
@@ -9148,7 +9280,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 227,
+          "line": 209,
           "column": 7
         }
       ]
@@ -9191,7 +9323,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 24,
+          "line": 45,
           "column": 47
         }
       ]
@@ -9244,7 +9376,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 212,
+          "line": 210,
           "column": 20
         }
       ]
@@ -9266,15 +9398,15 @@
         }
       ]
     },
-    "d3bd5a313d9a7eab": {
-      "source": "Cursor 的 GenerateImage 工具用它出图；清空关闭生图",
+    "d3b1a48d68e44490": {
+      "source": "语义检索",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 246,
-          "column": 42
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 52,
+          "column": 26
         }
       ]
     },
@@ -9320,18 +9452,6 @@
         }
       ]
     },
-    "d40d74adf103ffee": {
-      "source": "显示在 Cursor 模型标签和说明中，建议不超过 5 个字。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorModelEditor.tsx",
-          "line": 164,
-          "column": 69
-        }
-      ]
-    },
     "d507652243a2151e": {
       "source": "显示敏感内容",
       "kind": "text",
@@ -9341,6 +9461,18 @@
           "file": "shared/ui/FormControls.tsx",
           "line": 15,
           "column": 95
+        }
+      ]
+    },
+    "d579af1094fd6455": {
+      "source": "未检测到 Grok Build 命令行，无法自动安装；可另存 VSIX 后在 Grok Build 里手动安装。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 80,
+          "column": 7
         }
       ]
     },
@@ -9365,6 +9497,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 342,
           "column": 32
+        }
+      ]
+    },
+    "d5f5a7a010731feb": {
+      "source": "今天",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 133,
+          "column": 30
         }
       ]
     },
@@ -9426,18 +9570,6 @@
         }
       ]
     },
-    "d71b0171c44b668a": {
-      "source": "关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 435,
-          "column": 11
-        }
-      ]
-    },
     "d766536c18e8e990": {
       "source": "插件运行时 {version} 已安装，可以开始使用插件。",
       "kind": "template",
@@ -9447,7 +9579,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 336,
+          "line": 334,
           "column": 44
         }
       ]
@@ -9495,12 +9627,12 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 242,
+          "line": 240,
           "column": 36
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 246,
+          "line": 244,
           "column": 24
         },
         {
@@ -9517,7 +9649,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 49,
+          "line": 50,
           "column": 54
         }
       ]
@@ -9586,6 +9718,18 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 66,
           "column": 10
+        }
+      ]
+    },
+    "d9efc03671b14c23": {
+      "source": "筛选模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 193,
+          "column": 20
         }
       ]
     },
@@ -9671,8 +9815,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 397,
+          "line": 363,
           "column": 26
+        }
+      ]
+    },
+    "db8c27c9180a4dfa": {
+      "source": "显示在 Grok Build 模型标签和说明中，建议不超过 5 个字。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorModelEditor.tsx",
+          "line": 164,
+          "column": 69
         }
       ]
     },
@@ -9717,6 +9873,18 @@
         }
       ]
     },
+    "dcf18d1a16fb30ed": {
+      "source": "开启接管 Grok Build",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 60,
+          "column": 66
+        }
+      ]
+    },
     "dd0a97ab3653fa82": {
       "source": "应用筛选",
       "kind": "text",
@@ -9724,7 +9892,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 19,
+          "line": 29,
           "column": 18
         }
       ]
@@ -9775,7 +9943,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 50,
+          "line": 75,
           "column": 67
         }
       ]
@@ -9797,6 +9965,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/calls/CallTimeline.tsx",
+          "line": 96,
+          "column": 6
+        },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 111,
@@ -9825,7 +9998,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 153,
+          "line": 151,
           "column": 7
         }
       ]
@@ -9924,7 +10097,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 468,
+          "line": 434,
           "column": 30
         },
         {
@@ -9965,7 +10138,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 54,
+          "line": 79,
           "column": 42
         },
         {
@@ -10179,18 +10352,6 @@
         }
       ]
     },
-    "e40c78547c7ff41d": {
-      "source": "应用于该供应商下的全部模型，并作为 Cursor 模型选择器中的徽章标签；清空则恢复显示服务器域名。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 447,
-          "column": 45
-        }
-      ]
-    },
     "e4760c6a1df24f17": {
       "source": "完整请求 URL",
       "kind": "text",
@@ -10280,7 +10441,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 95,
+          "line": 88,
           "column": 17
         }
       ]
@@ -10367,6 +10528,32 @@
         }
       ]
     },
+    "e6c66976bb476426": {
+      "source": "{count} 次",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 155,
+          "column": 55
+        }
+      ]
+    },
+    "e7675a4365e241ec": {
+      "source": "安装完成，重载 Grok Build 窗口后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/WorkspaceSearchEntry.tsx",
+          "line": 51,
+          "column": 15
+        }
+      ]
+    },
     "e77e3d58b0dcffaa": {
       "source": "耗时",
       "kind": "text",
@@ -10379,7 +10566,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 51,
+          "line": 76,
           "column": 42
         },
         {
@@ -10483,18 +10670,6 @@
         }
       ]
     },
-    "e9f55d147c08906a": {
-      "source": "用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Cursor，不要转发。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/RemoteControlCard.tsx",
-          "line": 74,
-          "column": 106
-        }
-      ]
-    },
     "ea21ee7c08b09b44": {
       "source": "已导出脱敏诊断包",
       "kind": "text",
@@ -10514,7 +10689,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 245,
+          "line": 213,
           "column": 26
         }
       ]
@@ -10552,7 +10727,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 274,
+          "line": 272,
           "column": 20
         }
       ]
@@ -10639,7 +10814,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 313,
+          "line": 281,
           "column": 16
         }
       ]
@@ -10677,7 +10852,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 432,
+          "line": 398,
           "column": 21
         }
       ]
@@ -10765,7 +10940,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 64,
+          "line": 65,
           "column": 28
         }
       ]
@@ -10816,7 +10991,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 34,
+          "line": 53,
           "column": 27
         },
         {
@@ -10876,13 +11051,25 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 202,
+          "line": 200,
           "column": 32
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 113,
           "column": 35
+        }
+      ]
+    },
+    "f729bb3d3f7ef33c": {
+      "source": "近 30 天",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallsPage.tsx",
+          "line": 135,
+          "column": 28
         }
       ]
     },
@@ -10893,17 +11080,17 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 81,
+          "line": 79,
           "column": 14
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 56,
+          "line": 57,
           "column": 18
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 42,
+          "line": 43,
           "column": 46
         }
       ]
@@ -10917,7 +11104,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 345,
+          "line": 311,
           "column": 21
         }
       ]
@@ -10977,7 +11164,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 151,
+          "line": 149,
           "column": 7
         },
         {
@@ -11037,18 +11224,6 @@
         }
       ]
     },
-    "fa5b4b8a751c7d1b": {
-      "source": "Cursor 使用的本地代理端口；填写 0 时启动时随机选择。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 281,
-          "column": 21
-        }
-      ]
-    },
     "fac2a67ad87807c4": {
       "source": "确定",
       "kind": "text",
@@ -11056,7 +11231,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 98,
+          "line": 96,
           "column": 20
         },
         {
@@ -11073,7 +11248,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 321,
+          "line": 319,
           "column": 23
         }
       ]
@@ -11085,7 +11260,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 49,
+          "line": 74,
           "column": 66
         },
         {
@@ -11107,7 +11282,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 128,
+          "line": 126,
           "column": 19
         },
         {
@@ -11160,12 +11335,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 112,
+          "line": 110,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 343,
+          "line": 341,
           "column": 29
         }
       ]
@@ -11245,7 +11420,7 @@
       "refs": [
         {
           "file": "features/calls/CallFiltersDialog.tsx",
-          "line": 18,
+          "line": 28,
           "column": 29
         }
       ]
@@ -11262,6 +11437,18 @@
         }
       ]
     },
+    "fd56e00b93086672": {
+      "source": "用手机相机扫码。10 分钟内有效，只能配对一台手机；拿到它的人可以操作你的 Grok Build，不要转发。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/RemoteControlCard.tsx",
+          "line": 74,
+          "column": 106
+        }
+      ]
+    },
     "fd77192739703811": {
       "source": "批量导入",
       "kind": "text",
@@ -11269,7 +11456,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 202,
+          "line": 200,
           "column": 45
         },
         {
@@ -11334,7 +11521,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 459,
+          "line": 425,
           "column": 38
         }
       ]
@@ -11361,12 +11548,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 272,
+          "line": 240,
           "column": 121
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 425,
+          "line": 391,
           "column": 34
         },
         {
@@ -11395,17 +11582,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 90,
+          "line": 83,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 293,
+          "line": 261,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 308,
+          "line": 276,
           "column": 58
         }
       ]

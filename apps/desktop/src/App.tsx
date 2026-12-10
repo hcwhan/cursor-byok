@@ -15,6 +15,7 @@ const SnapshotPage=lazy(()=>import("./features/snapshot/SnapshotPage").then(m=>(
 const CallsPage=lazy(()=>import("./features/calls/CallsPage").then(m=>({default:m.CallsPage})));
 const CursorSettingsPage=lazy(()=>import("./features/models/CursorSettingsPage").then(m=>({default:m.CursorSettingsPage})));
 const PluginManagementPage=lazy(()=>import("./features/plugins/PluginManagementPage").then(m=>({default:m.PluginManagementPage})));
+const AgentSettingsPage=lazy(()=>import("./features/settings/AgentSettingsPage").then(m=>({default:m.AgentSettingsPage})));
 const SettingsPage=lazy(()=>import("./features/settings/SettingsPage").then(m=>({default:m.SettingsPage})));
 
 function deferred(page:ReactElement) { return <Suspense fallback={<EmptyState>{t("正在加载…")}</EmptyState>}>{page}</Suspense>; }
@@ -32,6 +33,7 @@ export function App() {
               <Route path="snapshot" element={deferred(<SnapshotPage />)} />
               <Route path="calls" element={deferred(<CallsPage />)} />
               <Route path="harness/cursor" element={deferred(<CursorSettingsPage />)} />
+              <Route path="agent" element={deferred(<AgentSettingsPage />)} />
               <Route path="plugins" element={deferred(<PluginManagementPage />)} />
               <Route path="settings" element={deferred(<SettingsPage />)} />
             </Route>

@@ -227,7 +227,7 @@ function ChannelSettingsModal({ open, catalog, busy, onClose, onSubmit }: {
     }
   }, [open, catalog]);
   return <Modal open={open} title={t("渠道设置")} busy={busy} onClose={onClose} onSubmit={() => onSubmit(name, binaryPath.trim(), nativeAgent)}>
-    <FormField label={t("渠道名称")} hint={t("这个渠道下的模型在 Cursor 里都归到这个组名下；清空或填 Antigravity 恢复默认")}>
+    <FormField label={t("渠道名称")} hint={t("这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Antigravity 恢复默认")}>
       <TextInput value={name} placeholder="Antigravity" onChange={event => setName(event.target.value)} />
     </FormField>
     <FormField label={t("agy 可执行文件")} hint={t("留空自动发现；换路径后新开的会话使用新程序")}>

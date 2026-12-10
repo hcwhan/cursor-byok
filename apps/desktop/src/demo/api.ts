@@ -159,18 +159,83 @@ function setting<T>(path: string, initial: T) {
   } satisfies DemoRoutes };
 }
 
-function filteredCalls(query: URLSearchParams) {
+function matchCallFilters(list: LlmCall[], query: URLSearchParams) {
   const word = (key: string) => (query.get(key) ?? "").toLowerCase().trim();
   const q = word("q"), status = word("status"), model = word("model"), kind = word("error_kind");
-  const offset = Math.max(0, Number(query.get("offset")) || 0), limit = Math.max(0, Number(query.get("limit") ?? 50));
-  return calls.filter(c => (!q || [c.call_id,c.conversation_id,c.run_id,c.display_name,c.model_id,c.error_message].some(v=>v?.toLowerCase().includes(q)))
+  const conv = (query.get("conversation_id") ?? "").trim();
+  const agent = (query.get("agent") ?? "").trim();
+  return list.filter(c => (!q || [c.call_id,c.conversation_id,c.run_id,c.display_name,c.model_id,c.error_message].some(v=>v?.toLowerCase().includes(q)))
     && (!model || [c.model_hash,c.model_id,c.display_name].some(v=>v?.toLowerCase().includes(model)))
+    && (!conv || c.conversation_id === conv)
+    && (!agent || (agent === "subagent" ? c.run_kind === "subagent" : (c.run_kind === "subagent" ? `subagent:${c.subagent_kind ?? ""}` : c.run_kind ?? "unknown") === agent))
     && (!kind || c.error_kind === kind)
     && (!status || status === "all" || (status === "success" ? c.status === "completed"
       : status === "failed" ? ["error","failed","cancelled","interrupted"].includes(c.status)
       : status === "error" ? ["error","failed"].includes(c.status) : c.status === status))
     && c.created_at_ms >= Number(query.get("from_ms") ?? 0)
-    && c.created_at_ms <= Number(query.get("to_ms") ?? Infinity)).slice(offset, offset+limit);
+    && c.created_at_ms <= Number(query.get("to_ms") ?? Infinity));
+}
+
+function filteredCalls(query: URLSearchParams) {
+  const offset = Math.max(0, Number(query.get("offset")) || 0), limit = Math.max(0, Number(query.get("limit") ?? 50));
+  return matchCallFilters(calls, query).slice(offset, offset+limit);
+}
+
+function callSummaryDemo(query: URLSearchParams) {
+  const from = Number(query.get("from_ms") ?? 0), to = Number(query.get("to_ms") ?? Infinity);
+  const inTime = calls.filter(c => c.created_at_ms >= from && c.created_at_ms <= to);
+  const matched = matchCallFilters(calls, query);
+  const med = (vals: number[]) => {
+    if (!vals.length) return null;
+    const s = [...vals].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  let read = 0, write = 0, fresh = 0, totalInput = 0, output = 0, hits = 0, reported = 0, failed = 0, tools = 0;
+  const ttfts: number[] = [], durs: number[] = [], speeds: number[] = [];
+  const points: Array<{ created_at_ms: number; display_name: string; read: number; input: number; write: number; total_input: number }> = [];
+  for (const c of matched) {
+    if (["failed","error","cancelled","interrupted"].includes(c.status)) failed++;
+    if (c.ttft_ms != null) ttfts.push(c.ttft_ms);
+    if (c.duration_ms != null) durs.push(c.duration_ms);
+    if (c.status !== "running" && c.output_tokens != null && c.duration_ms != null && c.ttft_ms != null && c.duration_ms > c.ttft_ms) {
+      speeds.push(c.output_tokens * 1000 / (c.duration_ms - c.ttft_ms));
+    }
+    output += c.output_tokens ?? 0;
+    tools += c.launched_tool_count ?? 0;
+    const r = c.cache_read_tokens ?? 0, w = c.cache_write_tokens ?? 0, inp = c.input_tokens ?? 0;
+    const tot = c.request_type === "anthropic" || c.request_type === "acp" ? inp + r + w : Math.max(inp, r + w);
+    const f = Math.max(0, tot - r - w);
+    if (c.cache_read_tokens != null) {
+      reported++;
+      if (r > 0) hits++;
+      read += r; write += w; fresh += f; totalInput += tot;
+    }
+    points.push({ created_at_ms: c.created_at_ms, display_name: c.display_name, read: r, input: f, write: w, total_input: tot });
+  }
+  const byModel = new Map<string, { model_id: string; display_name: string; calls: number }>();
+  const byConv = new Map<string, { conversation_id: string; calls: number; last_created_at_ms: number }>();
+  const byAgent = new Map<string, { value: string; run_kind: string | null; subagent_kind: string | null; calls: number }>();
+  for (const c of inTime) {
+    const m = byModel.get(c.model_id) ?? { model_id: c.model_id, display_name: c.display_name, calls: 0 };
+    m.calls++; byModel.set(c.model_id, m);
+    if (c.conversation_id) {
+      const cv = byConv.get(c.conversation_id) ?? { conversation_id: c.conversation_id, calls: 0, last_created_at_ms: c.created_at_ms };
+      cv.calls++; cv.last_created_at_ms = Math.max(cv.last_created_at_ms, c.created_at_ms); byConv.set(c.conversation_id, cv);
+    }
+    const ak = c.run_kind === "subagent" ? `subagent:${c.subagent_kind ?? ""}` : c.run_kind ?? "unknown";
+    const ag = byAgent.get(ak) ?? { value: ak, run_kind: c.run_kind, subagent_kind: c.subagent_kind, calls: 0 };
+    ag.calls++; byAgent.set(ak, ag);
+  }
+  const recentPoints = points.slice(0, 200).reverse();
+  return {
+    total_calls: matched.length, failed_calls: failed, cache_reported_calls: reported, cache_hit_calls: hits,
+    cache_read_tokens: read, cache_write_tokens: write, fresh_input_tokens: fresh, total_input_tokens: totalInput, output_tokens: output,
+    ttft_p50_ms: med(ttfts), duration_p50_ms: med(durs), output_speed_p50: med(speeds), launched_tool_calls: matched.length ? tools : null,
+    latest_context_tokens: points[0]?.total_input ?? null, peak_context_tokens: points.length ? Math.max(...points.map(p => p.total_input)) : null,
+    points_total: points.length, points: recentPoints,
+    models: [...byModel.values()], conversations: [...byConv.values()], agents: [...byAgent.values()],
+  };
 }
 
 export function installDemoApi() {
@@ -259,6 +324,7 @@ export function installDemoApi() {
       return acp;
     },
     "GET /llm-calls": ({query}) => filteredCalls(query),
+    "GET /llm-calls/summary": ({query}) => callSummaryDemo(query),
     "GET /llm-calls/:id": ({args:[id]}) => createCallDetail(findCall(id)),
     "GET /llm-calls/:id/diagnostic": ({args:[id]}) => createCallDetail(findCall(id)),
     "GET /llm-calls/:id/flame": ({args:[id]}) => callFlame(findCall(id)),

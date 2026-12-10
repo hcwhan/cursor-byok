@@ -15,7 +15,6 @@ import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import { AcpEntry } from "./AcpEntry";
 import { MagpieEntry } from "./MagpieEntry";
-import { WorkspaceSearchEntry } from "./WorkspaceSearchEntry";
 import styles from "./PluginManagementPage.module.scss";
 
 export function PluginManagementPage() {
@@ -61,7 +60,6 @@ export function PluginManagementPage() {
 
   const content = <>
     <div className={styles.pluginGrid}>
-      <WorkspaceSearchEntry />
       <MagpieEntry />
       <AcpEntry />
       {pluginRuntime?.state === "ready" && plugins.map((plugin) => (

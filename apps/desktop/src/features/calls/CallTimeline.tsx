@@ -1,7 +1,7 @@
-//! Summarizes the filtered calls and charts each call's context input in time order.
+//! Summarizes the full filtered scope of calls and charts context input in time order.
 import type { EChartsCoreOption } from "echarts/core";
 import { useMemo } from "react";
-import type { LlmCall } from "../../shared/api";
+import type { CallScopeSummary, LlmCall } from "../../shared/api";
 import { StatCard } from "../../shared/ui/StatCard";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { TitledCard } from "../../shared/ui/TitledCard";
@@ -13,37 +13,94 @@ import { callTimelineHeading } from "./callTimelineTooltip";
 import styles from "./CallTimeline.module.scss";
 
 const rate = (count: number, total: number) => total > 0 ? `${(count / total * 100).toFixed(1)}%` : "—";
-const INPUT_PARTS: TokenPart[] = ["read", "input", "write"];
+type InputPart = Exclude<TokenPart, "output">;
+const INPUT_PARTS: InputPart[] = ["read", "input", "write"];
 // Past this many bars, rounded ends and gaps blur into noise; draw flat, gapless columns.
 const DENSE_BARS = 120;
 
 type TooltipItem = { dataIndex: number };
 
-export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean }) {
-  const metrics = cacheMetrics(calls);
-  const firstText = median(calls.flatMap(call => call.ttft_ms === null ? [] : [call.ttft_ms]));
-  const total = median(calls.flatMap(call => call.duration_ms === null ? [] : [call.duration_ms]));
-  const failures = calls.filter(isFailed).length;
-  const toolCounts = calls.flatMap(call => call.launched_tool_count === null ? [] : [call.launched_tool_count]);
-  const speed = median(calls.filter(call => call.status !== "running").flatMap(call => outputSpeed(call) ?? []));
-  const ordered = useMemo(() => [...calls].reverse().filter(call => callTokens(call).totalInput !== null), [calls]);
-  const samples = useMemo(() => ordered.map(callTokens), [ordered]);
-  const peak = Math.max(0, ...samples.map(sample => sample.totalInput ?? 0));
-  const latest = samples.at(-1)?.totalInput;
+type ChartSample = {
+  created_at_ms: number;
+  display_name: string;
+  read: number;
+  input: number;
+  write: number;
+  totalInput: number;
+};
+
+export function CallTimeline({ calls, summary, dark }: {
+  calls: LlmCall[];
+  summary: CallScopeSummary | null;
+  dark: boolean;
+}) {
+  const fallbackMetrics = useMemo(() => cacheMetrics(calls), [calls]);
+  const fallbackPoints = useMemo<ChartSample[]>(() => [...calls].reverse().flatMap(call => {
+    const tokens = callTokens(call);
+    if (tokens.totalInput === null) return [];
+    return [{
+      created_at_ms: call.created_at_ms,
+      display_name: call.display_name,
+      read: tokens.read,
+      input: tokens.input ?? 0,
+      write: tokens.write,
+      totalInput: tokens.totalInput,
+    }];
+  }), [calls]);
+
+  const samples = useMemo<ChartSample[]>(() => summary
+    ? summary.points.map(point => ({
+      created_at_ms: point.created_at_ms,
+      display_name: point.display_name,
+      read: point.read,
+      input: point.input,
+      write: point.write,
+      totalInput: point.total_input,
+    }))
+    : fallbackPoints, [summary, fallbackPoints]);
+
+  const hits = summary ? summary.cache_hit_calls : fallbackMetrics.hits;
+  const reported = summary ? summary.cache_reported_calls : fallbackMetrics.reported;
+  const cacheRead = summary ? summary.cache_read_tokens : fallbackMetrics.read;
+  const totalInput = summary ? summary.total_input_tokens : fallbackMetrics.input;
+  const firstText = summary
+    ? summary.ttft_p50_ms
+    : median(calls.flatMap(call => call.ttft_ms === null ? [] : [call.ttft_ms]));
+  const totalDuration = summary
+    ? summary.duration_p50_ms
+    : median(calls.flatMap(call => call.duration_ms === null ? [] : [call.duration_ms]));
+  const totalCalls = summary ? summary.total_calls : calls.length;
+  const failures = summary ? summary.failed_calls : calls.filter(isFailed).length;
+  const toolTotal = summary
+    ? summary.launched_tool_calls
+    : (() => {
+      const counts = calls.flatMap(call => call.launched_tool_count === null ? [] : [call.launched_tool_count]);
+      return counts.length > 0 ? counts.reduce((sum, value) => sum + value, 0) : null;
+    })();
+  const speed = summary
+    ? summary.output_speed_p50
+    : median(calls.filter(call => call.status !== "running").flatMap(call => outputSpeed(call) ?? []));
+  const peak = summary
+    ? (summary.peak_context_tokens ?? 0)
+    : Math.max(0, ...samples.map(sample => sample.totalInput));
+  const latest = summary
+    ? summary.latest_context_tokens
+    : (samples.at(-1)?.totalInput ?? null);
+  const pointsTruncated = summary !== null && summary.points_total > summary.points.length;
 
   const tiles: Array<[string, string, string]> = [
-    [t("有缓存读取的请求"), rate(metrics.hits, metrics.reported), `${metrics.hits} / ${metrics.reported}`],
-    [t("缓存输入占比"), rate(metrics.read, metrics.input), `${compactTokens(metrics.read)} / ${compactTokens(metrics.input)}`],
-    [t("首字 P50"), duration(firstText), t("总耗时 P50 {time}", { time: duration(total) })],
+    [t("有缓存读取的请求"), rate(hits, reported), `${hits} / ${reported}`],
+    [t("缓存输入占比"), rate(cacheRead, totalInput), `${compactTokens(cacheRead)} / ${compactTokens(totalInput)}`],
+    [t("首字 P50"), duration(firstText), t("总耗时 P50 {time}", { time: duration(totalDuration) })],
     [t("最新上下文"), latest == null ? "—" : compactTokens(latest), t("峰值 {count}", { count: compactTokens(peak) })],
-    [t("本页请求"), calls.length.toLocaleString(), t("失败 {count}", { count: failures })],
-    [t("已发起工具调用"), toolCounts.length > 0 ? toolCounts.reduce((sum, value) => sum + value, 0).toLocaleString() : "—",
+    [t("总请求"), totalCalls.toLocaleString(), t("失败 {count}", { count: failures })],
+    [t("已发起工具调用"), toolTotal !== null ? toolTotal.toLocaleString() : "—",
       speed === null ? t("输出速度 —") : t("输出速度 {speed} tok/s", { speed: speed.toFixed(1) })],
   ];
 
   const colors = tokenColors(dark);
-  const {muted,pointer,grid,line} = useChartTheme(dark);
-  const dense = ordered.length > DENSE_BARS;
+  const { muted, pointer, grid, line } = useChartTheme(dark);
+  const dense = samples.length > DENSE_BARS;
   const option = useMemo<EChartsCoreOption>(() => ({
     animation: false,
     grid: { top: 34, left: 8, right: 8, bottom: 4, containLabel: true },
@@ -61,22 +118,20 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
       axisPointer: { type: "shadow", shadowStyle: { color: pointer } },
       formatter: (params: unknown) => {
         const index = (params as TooltipItem[])[0]?.dataIndex;
-        if (index === undefined || !ordered[index]) return "";
-        const call = ordered[index];
+        if (index === undefined || !samples[index]) return "";
         const sample = samples[index];
-        const context = sample.totalInput ?? 0;
         const rows = INPUT_PARTS.map(part => {
           const value = sample[part] ?? 0;
           return `<div style="display:flex;gap:16px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${colors[part]}"></span>${tokenLabel(part)}</span><b>${value.toLocaleString()}</b></div>`;
         }).join("");
-        return `<div style="opacity:.7">${callTimelineHeading(call.created_at_ms, call.display_name)}</div>`
+        return `<div style="opacity:.7">${callTimelineHeading(sample.created_at_ms, sample.display_name)}</div>`
           + rows
-          + `<div style="display:flex;justify-content:space-between;margin-top:4px;padding-top:4px;border-top:1px solid ${line}"><span>${t("上下文")}</span><b>${context.toLocaleString()}</b></div>`;
+          + `<div style="display:flex;justify-content:space-between;margin-top:4px;padding-top:4px;border-top:1px solid ${line}"><span>${t("上下文")}</span><b>${sample.totalInput.toLocaleString()}</b></div>`;
       },
     },
     xAxis: {
       type: "category",
-      data: ordered.map(call => new Date(call.created_at_ms).toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit" })),
+      data: samples.map(sample => new Date(sample.created_at_ms).toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit" })),
       axisTick: { show: false },
       axisLine: { lineStyle: { color: line } },
       axisLabel: { color: muted, hideOverlap: true, margin: 10 },
@@ -99,12 +154,16 @@ export function CallTimeline({ calls, dark }: { calls: LlmCall[]; dark: boolean 
       emphasis: { focus: "series" },
       data: samples.map(sample => sample[part] ?? 0),
     })),
-  }), [colors, dense, grid, line, muted, ordered, pointer, samples]);
+  }), [colors, dense, grid, line, muted, pointer, samples]);
+
+  const chartTitle = pointsTruncated
+    ? t("上下文走势（最近 {shown} / {total} 次）", { shown: samples.length, total: summary.points_total })
+    : t("上下文走势");
 
   return <div className={styles.root}>
-    <div className={styles.tiles}>{tiles.map(([label,value,detail])=>
-      <StatCard key={label} label={label} value={value} detail={detail}/>)}</div>
-    <TitledCard title={t("本页上下文走势")}>
+    <div className={styles.tiles}>{tiles.map(([label, value, detail]) =>
+      <StatCard key={label} label={label} value={value} detail={detail} />)}</div>
+    <TitledCard title={chartTitle}>
       {samples.length > 0
         ? <EChart option={option} className={styles.chart} />
         : <EmptyState>{t("暂无上下文数据")}</EmptyState>}

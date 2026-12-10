@@ -25,10 +25,10 @@ const DAY_MS: i64 = 24 * HOUR_MS;
 const SPEED_SQL: &str = "CASE WHEN c.output_tokens IS NOT NULL AND c.duration_ms > c.ttft_ms
     THEN c.output_tokens * 1000.0 / (c.duration_ms - c.ttft_ms) END";
 
-/// Non-cached input: Anthropic reports it directly, other protocols include
-/// cache traffic inside `input_tokens`.
+/// Non-cached input: Anthropic and ACP report it directly, other protocols
+/// include cache traffic inside `input_tokens`.
 pub(super) const FRESH_INPUT_SQL: &str = "CASE
-    WHEN c.request_type = 'anthropic' THEN MAX(0, COALESCE(c.input_tokens, 0))
+    WHEN c.request_type IN ('anthropic', 'acp') THEN MAX(0, COALESCE(c.input_tokens, 0))
     ELSE MAX(0, COALESCE(c.input_tokens, 0)
         - COALESCE(c.cache_read_tokens, 0)
         - COALESCE(c.cache_write_tokens, 0))
@@ -904,5 +904,37 @@ mod tests {
         let overview = store.overview(None, None, None, None).await.unwrap();
         assert!(overview.metrics.costs.is_empty());
         assert_eq!(overview.metrics.unpriced_calls, 1);
+    }
+
+    #[tokio::test]
+    async fn acp_calls_keep_fresh_input_separate_from_cache_read_in_overview() {
+        let store = store().await;
+        let usage = Usage {
+            input_tokens: Some(89_831),
+            context_input_tokens: Some(546_935),
+            output_tokens: Some(6_263),
+            cache_read_tokens: Some(457_104),
+            cache_write_tokens: Some(0),
+            ..Usage::default()
+        };
+        record_call(
+            &store,
+            "acp-turn",
+            ProviderType::Acp,
+            "acp://antigravity",
+            "gemini-4-neon",
+            usage,
+        )
+        .await;
+        finish_at(&store, "acp-turn", 10, "completed", Some(200), 1_000).await;
+
+        let metrics = store
+            .overview(None, None, None, None)
+            .await
+            .unwrap()
+            .metrics;
+        assert_eq!(metrics.input_tokens, 89_831);
+        assert_eq!(metrics.cache_read_tokens, 457_104);
+        assert_eq!(metrics.prompt_tokens, 546_935);
     }
 }

@@ -17,9 +17,9 @@
   flex-direction: column;
 }
 
-// Columns: lead, time, agent, model, bar, input, read, output, first token, duration, speed, mark, total.
+// Columns: lead, time, agent, model+bar, input, read, output, first token, duration, speed, mark, total, cost.
 .grid {
-  --call-columns: 18px 88px 96px minmax(150px, 2fr) minmax(90px, 3fr) repeat(3, 58px) 62px 62px 46px 16px 60px;
+  --call-columns: 18px 86px 84px minmax(180px, 1fr) repeat(3, 58px) 60px 60px 44px 14px 58px 66px;
 
   display: grid;
   grid-template-columns: var(--call-columns);
@@ -32,6 +32,7 @@
 .header {
   height: 30px;
   margin-bottom: 2px;
+  margin-inline-end: 26px;
   color: var(--vscode-descriptionForeground);
   border-bottom: 1px solid var(--vscode-sideBar-border);
   font-size: type.$font-size-2xs;
@@ -39,7 +40,8 @@
 }
 
 .row {
-  min-height: 34px;
+  min-height: 40px;
+  padding-block: 5px;
   border-radius: 6px;
   cursor: pointer;
   font-size: type.$font-size-xs;
@@ -89,6 +91,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  gap: 4px;
 }
 
 .modelLine {
@@ -129,7 +132,13 @@
   font-size: type.$font-size-2xs;
 }
 
-.inlineBar { display: none; }
+.inlineBar {
+  display: block;
+
+  > * {
+    height: 4px;
+  }
+}
 
 .number {
   color: var(--vscode-descriptionForeground);
@@ -140,6 +149,10 @@
 .total {
   color: var(--vscode-foreground);
   font-weight: 600;
+}
+
+.cost {
+  color: var(--vscode-foreground);
 }
 
 .mark {
@@ -155,49 +168,52 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--vscode-errorForeground) 22%, transparent);
 }
 
-.pageNumber {
-  padding-inline: 4px;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-xs;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.diagnostics {
-  grid-column: 4 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  padding-block: 0 5px;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-2xs;
-}
-
 .category {
+  flex: none;
   color: var(--vscode-errorForeground);
+  font-size: type.$font-size-2xs;
   font-weight: 600;
 }
 
-// Narrower cards move the bar under the model and drop first token and speed.
+.summaryRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
+  align-items: center;
+}
+
+.costAction {
+  display: grid;
+  place-items: center;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 4px;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-sideBar-border) 60%, transparent);
+}
+
+.pageInfo {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagerButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+// Narrower cards drop first token and speed columns.
 @container (max-width: 960px) {
-  .grid { --call-columns: 18px 88px 96px minmax(150px, 1fr) repeat(3, 56px) 62px 16px 60px; }
-  .barColumn, .wide { display: none; }
-  .inlineBar { display: block; }
-  .inlineBar > * { height: 8px; }
+  .grid { --call-columns: 18px 86px 84px minmax(160px, 1fr) repeat(3, 56px) 60px 14px 58px 62px; }
+  .wide { display: none; }
 }
 
-@container (max-width: 640px) {
-  .grid { --call-columns: 18px 88px minmax(120px, 1fr) 62px 16px 56px; }
-  .mid, .grid > :nth-child(3) { display: none; }
-  .diagnostics { grid-column: 3 / -1; }
-}
-
-.summaryRow { display:grid; grid-template-columns:minmax(0,1fr) 26px; align-items:center; }
-.costAction { display:grid; place-items:center; }
-.header { margin-inline-end:26px; }
-@container (max-width:720px) {
-  .grid { --call-columns:18px 68px minmax(65px,1fr) 48px 12px 48px; column-gap:4px; padding-inline:4px; }
-  .mid, .wide, .barColumn, .grid > :nth-child(3) { display:none; }
-  .diagnostics { grid-column:3 / -1; }
+@container (max-width: 720px) {
+  .grid { --call-columns: 18px 68px minmax(90px, 1fr) 52px 12px 52px; column-gap: 4px; padding-inline: 4px; }
+  .mid, .wide, .grid > :nth-child(3) { display: none; }
 }

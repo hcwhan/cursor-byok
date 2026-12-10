@@ -541,8 +541,61 @@ export interface CallFiltersQuery {
   to_ms?: number;
   status?: CallStatus;
   model?: string;
+  conversation_id?: string;
+  agent?: string;
   error_kind?: string;
   q?: string;
+}
+
+export interface CallContextPoint {
+  created_at_ms: number;
+  display_name: string;
+  read: number;
+  input: number;
+  write: number;
+  total_input: number;
+}
+
+export interface CallFilterModel {
+  model_id: string;
+  display_name: string;
+  calls: number;
+}
+
+export interface CallFilterConversation {
+  conversation_id: string;
+  calls: number;
+  last_created_at_ms: number;
+}
+
+export interface CallFilterAgent {
+  value: string;
+  run_kind: string | null;
+  subagent_kind: string | null;
+  calls: number;
+}
+
+export interface CallScopeSummary {
+  total_calls: number;
+  failed_calls: number;
+  cache_reported_calls: number;
+  cache_hit_calls: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  fresh_input_tokens: number;
+  total_input_tokens: number;
+  output_tokens: number;
+  ttft_p50_ms: number | null;
+  duration_p50_ms: number | null;
+  output_speed_p50: number | null;
+  launched_tool_calls: number | null;
+  latest_context_tokens: number | null;
+  peak_context_tokens: number | null;
+  points_total: number;
+  points: CallContextPoint[];
+  models: CallFilterModel[];
+  conversations: CallFilterConversation[];
+  agents: CallFilterAgent[];
 }
 
 export interface LlmCall {
@@ -743,6 +796,13 @@ export const api = {
       if (value !== undefined) params.set(name, String(value));
     }
     return request<LlmCall[]>(`/llm-calls?${params}`, { signal });
+  },
+  callsSummary: (filters: CallFiltersQuery = {}, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(filters)) {
+      if (value !== undefined && name !== "limit" && name !== "offset") params.set(name, String(value));
+    }
+    return request<CallScopeSummary>(`/llm-calls/summary?${params}`, { signal });
   },
   remote: () => request<RemoteStatus>("/remote"),
   setRemote: (enabled: boolean) => put<RemoteStatus>("/remote", { enabled }),

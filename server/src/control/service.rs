@@ -627,26 +627,7 @@ impl ControlService {
     pub(super) async fn calls(&self, query: &super::calls::CallQuery) -> Result<Vec<CallSummary>> {
         let calls = self
             .store
-            .llm_call_page(
-                (query.limit, query.offset),
-                query.from_ms.unwrap_or(i64::MIN)..=query.to_ms.unwrap_or(i64::MAX),
-                &query.status,
-                query
-                    .model
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty()),
-                query
-                    .error_kind
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty()),
-                query
-                    .q
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty()),
-            )
+            .llm_call_page((query.limit, query.offset), &query.filter())
             .await?;
         let redactor = self.call_redactor(None).await?;
         Ok(calls
@@ -656,6 +637,13 @@ impl ControlService {
                 call_summary(call)
             })
             .collect())
+    }
+
+    pub(super) async fn calls_summary(
+        &self,
+        query: &super::calls::CallQuery,
+    ) -> Result<crate::store::LlmCallScopeSummary> {
+        self.store.llm_call_summary(&query.filter()).await
     }
 
     pub async fn call(&self, call_id: &str) -> Result<CallDetail> {

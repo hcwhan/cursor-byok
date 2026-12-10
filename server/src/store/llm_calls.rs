@@ -17,6 +17,152 @@ use super::{now_ms, overview::cost_sql, Store};
 /// and token totals, so the overview leaves these calls out.
 pub(crate) const MODEL_TEST_CALL_PREFIX: &str = "model-test-";
 
+#[derive(Clone, Debug)]
+pub(crate) struct LlmCallFilter<'a> {
+    pub(crate) time: std::ops::RangeInclusive<i64>,
+    pub(crate) status: &'a str,
+    pub(crate) model: Option<&'a str>,
+    pub(crate) conversation_id: Option<&'a str>,
+    pub(crate) agent: Option<&'a str>,
+    pub(crate) error_kind: Option<&'a str>,
+    pub(crate) search: Option<&'a str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CallContextPoint {
+    pub created_at_ms: i64,
+    pub display_name: String,
+    pub read: u64,
+    pub input: u64,
+    pub write: u64,
+    pub total_input: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CallFilterModel {
+    pub model_id: String,
+    pub display_name: String,
+    pub calls: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CallFilterConversation {
+    pub conversation_id: String,
+    pub calls: u64,
+    pub last_created_at_ms: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CallFilterAgent {
+    pub value: String,
+    pub run_kind: Option<String>,
+    pub subagent_kind: Option<String>,
+    pub calls: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LlmCallScopeSummary {
+    pub total_calls: u64,
+    pub failed_calls: u64,
+    pub cache_reported_calls: u64,
+    pub cache_hit_calls: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub fresh_input_tokens: u64,
+    pub total_input_tokens: u64,
+    pub output_tokens: u64,
+    pub ttft_p50_ms: Option<f64>,
+    pub duration_p50_ms: Option<f64>,
+    pub output_speed_p50: Option<f64>,
+    pub launched_tool_calls: Option<u64>,
+    pub latest_context_tokens: Option<u64>,
+    pub peak_context_tokens: Option<u64>,
+    pub points_total: u64,
+    pub points: Vec<CallContextPoint>,
+    pub models: Vec<CallFilterModel>,
+    pub conversations: Vec<CallFilterConversation>,
+    pub agents: Vec<CallFilterAgent>,
+}
+
+const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
+    SELECT l.call_id, 0 AS official, l.created_at_ms, l.status, l.model_hash, l.model_id,
+        l.display_name, l.run_id, l.conversation_id, l.http_status, l.first_event_at_ms,
+        l.error_kind, l.error_message, l.request_type, l.input_tokens, l.output_tokens,
+        l.cache_read_tokens, l.cache_write_tokens, l.ttft_ms, l.duration_ms,
+        json_extract(l.usage_json, '$.context_input_tokens') AS context_input_tokens,
+        r.run_kind, r.subagent_kind,
+        CASE
+            WHEN r.run_kind = 'subagent' THEN 'subagent:' || COALESCE(r.subagent_kind, '')
+            ELSE COALESCE(r.run_kind, 'unknown')
+        END AS agent_key,
+        CASE WHEN r.run_id IS NOT NULL THEN 1 ELSE 0 END AS has_run
+    FROM llm_calls l
+    LEFT JOIN runs r ON r.run_id = l.run_id
+    WHERE l.created_at_ms BETWEEN ?1 AND ?2
+    UNION ALL
+    SELECT 'cursor:' || t.request_id, 1, t.received_at_ms, t.status, NULL, COALESCE(t.model_id, 'Cursor'),
+        COALESCE(t.model_id, 'Cursor'), t.request_id, COALESCE(t.conversation_id, t.request_id), t.http_status,
+        t.first_response_at_ms, 'cursor_official', t.error_message, 'cursor-run-sse',
+        NULL, NULL, NULL, NULL, NULL, max(0, t.finished_at_ms - t.received_at_ms), NULL,
+        NULL, NULL, 'unknown', 0
+    FROM cursor_run_traces t
+    WHERE t.route = 'cursor_official' AND t.received_at_ms BETWEEN ?1 AND ?2
+)";
+
+const CALL_FILTER_WHERE: &str =
+    "WHERE (?3 = 'all' OR status = ?3 OR (?3 = 'success' AND status = 'completed')
+       OR (?3 = 'failed' AND status IN ('error', 'failed', 'interrupted', 'cancelled')))
+  AND (?4 IS NULL OR ?4 IN (model_hash, model_id) OR display_name = ?4 COLLATE NOCASE)
+  AND (?5 IS NULL OR diagnosis = ?5)
+  AND (?6 IS NULL OR instr(lower(call_id || char(10) || run_id || char(10) ||
+    conversation_id || char(10) || model_id || char(10) || display_name || char(10) ||
+    coalesce(error_message, '')), lower(?6)) > 0)
+  AND (?7 IS NULL OR conversation_id = ?7)
+  AND (?8 IS NULL OR agent_key = ?8 OR (?8 = 'subagent' AND run_kind = 'subagent'))";
+
+const MAX_CONTEXT_POINTS: usize = 200;
+
+fn call_input_parts(
+    request_type: &str,
+    input_tokens: Option<i64>,
+    cache_read_tokens: Option<i64>,
+    cache_write_tokens: Option<i64>,
+    context_input_tokens: Option<i64>,
+) -> (u64, u64, Option<u64>, Option<u64>) {
+    let read = cache_read_tokens.unwrap_or(0).max(0) as u64;
+    let write = cache_write_tokens.unwrap_or(0).max(0) as u64;
+    let reported = input_tokens.map(|v| v.max(0) as u64);
+    let ctx = context_input_tokens.map(|v| v.max(0) as u64);
+    let total_input = if matches!(request_type, "anthropic" | "acp") {
+        if let Some(fresh) = reported {
+            Some(fresh.saturating_add(read).saturating_add(write))
+        } else {
+            ctx.map(|v| v.max(read.saturating_add(write)))
+        }
+    } else {
+        match ctx.or(reported) {
+            Some(base) => Some(base.max(read.saturating_add(write))),
+            None if read > 0 || write > 0 => Some(read.saturating_add(write)),
+            None => None,
+        }
+    };
+    let fresh = total_input.map(|tot| tot.saturating_sub(read).saturating_sub(write));
+    (read, write, fresh, total_input)
+}
+
+fn median_f64(mut values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(|a, b| a.total_cmp(b));
+    let mid = values.len() / 2;
+    if values.len() % 2 == 1 {
+        Some(values[mid])
+    } else {
+        Some((values[mid - 1] + values[mid]) / 2.0)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ContextUsageAnchor {
     pub(crate) context_input_tokens: u64,
@@ -369,38 +515,19 @@ impl Store {
     pub(crate) async fn llm_call_page(
         &self,
         (limit, offset): (i64, i64),
-        time: std::ops::RangeInclusive<i64>,
-        status: &str,
-        model: Option<&str>,
-        error_kind: Option<&str>,
-        search: Option<&str>,
+        filter: &LlmCallFilter<'_>,
     ) -> Result<Vec<LlmCallSummary>> {
         let rows = sqlx::query(&format!(
-            "WITH candidates AS (
-                SELECT call_id, 0 AS official, created_at_ms, status, model_hash, model_id,
-                    display_name, run_id, conversation_id, http_status, first_event_at_ms, error_kind, error_message
-                FROM llm_calls WHERE created_at_ms BETWEEN ?1 AND ?2
-                UNION ALL
-                SELECT 'cursor:' || request_id, 1, received_at_ms, status, NULL, COALESCE(model_id, 'Cursor'),
-                    COALESCE(model_id, 'Cursor'), request_id, COALESCE(conversation_id, request_id), http_status,
-                    first_response_at_ms, 'cursor_official', error_message
-                FROM cursor_run_traces WHERE route = 'cursor_official' AND received_at_ms BETWEEN ?1 AND ?2
-            ), diagnosed AS (
+            "{CALL_CANDIDATES_CTE}, diagnosed AS (
                 SELECT call_id, official, created_at_ms, status, model_hash, model_id,
                     display_name, run_id, conversation_id, http_status, first_event_at_ms,
-                    error_kind, error_message, {CALL_DIAGNOSIS} AS diagnosis
+                    error_kind, error_message, run_kind, agent_key, {CALL_DIAGNOSIS} AS diagnosis
                 FROM candidates
             ), page AS MATERIALIZED (
                 SELECT call_id, official, diagnosis FROM diagnosed
-                WHERE (?3 = 'all' OR status = ?3 OR (?3 = 'success' AND status = 'completed')
-                       OR (?3 = 'failed' AND status IN ('error', 'interrupted', 'cancelled')))
-                  AND (?4 IS NULL OR ?4 IN (model_hash, model_id) OR display_name = ?4 COLLATE NOCASE)
-                  AND (?5 IS NULL OR diagnosis = ?5)
-                  AND (?6 IS NULL OR instr(lower(call_id || char(10) || run_id || char(10) ||
-                    conversation_id || char(10) || model_id || char(10) || display_name || char(10) ||
-                    coalesce(error_message, '')), lower(?6)) > 0)
+                {CALL_FILTER_WHERE}
                 ORDER BY created_at_ms DESC, call_id DESC, official DESC
-                LIMIT ?7 OFFSET ?8
+                LIMIT ?9 OFFSET ?10
             )
             {CALL_SUMMARY_FIELDS}, p.diagnosis {CALL_SUMMARY_FROM}
             INNER JOIN page p ON p.official = 0 AND p.call_id = c.call_id
@@ -409,17 +536,249 @@ impl Store {
             INNER JOIN cursor_run_traces t ON p.official = 1 AND t.request_id = substr(p.call_id, 8)
             ORDER BY created_at_ms DESC, call_id DESC, provider_type DESC"
         ))
-        .bind(*time.start())
-        .bind(*time.end())
-        .bind(status)
-        .bind(model)
-        .bind(error_kind)
-        .bind(search)
+        .bind(*filter.time.start())
+        .bind(*filter.time.end())
+        .bind(filter.status)
+        .bind(filter.model)
+        .bind(filter.error_kind)
+        .bind(filter.search)
+        .bind(filter.conversation_id)
+        .bind(filter.agent)
         .bind(limit.clamp(1, 500))
         .bind(offset)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter().map(diagnosed_from_row).collect()
+    }
+
+    /// Aggregates cache, latency, context and filter facets across every call matching `filter`.
+    pub(crate) async fn llm_call_summary(
+        &self,
+        filter: &LlmCallFilter<'_>,
+    ) -> Result<LlmCallScopeSummary> {
+        let mut tx = self.pool.begin().await?;
+        let rows = sqlx::query(&format!(
+            "{CALL_CANDIDATES_CTE}, diagnosed AS (
+                SELECT call_id, official, created_at_ms, status, model_hash, model_id,
+                    display_name, run_id, conversation_id, http_status, first_event_at_ms,
+                    error_kind, error_message, request_type, input_tokens, output_tokens,
+                    cache_read_tokens, cache_write_tokens, ttft_ms, duration_ms,
+                    context_input_tokens, run_kind, agent_key, has_run,
+                    {CALL_DIAGNOSIS} AS diagnosis
+                FROM candidates
+            )
+            SELECT created_at_ms, display_name, status, request_type, input_tokens,
+                output_tokens, cache_read_tokens, cache_write_tokens, ttft_ms, duration_ms,
+                context_input_tokens,
+                CASE WHEN official = 0 AND has_run = 1 THEN (
+                    SELECT COUNT(*) FROM tool_round_calls tc WHERE tc.model_call_id = diagnosed.call_id
+                ) END AS launched_tool_count
+            FROM diagnosed
+            {CALL_FILTER_WHERE}
+            ORDER BY created_at_ms DESC, call_id DESC, official DESC"
+        ))
+        .bind(*filter.time.start())
+        .bind(*filter.time.end())
+        .bind(filter.status)
+        .bind(filter.model)
+        .bind(filter.error_kind)
+        .bind(filter.search)
+        .bind(filter.conversation_id)
+        .bind(filter.agent)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let mut total_calls = 0u64;
+        let mut failed_calls = 0u64;
+        let mut cache_reported_calls = 0u64;
+        let mut cache_hit_calls = 0u64;
+        let mut cache_read_tokens = 0u64;
+        let mut cache_write_tokens = 0u64;
+        let mut fresh_input_tokens = 0u64;
+        let mut total_input_tokens = 0u64;
+        let mut output_tokens = 0u64;
+        let mut ttft_values = Vec::new();
+        let mut duration_values = Vec::new();
+        let mut speed_values = Vec::new();
+        let mut launched_tool_calls: Option<u64> = None;
+        let mut latest_context_tokens: Option<u64> = None;
+        let mut peak_context_tokens: Option<u64> = None;
+        let mut points_total = 0u64;
+        let mut points = Vec::with_capacity(MAX_CONTEXT_POINTS);
+
+        for row in rows {
+            total_calls += 1;
+            let created_at_ms: i64 = row.try_get("created_at_ms")?;
+            let display_name: String = row.try_get("display_name")?;
+            let status: String = row.try_get("status")?;
+            let request_type: String = row.try_get("request_type")?;
+            let input_tok: Option<i64> = row.try_get("input_tokens")?;
+            let output_tok: Option<i64> = row.try_get("output_tokens")?;
+            let cache_read_tok: Option<i64> = row.try_get("cache_read_tokens")?;
+            let cache_write_tok: Option<i64> = row.try_get("cache_write_tokens")?;
+            let ttft_ms: Option<i64> = row.try_get("ttft_ms")?;
+            let duration_ms: Option<i64> = row.try_get("duration_ms")?;
+            let ctx_input_tok: Option<i64> = row.try_get("context_input_tokens")?;
+            let tool_count: Option<i64> = row.try_get("launched_tool_count")?;
+
+            if matches!(
+                status.as_str(),
+                "failed" | "error" | "interrupted" | "cancelled"
+            ) {
+                failed_calls += 1;
+            }
+            if let Some(ttft) = ttft_ms {
+                ttft_values.push(ttft as f64);
+            }
+            if let Some(dur) = duration_ms {
+                duration_values.push(dur as f64);
+            }
+            if status != "running" {
+                if let (Some(out), Some(dur), Some(ttft)) = (output_tok, duration_ms, ttft_ms) {
+                    if dur > ttft {
+                        speed_values.push(out.max(0) as f64 * 1000.0 / (dur - ttft) as f64);
+                    }
+                }
+            }
+            if let Some(out) = output_tok {
+                output_tokens = output_tokens.saturating_add(out.max(0) as u64);
+            }
+            if let Some(tools) = tool_count {
+                *launched_tool_calls.get_or_insert(0) += tools.max(0) as u64;
+            }
+
+            let (read, write, fresh, total_input) = call_input_parts(
+                &request_type,
+                input_tok,
+                cache_read_tok,
+                cache_write_tok,
+                ctx_input_tok,
+            );
+            if cache_read_tok.is_some() {
+                cache_reported_calls += 1;
+                if read > 0 {
+                    cache_hit_calls += 1;
+                }
+                if let Some(tot) = total_input {
+                    cache_read_tokens = cache_read_tokens.saturating_add(read);
+                    cache_write_tokens = cache_write_tokens.saturating_add(write);
+                    fresh_input_tokens = fresh_input_tokens.saturating_add(fresh.unwrap_or(0));
+                    total_input_tokens = total_input_tokens.saturating_add(tot);
+                }
+            }
+            if let Some(tot) = total_input {
+                points_total += 1;
+                if latest_context_tokens.is_none() {
+                    latest_context_tokens = Some(tot);
+                }
+                peak_context_tokens = Some(peak_context_tokens.map_or(tot, |p| p.max(tot)));
+                if points.len() < MAX_CONTEXT_POINTS {
+                    points.push(CallContextPoint {
+                        created_at_ms,
+                        display_name,
+                        read,
+                        input: fresh.unwrap_or(0),
+                        write,
+                        total_input: tot,
+                    });
+                }
+            }
+        }
+        points.reverse();
+
+        // Facets span the selected time window so switching model/conversation/agent keeps sibling options visible.
+        let model_rows = sqlx::query(&format!(
+            "{CALL_CANDIDATES_CTE}
+            SELECT model_id, display_name, COUNT(*) AS calls
+            FROM candidates
+            GROUP BY model_id
+            ORDER BY MAX(created_at_ms) DESC
+            LIMIT 100"
+        ))
+        .bind(*filter.time.start())
+        .bind(*filter.time.end())
+        .fetch_all(&mut *tx)
+        .await?;
+        let models = model_rows
+            .into_iter()
+            .map(|row| {
+                Ok(CallFilterModel {
+                    model_id: row.try_get("model_id")?,
+                    display_name: row.try_get("display_name")?,
+                    calls: row.try_get::<i64, _>("calls")?.max(0) as u64,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        let conv_rows = sqlx::query(&format!(
+            "{CALL_CANDIDATES_CTE}
+            SELECT conversation_id, COUNT(*) AS calls, MAX(created_at_ms) AS last_created_at_ms
+            FROM candidates
+            WHERE conversation_id != ''
+            GROUP BY conversation_id
+            ORDER BY last_created_at_ms DESC
+            LIMIT 100"
+        ))
+        .bind(*filter.time.start())
+        .bind(*filter.time.end())
+        .fetch_all(&mut *tx)
+        .await?;
+        let conversations = conv_rows
+            .into_iter()
+            .map(|row| {
+                Ok(CallFilterConversation {
+                    conversation_id: row.try_get("conversation_id")?,
+                    calls: row.try_get::<i64, _>("calls")?.max(0) as u64,
+                    last_created_at_ms: row.try_get("last_created_at_ms")?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        let agent_rows = sqlx::query(&format!(
+            "{CALL_CANDIDATES_CTE}
+            SELECT agent_key, run_kind, subagent_kind, COUNT(*) AS calls
+            FROM candidates
+            GROUP BY agent_key
+            ORDER BY calls DESC, agent_key ASC"
+        ))
+        .bind(*filter.time.start())
+        .bind(*filter.time.end())
+        .fetch_all(&mut *tx)
+        .await?;
+        let agents = agent_rows
+            .into_iter()
+            .map(|row| {
+                Ok(CallFilterAgent {
+                    value: row.try_get("agent_key")?,
+                    run_kind: row.try_get("run_kind")?,
+                    subagent_kind: row.try_get("subagent_kind")?,
+                    calls: row.try_get::<i64, _>("calls")?.max(0) as u64,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        Ok(LlmCallScopeSummary {
+            total_calls,
+            failed_calls,
+            cache_reported_calls,
+            cache_hit_calls,
+            cache_read_tokens,
+            cache_write_tokens,
+            fresh_input_tokens,
+            total_input_tokens,
+            output_tokens,
+            ttft_p50_ms: median_f64(ttft_values),
+            duration_p50_ms: median_f64(duration_values),
+            output_speed_p50: median_f64(speed_values),
+            launched_tool_calls,
+            latest_context_tokens,
+            peak_context_tokens,
+            points_total,
+            points,
+            models,
+            conversations,
+            agents,
+        })
     }
 
     pub(crate) async fn diagnostic_call(&self, call_id: &str) -> Result<Option<LlmCallSummary>> {
@@ -848,9 +1207,21 @@ mod tests {
                 .map(|call| call.call_id)
                 .collect::<Vec<_>>()
         };
+        let filter = |time, status, model, error_kind, search| LlmCallFilter {
+            time,
+            status,
+            model,
+            conversation_id: None,
+            agent: None,
+            error_kind,
+            search,
+        };
         assert_eq!(
             ids(store
-                .llm_call_page((6, 501), i64::MIN..=i64::MAX, "all", None, None, None)
+                .llm_call_page(
+                    (6, 501),
+                    &filter(i64::MIN..=i64::MAX, "all", None, None, None)
+                )
                 .await
                 .unwrap()),
             [
@@ -862,24 +1233,21 @@ mod tests {
                 "cursor:official"
             ]
         );
-        let page = |offset| {
-            store.llm_call_page(
-                (2, offset),
-                100..=100,
-                "failed",
-                Some("test-model"),
-                None,
-                None,
-            )
-        };
-        assert_eq!(ids(page(0).await.unwrap()), ["p-interrupted", "p-error"]);
+        let failed_filter = filter(100..=100, "failed", Some("test-model"), None, None);
         assert_eq!(
-            ids(page(2).await.unwrap()),
+            ids(store.llm_call_page((2, 0), &failed_filter).await.unwrap()),
+            ["p-interrupted", "p-error"]
+        );
+        assert_eq!(
+            ids(store.llm_call_page((2, 2), &failed_filter).await.unwrap()),
             ["p-cancelled", "cursor:official"]
         );
         assert_eq!(
             ids(store
-                .llm_call_page((2, 0), 100..=100, "success", Some("Test Model"), None, None)
+                .llm_call_page(
+                    (2, 0),
+                    &filter(100..=100, "success", Some("Test Model"), None, None)
+                )
                 .await
                 .unwrap()),
             ["p-success"]
@@ -888,18 +1256,20 @@ mod tests {
             ids(store
                 .llm_call_page(
                     (2, 0),
-                    100..=100,
-                    "error",
-                    Some("test-model-hash"),
-                    Some("rate_limit"),
-                    Some("%literal")
+                    &filter(
+                        100..=100,
+                        "error",
+                        Some("test-model-hash"),
+                        Some("rate_limit"),
+                        Some("%literal")
+                    )
                 )
                 .await
                 .unwrap()),
             ["p-error"]
         );
         assert!(store
-            .llm_call_page((2, 0), 101..=101, "all", None, None, None)
+            .llm_call_page((2, 0), &filter(101..=101, "all", None, None, None))
             .await
             .unwrap()
             .is_empty());
@@ -1035,5 +1405,116 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[tokio::test]
+    async fn call_summary_aggregates_beyond_one_page_and_fixes_acp_cache_ratio() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        for idx in 0..55i64 {
+            let conv = if idx < 40 { "conv-a" } else { "conv-b" };
+            let is_acp = idx % 2 == 0;
+            let call_id = format!("call-{idx:03}");
+            store
+                .start_llm_call(&NewLlmCall {
+                    call_id: call_id.clone(),
+                    run_id: format!("run-{idx:03}"),
+                    conversation_id: conv.into(),
+                    provider_call_index: 0,
+                    model_hash: if is_acp { "m-acp" } else { "m-oai" }.into(),
+                    provider_type: if is_acp {
+                        ProviderType::Acp
+                    } else {
+                        ProviderType::OpenAiChat
+                    },
+                    provider_url: if is_acp {
+                        "acp://antigravity"
+                    } else {
+                        "https://api.openai.com"
+                    }
+                    .into(),
+                    request_type: if is_acp {
+                        ProviderType::Acp
+                    } else {
+                        ProviderType::OpenAiChat
+                    },
+                    request_url: "https://example.invalid".into(),
+                    model_id: if is_acp { "gemini-4-neon" } else { "gpt-6" }.into(),
+                    display_name: if is_acp { "Gemini 4 Neon" } else { "GPT 6" }.into(),
+                    reasoning_effort: None,
+                    fast: false,
+                    message_count: 1,
+                    tool_count: 0,
+                    detailed: false,
+                })
+                .await
+                .unwrap();
+            // Simulate historical ACP row where context_input_tokens wrongly held only fresh input.
+            let usage = if is_acp {
+                Usage {
+                    input_tokens: Some(10_000),
+                    context_input_tokens: Some(10_000),
+                    cache_read_tokens: Some(90_000),
+                    cache_write_tokens: Some(0),
+                    output_tokens: Some(500),
+                    ..Default::default()
+                }
+            } else {
+                Usage {
+                    input_tokens: Some(40_000),
+                    context_input_tokens: Some(40_000),
+                    cache_read_tokens: Some(30_000),
+                    cache_write_tokens: None,
+                    output_tokens: Some(200),
+                    ..Default::default()
+                }
+            };
+            store.record_llm_usage(&call_id, usage).await.unwrap();
+            store
+                .finish_llm_call(&call_id, "completed", Some("stop"), 1_000, None, None)
+                .await
+                .unwrap();
+        }
+
+        let all = store
+            .llm_call_summary(&LlmCallFilter {
+                time: i64::MIN..=i64::MAX,
+                status: "all",
+                model: None,
+                conversation_id: None,
+                agent: None,
+                error_kind: None,
+                search: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(all.total_calls, 55, "must summarize all 55 rows, not 50");
+        assert!(
+            all.cache_read_tokens <= all.total_input_tokens,
+            "cache read ({}) must never exceed total input ({})",
+            all.cache_read_tokens,
+            all.total_input_tokens
+        );
+        assert_eq!(all.models.len(), 2);
+        assert_eq!(all.conversations.len(), 2);
+
+        let conv_b = store
+            .llm_call_summary(&LlmCallFilter {
+                time: i64::MIN..=i64::MAX,
+                status: "all",
+                model: Some("gemini-4-neon"),
+                conversation_id: Some("conv-b"),
+                agent: None,
+                error_kind: None,
+                search: None,
+            })
+            .await
+            .unwrap();
+        // conv-b has idx 40..55 (15 rows); even indices are 40,42,44,46,48,50,52,54 -> 8 ACP rows.
+        assert_eq!(conv_b.total_calls, 8);
+        assert_eq!(conv_b.cache_read_tokens, 8 * 90_000);
+        assert_eq!(conv_b.fresh_input_tokens, 8 * 10_000);
+        assert_eq!(conv_b.total_input_tokens, 8 * 100_000);
+        // Facets still list both conversations so the user can switch back.
+        assert_eq!(conv_b.conversations.len(), 2);
     }
 }

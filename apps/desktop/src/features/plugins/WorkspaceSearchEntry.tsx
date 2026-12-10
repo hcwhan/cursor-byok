@@ -17,7 +17,7 @@ function versionOrQuestion(version: string | null | undefined) {
   return trimmed && trimmed.length > 0 ? trimmed : "?";
 }
 
-export function WorkspaceSearchEntry() {
+export function WorkspaceSearchEntry({ embedded = false }: { embedded?: boolean }) {
   const { workspaceExtension, workspaceExtensionBusy, workspaceExtensionError } = useAppStore();
   const message = useMessage();
   const entry = workspaceExtensionEntry(workspaceExtension);
@@ -48,7 +48,7 @@ export function WorkspaceSearchEntry() {
 
   const install = async () => {
     if (await appStore.installWorkspaceExtension()) {
-      message(t("安装完成，重载 Cursor 窗口后生效"), { duration: 4000 });
+      message(t("安装完成，重载 Grok Build 窗口后生效"), { duration: 4000 });
     }
   };
 
@@ -77,13 +77,13 @@ export function WorkspaceSearchEntry() {
     ) : null;
 
   const note = missingCli
-    ? t("未检测到 Cursor 命令行，无法自动安装；可另存 VSIX 后在 Cursor 里手动安装。")
+    ? t("未检测到 Grok Build 命令行，无法自动安装；可另存 VSIX 后在 Grok Build 里手动安装。")
     : entry.kind === "current"
-      ? t("重载 Cursor 窗口后生效")
-      : t("Cursor 扩展，安装后重载窗口生效");
+      ? t("重载 Grok Build 窗口后生效")
+      : t("Grok Build 扩展，安装后重载窗口生效");
 
-  return (
-    <Card className={styles.pluginCard}>
+  const body = (
+    <>
       <div className={styles.pluginCardTop}>
         <span className={`${styles.pluginIcon} ${styles.pluginGlyph}`} aria-hidden>
           <Icon icon={searchIcon} size="1.3em" />
@@ -112,7 +112,7 @@ export function WorkspaceSearchEntry() {
           {t("如果安装因 SSH Agent 失败，可先运行 eval $(ssh-agent) 与 ssh-add 再重试。")}
         </div>
       )}
-      <div className={styles.cardFooter}>
+      <div className={embedded ? styles.embeddedFooter : styles.cardFooter}>
         <span className={`${styles.footerNote} ${missingCli ? styles.footerWarning : ""}`}>{note}</span>
         <div className={styles.footerActions}>
           <Button disabled={workspaceExtensionBusy} onClick={() => void saveVsix()}>
@@ -125,6 +125,9 @@ export function WorkspaceSearchEntry() {
           )}
         </div>
       </div>
-    </Card>
+    </>
   );
+
+  if (embedded) return <div className={styles.embeddedCard}>{body}</div>;
+  return <Card className={styles.pluginCard}>{body}</Card>;
 }
