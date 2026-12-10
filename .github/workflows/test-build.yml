@@ -1,0 +1,126 @@
+name: Test build (artifact only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Target platforms to build (uploads Actions artifacts only; never publishes a Release)"
+        type: choice
+        default: windows
+        options:
+          - windows
+          - macos-arm64
+          - linux
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}-${{ inputs.platforms }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build test package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            os: windows-latest
+            key: windows
+            target: ""
+            args: "--bundles nsis"
+          - platform: macos-aarch64
+            os: macos-15
+            key: macos-arm64
+            target: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin --bundles app"
+          - platform: linux-x86_64
+            os: ubuntu-22.04
+            key: linux
+            target: ""
+            args: "--bundles appimage,deb"
+    if: inputs.platforms == 'all' || inputs.platforms == matrix.key
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Rust target
+        if: matrix.target != ''
+        run: rustup target add ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Verify desktop and migration tests on Windows
+        if: matrix.platform == 'windows-x86_64'
+        run: |
+          cargo test -p cursor-byok-desktop --lib
+          cargo test -p cursor-server --lib store::migrations
+          cargo test -p cursor-server --lib store::sqlite
+
+      - name: Build desktop test bundle
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ contains(matrix.platform, 'macos') && '-' || '' }}
+        run: |
+          printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > "${RUNNER_TEMP}/no-updater.json"
+          npm run tauri -- build ${{ matrix.args }} --config "${RUNNER_TEMP}/no-updater.json"
+
+      - name: Stage Windows test artifacts
+        if: matrix.platform == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force test-artifacts | Out-Null
+          Copy-Item "target/release/bundle/nsis/*-setup.exe" test-artifacts/
+          Compress-Archive -LiteralPath target/release/cursor-byok-desktop.exe -DestinationPath "test-artifacts/cursor-byok-$version-windows-amd64-portable.zip"
+          Get-ChildItem test-artifacts | Format-Table Name, Length
+
+      - name: Stage macOS test artifacts
+        if: contains(matrix.platform, 'macos')
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          mkdir -p test-artifacts
+          tar -czf "test-artifacts/cursor-byok-${version}-${{ matrix.platform }}.app.tar.gz" -C "target/${{ matrix.target }}/release/bundle/macos" "Grok BYOK.app"
+          ls -lh test-artifacts
+
+      - name: Stage Linux test artifacts
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          mkdir -p test-artifacts
+          cp target/release/bundle/appimage/*.AppImage test-artifacts/ || true
+          cp target/release/bundle/deb/*.deb test-artifacts/ || true
+          ls -lh test-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-build-${{ matrix.platform }}
+          path: test-artifacts/*
+          retention-days: 14
+          if-no-files-found: error
