@@ -33,7 +33,7 @@ impl Store {
             // truncate it after the next checkpoint.
             .pragma("temp_store", "2")
             .pragma("journal_size_limit", JOURNAL_SIZE_LIMIT.to_string())
-            .busy_timeout(Duration::from_secs(5));
+            .busy_timeout(Duration::from_secs(15));
         let database_path = options.get_filename().to_owned();
         let pool = SqlitePoolOptions::new()
             .max_connections(8)
@@ -85,7 +85,7 @@ mod tests {
                 "SELECT journal_mode,synchronous,foreign_keys,busy_timeout.timeout,journal_size_limit,temp_store
                  FROM pragma_journal_mode(),pragma_synchronous(),pragma_foreign_keys(),pragma_busy_timeout() busy_timeout,pragma_journal_size_limit(),pragma_temp_store()"
             ).fetch_one(&mut *c).await.unwrap();
-            assert_eq!(actual, ("wal".into(), 2, 1, 5000, 33554432, 2));
+            assert_eq!(actual, ("wal".into(), 2, 1, 15000, 33554432, 2));
             connections.push(c);
         }
         drop(connections);

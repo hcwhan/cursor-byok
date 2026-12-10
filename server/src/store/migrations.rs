@@ -15,7 +15,13 @@ use sqlx::{
 use crate::{Error, Result};
 
 const MIGRATION_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(2);
-const MIGRATION_STAGE_TIMEOUT: Duration = Duration::from_secs(30);
+const BASE_MIGRATION_STAGE_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_MIGRATION_STAGE_TIMEOUT: Duration = Duration::from_secs(600);
+const MIGRATION_BYTES_PER_EXTRA_MINUTE: u64 = 256 * 1024 * 1024;
+const MIGRATION_CACHE_SIZE_KIB: i64 = -65_536; // 64 MiB page cache for index builds (e.g. 0015)
+const DEFAULT_CACHE_SIZE_KIB: i64 = -2_000;
+const MIGRATION_BUSY_TIMEOUT_MS: i64 = 30_000;
+const DEFAULT_BUSY_TIMEOUT_MS: i64 = 15_000;
 
 static ALL_MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 
@@ -149,36 +155,117 @@ pub(super) async fn run(pool: &SqlitePool, database_path: &Path) -> Result<()> {
         .iter()
         .any(|migration| !known_versions.contains(&migration.version));
 
+    let stage_timeout = migration_stage_timeout(database_path);
+    tracing::info!(
+        database_size_bytes = database_footprint_bytes(database_path),
+        stage_timeout_seconds = stage_timeout.as_secs(),
+        "computed database migration timeout"
+    );
+
     if invalid_history {
         tracing::error!(
             "database migration history is dirty, unknown, or has a checksum mismatch; running SQLx validation for the exact error"
         );
-        return run_stage("migration history validation", migrator.run(pool)).await;
+        return run_stage(
+            "migration history validation",
+            stage_timeout,
+            migrator.run(pool),
+        )
+        .await;
     }
 
-    for (index, migration) in migrator.iter().enumerate() {
-        if applied_versions.contains(&migration.version) {
-            continue;
-        }
+    let ran_migrations = !pending.is_empty();
+    if ran_migrations {
+        // Build indexes (such as 0015) on a single dedicated connection with a
+        // 64 MiB in-memory cache and a longer busy timeout so large Windows
+        // databases finish quickly without disk-sort thrashing or lock races.
+        let mut conn = pool.acquire().await?;
+        apply_migration_pragmas(&mut conn).await?;
+        let apply_result = async {
+            for (index, migration) in migrator.iter().enumerate() {
+                if applied_versions.contains(&migration.version) {
+                    continue;
+                }
 
-        let stage = format!("{:04} {}", migration.version, migration.description);
-        let prefix = Migrator {
-            migrations: Cow::Owned(migrator.iter().take(index + 1).cloned().collect()),
-            ignore_missing: true,
-            ..Migrator::DEFAULT
-        };
-        run_stage(&stage, prefix.run(pool)).await?;
-        log_database_files(database_path);
+                let stage = format!("{:04} {}", migration.version, migration.description);
+                let prefix = Migrator {
+                    migrations: Cow::Owned(migrator.iter().take(index + 1).cloned().collect()),
+                    ignore_missing: true,
+                    ..Migrator::DEFAULT
+                };
+                run_stage(&stage, stage_timeout, prefix.run(&mut *conn)).await?;
+                log_database_files(database_path);
+            }
+            Ok::<(), Error>(())
+        }
+        .await;
+        if let Err(error) = restore_runtime_pragmas(&mut conn).await {
+            tracing::warn!(%error, "failed to restore SQLite pragmas after migration");
+        }
+        drop(conn);
+        apply_result?;
         log_sqlite_state(pool).await?;
     }
 
-    run_stage("final migration history validation", migrator.run(pool)).await?;
-    verify_database_integrity(pool).await?;
+    run_stage(
+        "final migration history validation",
+        stage_timeout,
+        migrator.run(pool),
+    )
+    .await?;
+    verify_database_integrity(pool, ran_migrations).await?;
     tracing::info!("database migrations completed");
     Ok(())
 }
 
-async fn verify_database_integrity(pool: &SqlitePool) -> Result<()> {
+async fn apply_migration_pragmas(conn: &mut sqlx::SqliteConnection) -> Result<()> {
+    sqlx::query(&format!("PRAGMA cache_size = {MIGRATION_CACHE_SIZE_KIB}"))
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(&format!(
+        "PRAGMA busy_timeout = {MIGRATION_BUSY_TIMEOUT_MS}"
+    ))
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("PRAGMA temp_store = MEMORY")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn restore_runtime_pragmas(conn: &mut sqlx::SqliteConnection) -> Result<()> {
+    sqlx::query(&format!("PRAGMA cache_size = {DEFAULT_CACHE_SIZE_KIB}"))
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(&format!("PRAGMA busy_timeout = {DEFAULT_BUSY_TIMEOUT_MS}"))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+fn database_footprint_bytes(database_path: &Path) -> u64 {
+    let main_size = std::fs::metadata(database_path)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    let wal_size = std::fs::metadata(sidecar_path(database_path, "-wal"))
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    main_size.saturating_add(wal_size)
+}
+
+fn migration_stage_timeout_for_bytes(size_bytes: u64) -> Duration {
+    let extra_chunks = size_bytes / MIGRATION_BYTES_PER_EXTRA_MINUTE;
+    let extra = Duration::from_secs(extra_chunks.saturating_mul(60));
+    BASE_MIGRATION_STAGE_TIMEOUT
+        .saturating_add(extra)
+        .min(MAX_MIGRATION_STAGE_TIMEOUT)
+}
+
+fn migration_stage_timeout(database_path: &Path) -> Duration {
+    migration_stage_timeout_for_bytes(database_footprint_bytes(database_path))
+}
+
+async fn verify_database_integrity(pool: &SqlitePool, full_check: bool) -> Result<()> {
     let mut tx = pool.begin().await?;
     let violations = sqlx::query("PRAGMA foreign_key_check")
         .fetch_all(&mut *tx)
@@ -191,30 +278,27 @@ async fn verify_database_integrity(pool: &SqlitePool) -> Result<()> {
             first.try_get::<String, _>(2)?
         )));
     }
-    let results: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
-        .fetch_all(&mut *tx)
-        .await?;
+    // Full integrity_check scans every index cross-reference after schema changes;
+    // routine launches without pending migrations use quick_check to avoid multi-
+    // second cold-start stalls on large Windows databases.
+    let pragma = if full_check {
+        "PRAGMA integrity_check"
+    } else {
+        "PRAGMA quick_check"
+    };
+    let results: Vec<String> = sqlx::query_scalar(pragma).fetch_all(&mut *tx).await?;
     if results.as_slice() != ["ok"] {
-        return Err(Error::Store(format!(
-            "integrity_check: {}",
-            results.join("; ")
-        )));
+        return Err(Error::Store(format!("{pragma}: {}", results.join("; "))));
     }
     tx.commit().await?;
     Ok(())
 }
 
-async fn run_stage<F>(stage: &str, future: F) -> Result<()>
+async fn run_stage<F>(stage: &str, stage_timeout: Duration, future: F) -> Result<()>
 where
     F: Future<Output = std::result::Result<(), sqlx::migrate::MigrateError>>,
 {
-    run_stage_with_limits(
-        stage,
-        MIGRATION_HEARTBEAT_INTERVAL,
-        MIGRATION_STAGE_TIMEOUT,
-        future,
-    )
-    .await
+    run_stage_with_limits(stage, MIGRATION_HEARTBEAT_INTERVAL, stage_timeout, future).await
 }
 
 async fn run_stage_with_limits<F>(
@@ -567,5 +651,58 @@ mod tests {
             Err(Error::MigrationTimeout { stage, .. })
                 if stage == "0006 rename revisions to checkpoints"
         ));
+    }
+
+    #[test]
+    fn migration_timeout_scales_with_database_size_and_caps_at_ten_minutes() {
+        assert_eq!(
+            migration_stage_timeout_for_bytes(0),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            migration_stage_timeout_for_bytes(256 * 1024 * 1024),
+            Duration::from_secs(180)
+        );
+        assert_eq!(
+            migration_stage_timeout_for_bytes(1024 * 1024 * 1024),
+            Duration::from_secs(360)
+        );
+        assert_eq!(
+            migration_stage_timeout_for_bytes(10 * 1024 * 1024 * 1024),
+            Duration::from_secs(600)
+        );
+    }
+
+    #[tokio::test]
+    async fn pending_migrations_expand_cache_for_index_builds_and_restore_defaults() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        apply_migration_pragmas(&mut conn).await.unwrap();
+        let boosted_cache: i64 = sqlx::query_scalar("PRAGMA cache_size")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        let boosted_busy: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(boosted_cache, MIGRATION_CACHE_SIZE_KIB);
+        assert_eq!(boosted_busy, MIGRATION_BUSY_TIMEOUT_MS);
+
+        restore_runtime_pragmas(&mut conn).await.unwrap();
+        let restored_cache: i64 = sqlx::query_scalar("PRAGMA cache_size")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        let restored_busy: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(restored_cache, DEFAULT_CACHE_SIZE_KIB);
+        assert_eq!(restored_busy, DEFAULT_BUSY_TIMEOUT_MS);
     }
 }

@@ -738,6 +738,7 @@ async fn tool_model_lookup_uses_the_new_index() {
     let fixture = Fixture::new().await;
     // Use a populated table: the bundled planner can prefer a scan for a
     // brand-new database with no statistics for this index.
+    let mut conn = fixture.store.pool().acquire().await.unwrap();
     sqlx::raw_sql(
         "INSERT INTO conversations(conversation_id, updated_at_ms) VALUES ('plan', 0);
          INSERT INTO conversation_checkpoints(conversation_id, state_digest, created_at_ms)
@@ -755,7 +756,7 @@ async fn tool_model_lookup_uses_the_new_index() {
              FROM ids;
          ANALYZE",
     )
-    .execute(fixture.store.pool())
+    .execute(&mut *conn)
     .await
     .unwrap();
     let rows = sqlx::query(
@@ -764,7 +765,7 @@ async fn tool_model_lookup_uses_the_new_index() {
          WHERE tc.model_call_id = ? AND tr.run_id = 'run'",
     )
     .bind("fixture")
-    .fetch_all(fixture.store.pool())
+    .fetch_all(&mut *conn)
     .await
     .unwrap();
     let plan = rows

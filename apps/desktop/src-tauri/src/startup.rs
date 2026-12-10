@@ -1,5 +1,13 @@
 //! Captures startup diagnostics before the database and desktop runtime initialize.
-use std::{error::Error, path::PathBuf};
+#[cfg(not(test))]
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    backtrace::Backtrace,
+    error::Error,
+    fs::OpenOptions,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use rfd::{MessageButtons, MessageDialog, MessageLevel};
 use tracing_appender::{
@@ -11,7 +19,11 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 const LOG_DIRECTORY_NAME: &str = "logs";
 const LOG_FILE_PREFIX: &str = "cursor-byok";
 const LOG_FILE_SUFFIX: &str = "log";
+const PANIC_LOG_FILE_NAME: &str = "panic.log";
 const RETAINED_LOG_FILES: usize = 15;
+
+#[cfg(not(test))]
+static PANIC_DIALOG_SHOWN: AtomicBool = AtomicBool::new(false);
 
 type BoxError = Box<dyn Error + Send + Sync>;
 
@@ -44,7 +56,7 @@ impl StartupDiagnostics {
                     .with_writer(file_writer),
             )
             .try_init()?;
-        install_panic_hook();
+        install_panic_hook(log_directory.clone());
 
         Ok(Self {
             log_directory,
@@ -73,9 +85,10 @@ pub(crate) fn report_logging_failure(error: &(dyn Error + 'static)) {
     show_fatal_dialog(&details, None);
 }
 
-/// A panic inside a tokio task otherwise only reaches stderr, which a GUI app
-/// drops, so panics go through tracing before the default hook prints them.
-fn install_panic_hook() {
+/// A panic inside setup or a background task otherwise only reaches stderr,
+/// which a Windows GUI app drops silently. Persist the panic synchronously to
+/// disk and surface a native error dialog once so startup crashes are visible.
+fn install_panic_hook(log_directory: PathBuf) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let message = info
@@ -88,9 +101,45 @@ fn install_panic_hook() {
             .location()
             .map(|location| location.to_string())
             .unwrap_or_else(|| "unknown location".into());
-        tracing::error!(%location, panic = %message, "thread panicked");
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_owned();
+        let backtrace = Backtrace::force_capture();
+        let _ = append_panic_record(&log_directory, &thread, &location, message, &backtrace);
+        tracing::error!(%thread, %location, panic = %message, "thread panicked");
+        #[cfg(not(test))]
+        if !PANIC_DIALOG_SHOWN.swap(true, Ordering::AcqRel) {
+            let details = format!(
+                "程序发生未捕获异常 / Unexpected panic\nThread: {thread}\nLocation: {location}\nMessage: {message}"
+            );
+            show_fatal_dialog(&details, Some(&log_directory));
+        }
         default_hook(info);
     }));
+}
+
+fn append_panic_record(
+    log_directory: &Path,
+    thread: &str,
+    location: &str,
+    message: &str,
+    backtrace: &Backtrace,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(log_directory)?;
+    let path = log_directory.join(PANIC_LOG_FILE_NAME);
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    let timestamp_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    writeln!(
+        file,
+        "=== unix:{timestamp_secs} pid:{} thread:{thread} location:{location} ===\n{message}\n{backtrace}\n",
+        std::process::id()
+    )?;
+    file.flush()?;
+    file.sync_all()
 }
 
 fn show_fatal_dialog(details: &str, log_directory: Option<&std::path::Path>) {
@@ -156,5 +205,23 @@ mod tests {
             error_chain(&error),
             "database initialization failed\nCaused by: database file is read-only"
         );
+    }
+
+    #[test]
+    fn panic_record_is_persisted_synchronously_to_log_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let backtrace = Backtrace::disabled();
+        append_panic_record(
+            dir.path(),
+            "main",
+            "src/desktop.rs:281:13",
+            "database lock exploded",
+            &backtrace,
+        )
+        .unwrap();
+        let content = std::fs::read_to_string(dir.path().join(PANIC_LOG_FILE_NAME)).unwrap();
+        assert!(content.contains("thread:main"));
+        assert!(content.contains("src/desktop.rs:281:13"));
+        assert!(content.contains("database lock exploded"));
     }
 }
