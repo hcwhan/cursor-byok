@@ -37,7 +37,7 @@ portable-pty = "0.9"
 prost = "0.13"
 prost-types = "0.13"
 reqwest = { version = "0.12", default-features = false, features = ["brotli", "deflate", "gzip", "http2", "json", "native-tls", "socks", "stream", "system-proxy", "zstd"] }
-rmcp = { version = "0.8.5", features = ["client", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "2.1.0", features = ["client", "transport-streamable-http-client-reqwest"] }
 regex = "1"
 remote-link = { path = "../crates/remote-link" }
 rcgen = { version = "0.14", features = ["aws_lc_rs", "pem", "x509-parser"] }
@@ -60,7 +60,7 @@ tower-http = { version = "0.6", features = ["cors", "decompression-gzip", "fs"] 
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 x509-parser = "0.18"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 flate2 = "1"
 tar = "0.4"
