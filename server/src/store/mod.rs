@@ -14,6 +14,7 @@ mod migrations;
 mod model_prices;
 mod models;
 mod overview;
+mod pi;
 mod runs;
 mod settings;
 mod sqlite;

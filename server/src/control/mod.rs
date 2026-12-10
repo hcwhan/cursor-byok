@@ -10,6 +10,7 @@ mod migration;
 mod model_prices;
 mod models;
 mod overview;
+mod pi;
 mod plugins;
 mod presets;
 mod remote;
@@ -148,6 +149,13 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/providers/acp",get(acp::status).post(acp::connect).delete(acp::disconnect))
         .route("/__byok-api__/api/providers/acp/selection",put(acp::select))
         .route("/__byok-api__/api/providers/acp/customize",put(acp::customize))
+        .route("/__byok-api__/api/providers/pi",get(pi::status).post(pi::connect).delete(pi::disconnect))
+        .route("/__byok-api__/api/providers/pi/install",post(pi::install).delete(pi::cancel_install))
+        .route("/__byok-api__/api/providers/pi/login",post(pi::start_login).delete(pi::cancel_login))
+        .route("/__byok-api__/api/providers/pi/login/callback",post(pi::submit_login_callback))
+        .route("/__byok-api__/api/providers/pi/logout",post(pi::logout))
+        .route("/__byok-api__/api/providers/pi/selection",put(pi::select))
+        .route("/__byok-api__/api/providers/pi/customize",put(pi::customize))
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
         .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
         .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))

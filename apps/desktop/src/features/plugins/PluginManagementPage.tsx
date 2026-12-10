@@ -12,9 +12,11 @@ import { Switch } from "../../shared/ui/Switch";
 import { TooltipTrigger } from "../../shared/ui/TooltipTrigger";
 import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
+import { formatBytes } from "../../shared/utils/formatBytes";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import { AcpEntry } from "./AcpEntry";
 import { MagpieEntry } from "./MagpieEntry";
+import { PiEntry } from "./PiEntry";
 import styles from "./PluginManagementPage.module.scss";
 
 export function PluginManagementPage() {
@@ -62,6 +64,7 @@ export function PluginManagementPage() {
     <div className={styles.pluginGrid}>
       <MagpieEntry />
       <AcpEntry />
+      <PiEntry />
       {pluginRuntime?.state === "ready" && plugins.map((plugin) => (
         <PluginCard key={plugin.id} plugin={plugin} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
       ))}
@@ -70,9 +73,7 @@ export function PluginManagementPage() {
       <RuntimeGate status={pluginRuntime} starting={starting} onInitialize={() => void initialize()} />
     )}
   </>;
-  const estimatedHeight = plugins.length > 0
-    ? Math.max(320, Math.ceil(plugins.length / 3) * 180)
-    : 320;
+  const estimatedHeight = Math.max(320, Math.ceil((plugins.length + 3) / 3) * 180);
 
   return <>
     <PageContent
@@ -345,16 +346,4 @@ function phaseText(phase: PluginRuntimePhase | null) {
     case "validating": return t("正在验证插件运行时");
     default: return t("正在准备插件运行时");
   }
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value < 10 ? value.toFixed(1) : value.toFixed(0)} ${units[unit]}`;
 }

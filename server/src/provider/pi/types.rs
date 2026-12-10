@@ -45,6 +45,10 @@ pub(crate) struct PiRuntimeStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<PiRuntimePhase>,
     pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_version: Option<String>,
+    #[serde(default)]
+    pub upgrade_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary_path: Option<String>,
     pub managed_installed: bool,
@@ -166,24 +170,14 @@ pub(crate) fn default_ultra_models() -> Vec<PiModel> {
         PiModel {
             id: "gemini-4-hydrogen".into(),
             name: Some("Gemini 4 Hydrogen".into()),
-            efforts: vec![
-                "low".into(),
-                "medium".into(),
-                "high".into(),
-                "xhigh".into(),
-            ],
+            efforts: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
             context_window: Some(DEFAULT_CONTEXT_WINDOW),
             supports_images: true,
         },
         PiModel {
             id: "gemini-4-neon".into(),
             name: Some("Gemini 4 Neon".into()),
-            efforts: vec![
-                "low".into(),
-                "medium".into(),
-                "high".into(),
-                "xhigh".into(),
-            ],
+            efforts: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
             context_window: Some(DEFAULT_CONTEXT_WINDOW),
             supports_images: true,
         },

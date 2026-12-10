@@ -57,6 +57,9 @@ impl Store {
         if let Some(catalog) = self.acp_catalog().await? {
             all.extend(catalog.configurations());
         }
+        if let Some(catalog) = self.pi_catalog().await? {
+            all.extend(catalog.configurations());
+        }
         Ok(all)
     }
 
@@ -70,6 +73,12 @@ impl Store {
         if id.starts_with(crate::provider::acp::PREFIX) {
             return Ok(self
                 .acp_catalog()
+                .await?
+                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
+        }
+        if id.starts_with(crate::provider::pi::PREFIX) {
+            return Ok(self
+                .pi_catalog()
                 .await?
                 .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
         }

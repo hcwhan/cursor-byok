@@ -65,6 +65,57 @@ export interface AcpCustomize {
   native_agent?: boolean;
 }
 
+export type PiRuntimeState = "uninitialized" | "initializing" | "ready" | "failed" | "unsupported";
+export type PiRuntimePhase = "checking" | "downloading" | "verifying" | "installing" | "validating";
+
+export interface PiRuntimeStatus {
+  state: PiRuntimeState;
+  phase?: PiRuntimePhase | null;
+  version: string;
+  installed_version?: string | null;
+  upgrade_available?: boolean;
+  binary_path?: string | null;
+  managed_installed: boolean;
+  downloaded_bytes: number;
+  total_bytes?: number | null;
+  error?: string | null;
+}
+
+export type PiAuthState = "not_installed" | "logged_out" | "logging_in" | "ready" | "invalid";
+
+export interface PiAuthStatus {
+  state: PiAuthState;
+  auth_url?: string | null;
+  reason?: string | null;
+  error?: string | null;
+}
+
+export interface PiCatalog {
+  binary_path?: string | null;
+  models: {
+    id: string;
+    name?: string | null;
+    efforts: string[];
+    context_window?: number | null;
+    supports_images: boolean;
+  }[];
+  disabled: string[];
+  aliases: Record<string, string>;
+  group_name?: string | null;
+}
+
+export interface PiCustomize {
+  group_name?: string | null;
+  aliases?: Record<string, string>;
+  binary_path?: string;
+}
+
+export interface PiStatus {
+  runtime: PiRuntimeStatus;
+  auth: PiAuthStatus;
+  catalog: PiCatalog | null;
+}
+
 export type VisionSettings = { mode: "cursor" } | { mode: "model"; model_id: string } | { mode: "mcp"; url: string; tool: string };
 
 export interface SemanticSearchSettings {
@@ -738,6 +789,17 @@ export const api = {
   disconnectAcp: () => del<void>("/providers/acp"),
   selectAcpModels: (ids: string[]) => put<void>("/providers/acp/selection", ids),
   customizeAcp: (input: AcpCustomize) => put<AcpCatalog | null>("/providers/acp/customize", input),
+  pi: () => request<PiStatus>("/providers/pi"),
+  installPi: () => post<PiRuntimeStatus>("/providers/pi/install"),
+  cancelPiInstall: () => del<PiRuntimeStatus>("/providers/pi/install"),
+  startPiLogin: () => post<PiAuthStatus>("/providers/pi/login"),
+  submitPiLoginCallback: (callback_url: string) => post<PiAuthStatus>("/providers/pi/login/callback", { callback_url }),
+  cancelPiLogin: () => del<PiAuthStatus>("/providers/pi/login"),
+  logoutPi: () => post<PiAuthStatus>("/providers/pi/logout"),
+  connectPi: (input?: { binary_path?: string | null }) => post<PiStatus>("/providers/pi", input ?? {}),
+  disconnectPi: () => del<void>("/providers/pi"),
+  selectPiModels: (ids: string[]) => put<void>("/providers/pi/selection", ids),
+  customizePi: (input: PiCustomize) => put<PiCatalog | null>("/providers/pi/customize", input),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => post<Model[]>("/models", { models }),
   reorderModels: (modelHashes: string[]) => put<Model[]>("/models/order", { model_hashes: modelHashes }),

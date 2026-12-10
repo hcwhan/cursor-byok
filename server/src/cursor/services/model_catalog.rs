@@ -547,6 +547,8 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         vendor_name: Some(
             if model.model_hash.starts_with(crate::provider::acp::PREFIX) {
                 "acp"
+            } else if model.model_hash.starts_with(crate::provider::pi::PREFIX) {
+                "pi"
             } else if model
                 .model_hash
                 .starts_with(crate::provider::magpie::PREFIX)
@@ -561,6 +563,8 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
             id: 6,
             display_name: if model.model_hash.starts_with(crate::provider::acp::PREFIX) {
                 "Antigravity"
+            } else if model.model_hash.starts_with(crate::provider::pi::PREFIX) {
+                "Pi"
             } else if model
                 .model_hash
                 .starts_with(crate::provider::magpie::PREFIX)

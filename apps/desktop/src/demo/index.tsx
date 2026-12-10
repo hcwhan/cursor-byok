@@ -1,4 +1,5 @@
 import { installDemoApi } from "./api";
+import { piDemoAuthParam } from "./pi";
 
 installDemoApi();
 
@@ -9,7 +10,11 @@ const theme = params.get("theme") === "default-light" ? "default-light" : "defau
 
 document.documentElement.dataset.platform = "macos";
 document.title = "Grok BYOK";
-localStorage.setItem("cursor-byok.locale", locale);
-localStorage.setItem("cursor-byok.theme", theme);
-
-void import("../index");
+const piLogin = params.get(piDemoAuthParam);
+if (piLogin) {
+  void import("./PiAuthorization").then(({ showDemoPiAuthorization }) => showDemoPiAuthorization(piLogin, theme));
+} else {
+  localStorage.setItem("cursor-byok.locale", locale);
+  localStorage.setItem("cursor-byok.theme", theme);
+  void import("../index");
+}

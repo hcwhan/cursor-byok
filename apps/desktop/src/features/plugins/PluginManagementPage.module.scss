@@ -256,6 +256,22 @@
   }
 }
 
+.piActions,
+.piCallback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.piCallback {
+  align-items: flex-end;
+
+  > label {
+    flex: 1 1 12em;
+    min-width: 0;
+  }
+}
+
 .progressContent {
   display: flex;
   flex-direction: column;

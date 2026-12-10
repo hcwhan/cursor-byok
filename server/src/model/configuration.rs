@@ -177,9 +177,11 @@ fn default_image_support() -> bool {
 
 impl ModelConfig {
     pub fn provider_type(&self) -> ProviderType {
-        // ACP models look like ordinary configs everywhere else; only the
-        // channel hash marks them for the local JSON-RPC provider.
-        if self.model_hash.starts_with(crate::provider::acp::PREFIX) {
+        // ACP and Pi models look like ordinary configs everywhere else; only the
+        // channel hash marks them for the local RPC/JSON-RPC providers.
+        if self.model_hash.starts_with(crate::provider::acp::PREFIX)
+            || self.model_hash.starts_with(crate::provider::pi::PREFIX)
+        {
             return ProviderType::Acp;
         }
         match self.model_type {
@@ -194,6 +196,9 @@ impl ModelConfig {
     pub fn request_url(&self) -> Result<String> {
         if self.model_hash.starts_with(crate::provider::acp::PREFIX) {
             return Ok(crate::provider::acp::PROVIDER_URL.into());
+        }
+        if self.model_hash.starts_with(crate::provider::pi::PREFIX) {
+            return Ok(crate::provider::pi::PROVIDER_URL.into());
         }
         resolve_request_url(
             self.model_type,

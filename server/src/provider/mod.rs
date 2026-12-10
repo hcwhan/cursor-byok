@@ -35,6 +35,7 @@ pub(crate) mod magpie;
 mod normalize;
 mod openai_chat;
 mod openai_responses;
+pub(crate) mod pi;
 mod recorder;
 mod request_template;
 mod router;

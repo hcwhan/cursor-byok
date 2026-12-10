@@ -6,6 +6,7 @@ import type { CursorModelTestState } from "./CursorModelTestResult";
 
 export const MAGPIE_PROVIDER = "magpie";
 export const ACP_PROVIDER = "acp";
+export const PI_PROVIDER = "pi";
 
 export type ManualProvider = {
   kind: "manual";

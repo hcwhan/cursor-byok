@@ -6,6 +6,7 @@ import type {
   LlmCall,
   MagpieCatalog,
   AcpCatalog,
+  PiCatalog,
   Model,
   ModelPrice,
   ModelPriceEntry,
@@ -23,6 +24,7 @@ import type {
 import { fail, installRoutes, type DemoRoutes } from "./router.ts";
 import { callFlame, conversationCost, estimatedCost, responseChunks, snapshot } from "./diagnostics.ts";
 import { providerControls } from "./providerControls.ts";
+import { createPiDemo } from "./pi.ts";
 
 const FIXED_NOW = Date.now();
 
@@ -91,6 +93,17 @@ function acpCursorModels(): Model[] {
   return acp.models.filter(model => !disabled.includes(model.id)).map((model, index) => ({
     ...createModel({ hash: `acp-${model.id}`, order: 200 + index, name: acp!.aliases[model.id] || model.name || model.id, type: "openai", url: "acp://antigravity", modelId: model.id }),
     group_name: acp!.group_name?.trim() || "Antigravity",
+    gateway_capabilities: { thinking: model.efforts.length > 0, efforts: model.efforts },
+  }));
+}
+
+function piCursorModels(catalog: PiCatalog | null): Model[] {
+  if (!catalog) return [];
+  return catalog.models.filter(model => !catalog.disabled.includes(model.id)).map((model, index) => ({
+    ...createModel({ hash: `pi-${model.id}`, order: 300 + index, name: catalog.aliases[model.id] || model.name || model.id, type: "openai", url: "pi://google-ai-ultra", modelId: model.id }),
+    group_name: catalog.group_name?.trim() || "Google AI Ultra (Pi)",
+    supports_images: model.supports_images,
+    context_window_tokens: model.context_window ?? null,
     gateway_capabilities: { thinking: model.efforts.length > 0, efforts: model.efforts },
   }));
 }
@@ -239,6 +252,7 @@ function callSummaryDemo(query: URLSearchParams) {
 }
 
 export function installDemoApi() {
+  const pi = createPiDemo();
   const observability = setting("observability", { detailed:true });
   const minimal = setting("minimal-mode", { enabled:false });
   const warmup = setting("cache-warmup", { enabled:false });
@@ -253,7 +267,7 @@ export function installDemoApi() {
   let storage: StatisticsStorage = {call_count:calls.length,trace_count:calls.length};
   let preferred:string[]=[];
   const allModels = () => {
-    const all=[...models,...magpieCursorModels(),...acpCursorModels()];
+    const all=[...models,...magpieCursorModels(),...acpCursorModels(),...piCursorModels(pi.catalog())];
     const ranks=new Map(preferred.map((hash,i)=>[hash,i]));
     return all.sort((a,b)=>(ranks.get(a.model_hash) ?? Infinity)-(ranks.get(b.model_hash) ?? Infinity) || a.sort_order-b.sort_order);
   };
@@ -288,7 +302,7 @@ export function installDemoApi() {
     return model;
   };
   installRoutes({
-    ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
+    ...pi.routes, ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0,inference_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,

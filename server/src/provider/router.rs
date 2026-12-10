@@ -28,6 +28,7 @@ pub struct ProviderRouter {
     acp: Arc<super::acp::AcpPool>,
     /// The loopback MCP endpoint pooled proxy sessions reach Cursor's tools through.
     acp_mcp: Option<super::acp::AcpMcpServer>,
+    pi: Option<Arc<super::pi::PiPool>>,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
     faults: FaultRegistry,
@@ -49,6 +50,7 @@ impl ProviderRouter {
             clients,
             acp,
             acp_mcp,
+            pi: None,
             request_timeout,
             stream_idle_timeout,
             faults: FaultRegistry::default(),
@@ -57,6 +59,11 @@ impl ProviderRouter {
 
     pub fn with_faults(mut self, faults: FaultRegistry) -> Self {
         self.faults = faults;
+        self
+    }
+
+    pub(crate) fn with_pi(mut self, pi: Arc<super::pi::PiPool>) -> Self {
+        self.pi = Some(pi);
         self
     }
 }
@@ -72,6 +79,7 @@ impl Provider for ProviderRouter {
         let clients = self.clients.clone();
         let acp = self.acp.clone();
         let acp_mcp = self.acp_mcp.clone();
+        let pi = self.pi.clone();
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
         let faults = self.faults.clone();
@@ -128,6 +136,13 @@ impl Provider for ProviderRouter {
                         rule.substitute(&recorder, &invocation.call_id, &cancellation)
                     }) {
                         stream
+                    } else if model.model_hash.starts_with(super::pi::PREFIX) {
+                        let pool = pi
+                            .ok_or_else(|| Error::Config("Pi provider is not initialized".into()))?;
+                        NormalizedProvider::new(Arc::new(
+                            super::pi::PiProvider::new(pool).with_recorder(Some(recorder.clone())),
+                        ))
+                        .stream(routed, cancellation.clone())
                     } else if provider_type == ProviderType::Acp {
                         NormalizedProvider::new(Arc::new(
                             super::acp::AcpProvider::new(acp, acp_mcp.clone())

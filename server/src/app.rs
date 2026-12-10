@@ -30,6 +30,7 @@ pub struct App {
     acp_pool: std::sync::Arc<AcpPool>,
     acp_agent: std::sync::Arc<crate::provider::acp::AcpAgentManager>,
     acp_mcp: crate::provider::acp::AcpMcpServer,
+    pi_pool: std::sync::Arc<crate::provider::pi::PiPool>,
     remote: crate::remote::RemoteControl,
     default_prices: crate::pricing::DefaultPrices,
     store: Store,
@@ -90,6 +91,9 @@ impl App {
             &config.app_version,
         )?);
         let acp_mcp = crate::provider::acp::AcpMcpServer::start(config.app_version.clone()).await?;
+        let data_dir = crate::config::managed_data_dir()?;
+        let (pi_pool, pi_channel) =
+            crate::provider::pi::managed(store.clone(), data_dir.clone()).await?;
         let faults = FaultRegistry::default();
         let provider = std::sync::Arc::new(
             ProviderRouter::new(
@@ -101,6 +105,7 @@ impl App {
                 config.provider_request_timeout,
                 config.provider_stream_idle_timeout,
             )
+            .with_pi(pi_pool.clone())
             .with_faults(faults.clone()),
         );
         let inference = api::byok::router(
@@ -141,6 +146,7 @@ impl App {
             remote.clone(),
             config.app_version.clone(),
         )?
+        .with_pi(pi_channel)
         .with_faults(faults);
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients, &remote)?.nest(
@@ -165,6 +171,7 @@ impl App {
             acp_pool,
             acp_agent,
             acp_mcp,
+            pi_pool,
             remote,
             default_prices: control.default_prices().clone(),
             store,
@@ -258,6 +265,7 @@ impl App {
                 self.acp_pool.shutdown().await;
                 self.acp_agent.shutdown().await;
                 self.acp_mcp.shutdown();
+                self.pi_pool.shutdown().await;
                 result?;
             },
             () = shutdown.cancelled() => {
@@ -268,6 +276,7 @@ impl App {
                 self.acp_pool.shutdown().await;
                 self.acp_agent.shutdown().await;
                 self.acp_mcp.shutdown();
+                self.pi_pool.shutdown().await;
                 registry.shutdown().await;
                 match tokio::time::timeout(Duration::from_secs(10), &mut server).await {
                     Ok(result) => { result?; }
