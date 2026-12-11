@@ -12,7 +12,7 @@ import { ExternalApiSettingsCard } from "./ExternalApiSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
 import { Button } from "../../shared/ui/Button";
-import { Checkbox } from "../../shared/ui/Checkbox";
+import { Switch } from "../../shared/ui/Switch";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
@@ -218,7 +218,7 @@ export function SettingsPage() {
               {t("额外保存完整请求和流响应；默认只保存时间、状态与用量。")}
             </small>
           </div>
-          <Checkbox
+          <Switch
             label={t("详细模式")}
             checked={detailed}
             onChange={(checked) => void appStore.updateDetailed(checked)}
@@ -231,7 +231,7 @@ export function SettingsPage() {
             <strong>{t("空闲后补热")}</strong>
             <small>{t("本地接管的长对话空闲 15 分钟后最多重放一次请求。补热可能产生额外费用，不会向对话添加消息。")}</small>
           </div>
-          <Checkbox label={t("空闲后补热")} checked={cacheWarmup === true} disabled={cacheWarmup === null || savingCacheWarmup} onChange={(checked) => void updateCacheWarmup(checked)} />
+          <Switch label={t("空闲后补热")} checked={cacheWarmup === true} disabled={cacheWarmup === null || savingCacheWarmup} onChange={(checked) => void updateCacheWarmup(checked)} />
         </div>
       </TitledCard>
       <TitledCard title={t("端口设置")} action={editingPorts ? (

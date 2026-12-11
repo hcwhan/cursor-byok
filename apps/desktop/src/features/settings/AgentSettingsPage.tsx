@@ -4,7 +4,7 @@ import { api } from "../../shared/api";
 import { publishOperatorChange, useOperatorRevision } from "../../shared/store/operatorViews";
 import { useResource } from "../../shared/store/useResource";
 import { PageContent } from "../../shell/layout/PageContent";
-import { Checkbox } from "../../shared/ui/Checkbox";
+import { Switch } from "../../shared/ui/Switch";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
 import { WorkspaceSearchEntry } from "../plugins/WorkspaceSearchEntry";
@@ -41,7 +41,7 @@ export function AgentSettingsPage() {
             <strong>{t("极简模式")}</strong>
             <small>{t("从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。")}</small>
           </div>
-          <Checkbox
+          <Switch
             label={t("极简模式")}
             checked={minimalMode === true}
             disabled={minimalMode === null || savingMinimalMode}
