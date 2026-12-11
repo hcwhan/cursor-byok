@@ -28,6 +28,7 @@ use cursor_server::{local_app::browser_host, App, Config, Result};
 use crate::frontend;
 use crate::startup::{self, StartupDiagnostics};
 use crate::tray;
+use crate::window_state;
 
 pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 const AUTOSTART_ARG: &str = "--autostart";
@@ -125,8 +126,14 @@ fn create_main_window(
         .expect("local frontend URL");
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
         .title("Grok BYOK")
-        .inner_size(820.0, 558.0)
-        .min_inner_size(820.0, 558.0)
+        .inner_size(
+            f64::from(window_state::MIN_WIDTH),
+            f64::from(window_state::MIN_HEIGHT),
+        )
+        .min_inner_size(
+            f64::from(window_state::MIN_WIDTH),
+            f64::from(window_state::MIN_HEIGHT),
+        )
         .center()
         .background_color(Color(20, 20, 20, 255))
         .decorations(cfg!(target_os = "macos"))
@@ -139,7 +146,14 @@ fn create_main_window(
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    builder.build()
+    let window = builder.build()?;
+    {
+        let state = app.state::<Mutex<window_state::WindowState>>();
+        let mut state = state.lock().expect("window state lock poisoned");
+        state.apply_initial(app, &window);
+    }
+    window_state::track_events(app, &window);
+    Ok(window)
 }
 
 /// 按需打开主窗口:webview 仅在需要界面时创建,关闭窗口即销毁释放内存。
@@ -317,6 +331,7 @@ pub fn run() -> ExitCode {
                 exiting: AtomicBool::new(false),
                 server_addr: address,
             });
+            app.manage(Mutex::new(window_state::WindowState::load()));
             if desktop_settings.silent_start && started_by_autostart {
                 tracing::info!("silent autostart enabled; starting without the main window");
             } else {
@@ -343,6 +358,11 @@ pub fn run() -> ExitCode {
         RunEvent::ExitRequested { code, api, .. } => match code {
             None => api.prevent_exit(),
             Some(_) => {
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    let state = app.state::<Mutex<window_state::WindowState>>();
+                    let mut state = state.lock().expect("window state lock poisoned");
+                    state.save_for_window(&window);
+                }
                 let runtime = app.state::<DesktopRuntime>();
                 if !runtime.exiting.swap(true, Ordering::AcqRel) {
                     api.prevent_exit();
