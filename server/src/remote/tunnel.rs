@@ -34,17 +34,20 @@ pub(super) fn find_cloudflared() -> Option<PathBuf> {
 
 impl Tunnel {
     pub async fn start(program: &std::path::Path, target: SocketAddr) -> Result<Self> {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(["tunnel", "--no-autoupdate", "--url"])
             .arg(format!("http://{target}"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|error| {
-                Error::Config(format!("cannot start {}: {error}", program.display()))
-            })?;
+            .kill_on_drop(true);
+        // Keeps cloudflared from opening a console window on Windows (CREATE_NO_WINDOW).
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        let mut child = command.spawn().map_err(|error| {
+            Error::Config(format!("cannot start {}: {error}", program.display()))
+        })?;
         let stderr = child.stderr.take().expect("cloudflared stderr is piped");
         let mut log = BufReader::new(stderr).lines();
         let mut last = String::new();
