@@ -1,6 +1,6 @@
 import type { ProxySettings, ProxySettingsInput } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
-import { Checkbox } from "../../shared/ui/Checkbox";
+import { Switch } from "../../shared/ui/Switch";
 import { TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
 import { TitledCard } from "../../shared/ui/TitledCard";
@@ -52,7 +52,7 @@ export function ProxySettingsCard({
           </div>
           <div className={styles.row}>
             <strong>{t("认证")}</strong>
-            <Checkbox checked={draft.auth_enabled} label={t("代理需要认证")} onChange={(auth_enabled) => onDraftChange({ ...draft, auth_enabled })} />
+            <Switch checked={draft.auth_enabled} label={t("代理需要认证")} onChange={(auth_enabled) => onDraftChange({ ...draft, auth_enabled })} />
           </div>
           {draft.auth_enabled && <div className={styles.customFields}>
             <div className={styles.row}>

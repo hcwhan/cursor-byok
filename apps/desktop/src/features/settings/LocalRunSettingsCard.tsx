@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, type LocalRunSettingsView } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
-import { Checkbox } from "../../shared/ui/Checkbox";
+import { Switch } from "../../shared/ui/Switch";
 import { TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
@@ -69,7 +69,7 @@ export function LocalRunSettingsCard() {
             {settings.known_ssh_hosts.map((host) => (
               <div key={host} className={styles.hostRow}>
                 <span className={styles.hostName}>{host}</span>
-                <Checkbox
+                <Switch
                   label={t("允许直接执行")}
                   checked={isAllowed(host)}
                   disabled={saving}

@@ -64,15 +64,17 @@ export function VisionSettingsCard() {
           <strong>{t("识图方式")}</strong>
           <small>{t("主模型能识图时直接使用原图。纯文本模型默认由 Grok Build 识图，也可指定视觉模型或 MCP。")}</small>
         </div>
-        {!draft && <span className={styles.value}>{saved ? label : t("加载中…")}</span>}
+        {draft
+          ? <div className={styles.select}><Select ariaLabel={t("识图方式")} options={readers} value={draft.mode} disabled={saving} onChange={mode => setDraft(mode === "model" ? { mode, model_id: "" } : mode === "mcp" ? { mode, url: "", tool: "analyze_image" } : { mode: "cursor" })} /></div>
+          : <span className={styles.value}>{saved ? label : t("加载中…")}</span>}
       </div>
-      {draft && <>
-        <Select ariaLabel={t("识图方式")} options={readers} value={draft.mode} disabled={saving} onChange={mode => setDraft(mode === "model" ? { mode, model_id: "" } : mode === "mcp" ? { mode, url: "", tool: "analyze_image" } : { mode: "cursor" })} />
-        {draft.mode === "model" && <ModelSelect mode="single" label={t("指定视觉模型")} options={options} value={draft.model_id} disabled={saving} onChange={model_id => setDraft({ mode: "model", model_id })} />}
-        {draft.mode === "mcp" && <>
-          <FormField label={t("MCP 地址")} hint={t("使用 Streamable HTTP。工具的 image 参数接收图片数据 URL，prompt 参数接收问题。") }><TextInput value={draft.url} disabled={saving} onChange={e => setDraft({ ...draft, url: e.target.value })} /></FormField>
-          <FormField label={t("工具名称")}><TextInput value={draft.tool} disabled={saving} onChange={e => setDraft({ ...draft, tool: e.target.value })} /></FormField>
-        </>}
+      {draft?.mode === "model" && <div className={styles.row}>
+        <div className={styles.details}><strong>{t("指定视觉模型")}</strong></div>
+        <div className={styles.select}><ModelSelect mode="single" label={t("指定视觉模型")} options={options} value={draft.model_id} disabled={saving} onChange={model_id => setDraft({ mode: "model", model_id })} /></div>
+      </div>}
+      {draft?.mode === "mcp" && <>
+        <FormField label={t("MCP 地址")} hint={t("使用 Streamable HTTP。工具的 image 参数接收图片数据 URL，prompt 参数接收问题。") }><TextInput value={draft.url} disabled={saving} onChange={e => setDraft({ ...draft, url: e.target.value })} /></FormField>
+        <FormField label={t("工具名称")}><TextInput value={draft.tool} disabled={saving} onChange={e => setDraft({ ...draft, tool: e.target.value })} /></FormField>
       </>}
     </div>
   </TitledCard>;
