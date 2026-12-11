@@ -259,7 +259,7 @@ export function installDemoApi() {
   const semantic = setting("semantic-search", { enabled:true });
   const external = setting<ExternalApiSettings>("external-api", {enabled:false,api_key:""});
   const desktop = setting<DesktopSettings>("desktop", {silent_start:false,show_dock_icon:true,language:""});
-  const commit = { model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
+  const commit = { mode:"model", model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
   let local: LocalRunSettingsView = {auto_allow_ssh_hosts:[],known_ssh_hosts:["demo-host"]};
   let proxy: ProxySettings = {mode:"default",address:"",auth_enabled:false,username:"",has_password:false};
   let relay: RelaySettings = {address:"",token:""};

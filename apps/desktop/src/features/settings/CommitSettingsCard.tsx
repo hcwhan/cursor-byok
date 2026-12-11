@@ -1,6 +1,6 @@
 import { TextButton } from "../../shared/ui/TextButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, pluginText, type CommitSettingsView } from "../../shared/api";
+import { api, pluginText, type CommitMode, type CommitSettingsView } from "../../shared/api";
 import { commitPromptLocale } from "../../i18n/runtime";
 import { useI18n } from "../../i18n/store";
 import { useAppStore } from "../../shared/store/appStore";
@@ -39,6 +39,7 @@ export function CommitSettingsCard() {
         const promptLocale = commitPromptLocale(locale);
         if (!loaded.prompt.trim() && loaded.prompt_locale !== promptLocale) {
           loaded = await api.setCommitSettings({
+            mode: loaded.mode,
             model_id: loaded.model_id,
             prompt: "",
             prompt_locale: promptLocale,
@@ -46,7 +47,7 @@ export function CommitSettingsCard() {
         }
         if (active) {
           setView(loaded);
-          setModelDraft(loaded.model_id);
+          setModelDraft(loaded.mode === "model" ? loaded.model_id : loaded.mode);
         }
       } catch (cause) {
         if (active) message(errorText(cause));
@@ -58,15 +59,16 @@ export function CommitSettingsCard() {
   }, [locale, message]);
 
   const modelOptions = useMemo(() => {
-    const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Grok Build" }];
+    const options: ModelSelectOption[] = [
+      { value: "direct", label: t("Grok Build 直连"), group: "" },
+      { value: "public", label: t("公益服务"), group: "" },
+    ];
     const seen = new Set<string>();
     for (const model of models) {
       seen.add(model.model_hash);
       options.push({
         value: model.model_hash,
-        label: model.display_name && model.display_name !== model.model_id
-          ? `${model.display_name}（${model.model_id}）`
-          : model.display_name || model.model_id,
+        label: model.display_name || model.model_id,
         group: modelProviderName(model),
         iconMask: modelLogo(model),
         icon: providerIcon,
@@ -88,19 +90,22 @@ export function CommitSettingsCard() {
         }
       }
     }
-    if (view?.model_id && !seen.has(view.model_id)) {
+    if (view?.mode === "model" && view.model_id && !seen.has(view.model_id)) {
       options.push({ value: view.model_id, label: view.model_id, group: "Cursor" });
     }
     return options;
   }, [locale, models, plugins, view]);
 
   const persist = useCallback(
-    async (modelId: string, prompt: string) => {
+    async (selection: string, prompt: string) => {
       if (!view) return null;
       const normalizedPrompt =
         prompt.trim() === view.default_prompt.trim() ? "" : prompt.trim();
+      const fixedModes: Record<string, CommitMode> = { direct: "direct", public: "public" };
+      const mode = fixedModes[selection] ?? "model";
       return api.setCommitSettings({
-        model_id: modelId,
+        mode,
+        model_id: mode === "model" ? selection : "",
         prompt: normalizedPrompt,
         prompt_locale: commitPromptLocale(locale),
       });
@@ -110,12 +115,12 @@ export function CommitSettingsCard() {
 
   const editModel = useCallback(() => {
     if (!view) return;
-    setModelDraft(view.model_id);
+    setModelDraft(view.mode === "model" ? view.model_id : view.mode);
     setEditing(true);
   }, [view]);
 
   const cancelModelEdit = useCallback(() => {
-    setModelDraft(view?.model_id ?? "");
+    setModelDraft(view?.mode === "model" ? view?.model_id ?? "" : view?.mode ?? "direct");
     setEditing(false);
   }, [view]);
 
@@ -126,7 +131,7 @@ export function CommitSettingsCard() {
       const saved = await persist(modelDraft, view.prompt);
       if (saved) {
         setView(saved);
-        setModelDraft(saved.model_id);
+        setModelDraft(saved.mode === "model" ? saved.model_id : saved.mode);
         setEditing(false);
       }
     } catch (cause) {
@@ -146,7 +151,7 @@ export function CommitSettingsCard() {
     if (!view) return;
     setSavingPrompt(true);
     try {
-      const saved = await persist(view.model_id, promptDraft);
+      const saved = await persist(view.mode === "model" ? view.model_id : view.mode, promptDraft);
       if (saved) setView(saved);
       setPromptOpen(false);
       message(t("提示词设置已保存"));
@@ -162,9 +167,10 @@ export function CommitSettingsCard() {
     setPromptDraft(view.default_prompt);
   }, [view]);
 
-  const selectedModelLabel = modelOptions.find((option) => option.value === view?.model_id)?.label
-    ?? view?.model_id
-    ?? t("加载中…");
+  const selection = view ? (view.mode === "model" ? view.model_id : view.mode) : "";
+  const selectedModelLabel = view
+    ? modelOptions.find((option) => option.value === selection)?.label ?? selection
+    : t("加载中…");
   const action = editing ? (
     <div className={styles.actionGroup}>
       <Button size="small" disabled={savingModel} onClick={cancelModelEdit}>{t("取消")}</Button>

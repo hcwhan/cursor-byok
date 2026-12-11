@@ -107,8 +107,8 @@ Keep BYOK and Magpie on the desktop machine. In an SSH window run **BYOK: Check 
 
 Cursor Tab is a separate service; it does not go through your chat model channel. In **System Settings → TAB**:
 
+- **Grok Build direct:** the official Tab service for the Cursor account currently signed in.
 - **Public service (default):** the shared Tab endpoint, no extra setup.
-- **Direct:** the official Tab service for the Cursor account currently signed in.
 - **Custom:** a self-hosted Tab server. The last published tree is on the archived upstream: [`cursor-tab-server`](https://github.com/leookun/cursor-byok/tree/archive/v0.0.49/cursor-tab-server).
 
 Restart Cursor and open a new chat after changing Tab mode.

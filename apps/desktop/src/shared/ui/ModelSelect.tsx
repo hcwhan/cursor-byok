@@ -37,7 +37,9 @@ function groupedItems(options: ModelSelectOption[]): MenuItem[] {
     else groups.set(option.group, [option]);
   }
   return [...groups].flatMap(([group, groupOptions]) => [
-    { kind: "group" as const, key: `group:${group}`, label: group, options: groupOptions },
+    ...(group
+      ? [{ kind: "group" as const, key: `group:${group}`, label: group, options: groupOptions }]
+      : []),
     ...groupOptions.map((option) => ({ kind: "option" as const, key: `option:${option.value}`, option })),
   ]);
 }
@@ -82,6 +84,7 @@ export function ModelSelect(props: ModelSelectProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 220, maxHeight: 280 });
   const items = useMemo(() => groupedItems(options), [options]);
+  const firstOptionIndex = useMemo(() => items.findIndex((item) => item.kind === "option"), [items]);
   const selected = useMemo(
     () => new Set(mode === "multiple" ? props.value : [props.value]),
     [mode, props.value],
@@ -204,11 +207,14 @@ export function ModelSelect(props: ModelSelectProps) {
               />
             : <div className={styles.groupLabel}>{item.label}</div>
           : <label
-              ref={index === 1 ? firstOption : undefined}
+              ref={index === firstOptionIndex ? firstOption : undefined}
               className={styles.optionRow}
+              data-single={mode === "single" || undefined}
+              data-grouped={item.option.group || undefined}
+              data-selected={mode === "single" && selected.has(item.option.value) || undefined}
               role="option"
               aria-selected={selected.has(item.option.value)}
-              tabIndex={index === 1 ? 0 : -1}
+              tabIndex={index === firstOptionIndex ? 0 : -1}
               onKeyDown={(event) => {
                 if (event.key === " " || event.key === "Enter") {
                   event.preventDefault();
@@ -222,9 +228,9 @@ export function ModelSelect(props: ModelSelectProps) {
                 tabIndex={-1}
                 onChange={() => choose(item.option)}
               />
-              <span className={styles.checkbox} aria-hidden="true">
+              {mode === "multiple" && <span className={styles.checkbox} aria-hidden="true">
                 {selected.has(item.option.value) && <Icon icon={checkIcon} size="0.875em" />}
-              </span>
+              </span>}
               <span className={styles.option}>
                 {(item.option.icon || item.option.iconSrc || item.option.iconMask) && <Icon icon={item.option.icon} src={item.option.iconSrc} mask={item.option.iconMask} />}
                 <span>{item.option.label}</span>

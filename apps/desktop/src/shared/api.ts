@@ -283,7 +283,7 @@ export interface ProxySettingsInput {
   password?: string;
 }
 
-export type TabMode = "public" | "direct" | "custom";
+export type TabMode = "direct" | "public" | "custom";
 
 export interface TabSettings {
   mode: TabMode;
@@ -302,7 +302,10 @@ export interface DesktopSettings {
   language?: string;
 }
 
+export type CommitMode = "direct" | "public" | "model";
+
 export interface CommitSettings {
+  mode: CommitMode;
   model_id: string;
   prompt: string;
   prompt_locale: CommitPromptLocale;

@@ -20,7 +20,7 @@ use cursor_server::{
     model::{ContentPart, ModelConfigInput, ModelType, ProjectedContent, OPENAI_CHAT_ENDPOINT},
     network::NetworkClients,
     provider::{FinishReason, ModelEvent},
-    store::{CommitPromptLocale, CommitSettings, DEFAULT_COMMIT_PROMPT_ZH_CN},
+    store::{CommitMode, CommitPromptLocale, CommitSettings, DEFAULT_COMMIT_PROMPT_ZH_CN},
 };
 use tower::ServiceExt;
 
@@ -101,6 +101,7 @@ async fn commit_message_is_generated_through_configured_model() {
         .unwrap();
     store
         .set_commit_settings(CommitSettings {
+            mode: CommitMode::Model,
             model_id: created.model_hash.clone(),
             prompt: String::new(),
             prompt_locale: CommitPromptLocale::ZhCn,
@@ -148,6 +149,7 @@ async fn custom_prompt_and_model_from_commit_settings_are_used() {
         .unwrap();
     store
         .set_commit_settings(CommitSettings {
+            mode: CommitMode::Model,
             model_id: created.model_hash,
             prompt: "自定义提交提示词".into(),
             prompt_locale: CommitPromptLocale::ZhCn,
@@ -182,6 +184,7 @@ async fn empty_diffs_are_rejected_when_generating() {
         .unwrap();
     store
         .set_commit_settings(CommitSettings {
+            mode: CommitMode::Model,
             model_id: created.model_hash,
             prompt: String::new(),
             prompt_locale: CommitPromptLocale::ZhCn,
@@ -208,6 +211,7 @@ async fn tool_call_events_are_rejected() {
         .unwrap();
     store
         .set_commit_settings(CommitSettings {
+            mode: CommitMode::Model,
             model_id: created.model_hash,
             prompt: String::new(),
             prompt_locale: CommitPromptLocale::ZhCn,
@@ -235,6 +239,7 @@ async fn unconfigured_model_is_rejected() {
     let (_directory, store) = fixtures::temp_store().await;
     store
         .set_commit_settings(CommitSettings {
+            mode: CommitMode::Model,
             model_id: "missing-hash".into(),
             prompt: String::new(),
             prompt_locale: CommitPromptLocale::ZhCn,

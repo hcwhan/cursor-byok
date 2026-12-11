@@ -26,10 +26,10 @@ export function TabSettingsCard({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const modeLabel = (mode: TabMode) => {
-    if (mode === "public") return t("使用公益服务");
-    if (mode === "direct") return t("直连");
-    return t("自定义");
+  const modeLabels: Record<TabMode, string> = {
+    direct: t("Grok Build 直连"),
+    public: t("公益服务"),
+    custom: t("自定义"),
   };
   const action = editing ? (
     <div className={styles.actionGroup}>
@@ -55,8 +55,8 @@ export function TabSettingsCard({
             value={draft.mode}
             ariaLabel={t("TAB 选择")}
             options={[
-              { value: "public", label: t("使用公益服务") },
-              { value: "direct", label: t("直连") },
+              { value: "direct", label: t("Grok Build 直连") },
+              { value: "public", label: t("公益服务") },
               { value: "custom", label: t("自定义") },
             ]}
             onChange={(mode) => onDraftChange({ ...draft, mode: mode as TabMode })}
@@ -77,8 +77,11 @@ export function TabSettingsCard({
         </div>}
       </> : <>
         <div className={styles.row}>
-          <strong>{t("TAB 选择")}</strong>
-          <span className={styles.value}>{settings ? modeLabel(settings.mode) : t("加载中…")}</span>
+          <div className={styles.description}>
+            <strong>{t("TAB 选择")}</strong>
+            <small>{t("控制 Grok Build TAB 相关接口的连接方式。")}</small>
+          </div>
+          <span className={styles.value}>{settings ? modeLabels[settings.mode] : t("加载中…")}</span>
         </div>
         {settings?.mode === "custom" && <div className={styles.row}>
           <strong>{t("TAB 服务地址")}</strong>
