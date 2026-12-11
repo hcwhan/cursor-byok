@@ -1,11 +1,11 @@
 //! Generates Git commit messages locally for Cursor's SCM action.
 //!
 //! Cursor sends `aiserver.v1.AiService/WriteGitCommitMessage` with the staged
-//! diffs. Empty commit-settings `model_id` keeps the original behaviour and
-//! forwards the RPC unchanged (直连). A configured local model identifier
-//! answers the request locally: truncated diffs + previous commits form the user
-//! message, the customizable commit prompt is the system prompt, and the raw
-//! completion is cleaned before being returned.
+//! diffs. The commit settings decide the answer: `direct` forwards the RPC to
+//! the Cursor backend unchanged, `public` forwards it to the shared public
+//! service, and `model` answers locally with truncated diffs + previous commits
+//! as the user message, the customizable commit prompt as the system prompt,
+//! and the raw completion cleaned before being returned.
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -32,7 +32,7 @@ use crate::{
     },
     plugin::ADAPTER_ID_PREFIX,
     provider::{ModelEvent, Provider},
-    store::CommitSettings,
+    store::{CommitMode, CommitSettings, PUBLIC_SERVICE_URL},
     Error, Result,
 };
 
@@ -49,21 +49,12 @@ pub async fn write_git_commit_message(
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let settings = registry.store().commit_settings().await?;
-    if settings.is_direct() {
-        return forward_direct(&registry, upstream, request).await;
-    }
-    generate_local(&registry, request, settings).await
-}
-
-async fn forward_direct(
-    registry: &TransportRegistry,
-    upstream: CursorProxy,
-    request: Request<Body>,
-) -> Result<Response<Body>> {
-    let settings = registry.store().tab_settings().await?;
-    match settings.service_url() {
-        Some(service_url) => proxy::forward_to_service(&upstream, request, service_url).await,
-        None => proxy::forward(Extension(upstream), request).await,
+    match settings.mode {
+        CommitMode::Direct => proxy::forward(Extension(upstream), request).await,
+        CommitMode::Public => {
+            proxy::forward_to_service(&upstream, request, PUBLIC_SERVICE_URL).await
+        }
+        CommitMode::Model => generate_local(&registry, request, settings).await,
     }
 }
 
@@ -112,6 +103,11 @@ async fn generate_local(
 }
 
 async fn ensure_configured_model(registry: &TransportRegistry, model_id: &str) -> Result<()> {
+    if model_id.is_empty() {
+        return Err(Error::Provider(
+            "commit model is not configured; select a model in the commit settings".into(),
+        ));
+    }
     if model_id.starts_with(ADAPTER_ID_PREFIX) {
         let plugins = registry.plugins().ok_or_else(|| {
             Error::Provider(format!("commit plugin model {model_id} is unavailable"))
@@ -363,21 +359,6 @@ fn strip_code_fence(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn empty_model_id_is_direct() {
-        assert!(CommitSettings::default().is_direct());
-        assert!(CommitSettings {
-            model_id: "  ".into(),
-            ..CommitSettings::default()
-        }
-        .is_direct());
-        assert!(!CommitSettings {
-            model_id: "abc".into(),
-            ..CommitSettings::default()
-        }
-        .is_direct());
-    }
 
     #[test]
     fn truncation_limits_apply_per_diff_and_in_total() {

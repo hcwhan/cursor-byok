@@ -26,7 +26,7 @@ const LOCAL_RUN_SETTINGS_KEY: &str = "local_run";
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
 pub const DEFAULT_COMMIT_PROMPT_EN_US: &str = include_str!("../../prompt/cursor/commit/en-US.md");
 
-pub const PUBLIC_TAB_SERVICE_URL: &str = "https://tab.leokun.cn";
+pub const PUBLIC_SERVICE_URL: &str = "https://tab.leokun.cn";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct PortSettings {
@@ -176,9 +176,9 @@ impl RetentionSettings {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TabMode {
+    Direct,
     #[default]
     Public,
-    Direct,
     Custom,
 }
 
@@ -254,8 +254,8 @@ fn default_true() -> bool {
 impl TabSettings {
     pub fn service_url(&self) -> Option<&str> {
         match self.mode {
-            TabMode::Public => Some(PUBLIC_TAB_SERVICE_URL),
             TabMode::Direct => None,
+            TabMode::Public => Some(PUBLIC_SERVICE_URL),
             TabMode::Custom => Some(&self.address),
         }
     }
@@ -294,26 +294,66 @@ impl<'de> Deserialize<'de> for CommitPromptLocale {
     }
 }
 
+/// How a commit message request is answered: the Cursor backend, the shared
+/// public service, or a configured model.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommitMode {
+    /// Forward the RPC to the Cursor backend unchanged.
+    #[default]
+    Direct,
+    /// Forward the RPC to the shared public service.
+    Public,
+    /// Generate locally through the configured model.
+    Model,
+}
+
 /// User preferences for Git commit message generation.
 ///
-/// Empty `model_id` means 直连: forward the original Cursor RPC unchanged.
-/// A non-empty value is the stable identifier of a configured built-in or
-/// plugin model, and the request is generated locally through that model.
+/// `direct` and `public` forward the original Cursor RPC unchanged and keep
+/// `model_id` empty. `model` carries the stable identifier of a configured
+/// built-in or plugin model, and the request is generated locally through it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(from = "CommitSettingsRow")]
 pub struct CommitSettings {
-    #[serde(default)]
+    pub mode: CommitMode,
     pub model_id: String,
-    #[serde(default)]
     pub prompt: String,
-    #[serde(default)]
     pub prompt_locale: CommitPromptLocale,
 }
 
-impl CommitSettings {
-    pub fn is_direct(&self) -> bool {
-        self.model_id.trim().is_empty()
-    }
+/// A stored row; rows written before `mode` existed infer it from `model_id`.
+#[derive(Deserialize)]
+struct CommitSettingsRow {
+    #[serde(default)]
+    mode: Option<CommitMode>,
+    #[serde(default)]
+    model_id: String,
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    prompt_locale: CommitPromptLocale,
+}
 
+impl From<CommitSettingsRow> for CommitSettings {
+    fn from(row: CommitSettingsRow) -> Self {
+        let mode = row.mode.unwrap_or_else(|| {
+            if row.model_id.trim().is_empty() {
+                CommitMode::Direct
+            } else {
+                CommitMode::Model
+            }
+        });
+        Self {
+            mode,
+            model_id: row.model_id,
+            prompt: row.prompt,
+            prompt_locale: row.prompt_locale,
+        }
+    }
+}
+
+impl CommitSettings {
     pub fn effective_prompt(&self) -> &str {
         let trimmed = self.prompt.trim();
         if trimmed.is_empty() {
@@ -654,8 +694,19 @@ impl Store {
     }
 
     pub async fn set_commit_settings(&self, settings: CommitSettings) -> Result<CommitSettings> {
+        let model_id = settings.model_id.trim().to_owned();
         let settings = CommitSettings {
-            model_id: settings.model_id.trim().to_owned(),
+            mode: settings.mode,
+            model_id: match settings.mode {
+                CommitMode::Model if model_id.is_empty() => {
+                    return Err(crate::Error::Config(
+                        "commit model is not configured; select a model in the commit settings"
+                            .into(),
+                    ));
+                }
+                CommitMode::Model => model_id,
+                CommitMode::Direct | CommitMode::Public => String::new(),
+            },
             prompt: settings.prompt.trim().to_owned(),
             prompt_locale: settings.prompt_locale,
         };
@@ -667,7 +718,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::{
-        read_proxy_settings, CommitPromptLocale, CommitSettings, ExternalApiSettings,
+        read_proxy_settings, CommitMode, CommitPromptLocale, CommitSettings, ExternalApiSettings,
         LocalRunSettings, ProxyMode, ProxySettingsInput, ProxySettingsSecret, Store,
         DEFAULT_COMMIT_PROMPT_EN_US, DEFAULT_COMMIT_PROMPT_ZH_CN, PROXY_SETTINGS_KEY,
     };
@@ -721,6 +772,47 @@ mod tests {
             };
             assert_eq!(settings.effective_prompt(), "custom prompt");
         }
+    }
+
+    #[test]
+    fn stored_commit_settings_without_a_mode_infer_it_from_the_model() {
+        let direct: CommitSettings =
+            serde_json::from_str(r#"{"model_id":"","prompt":"","prompt_locale":"zh-CN"}"#).unwrap();
+        assert_eq!(direct.mode, CommitMode::Direct);
+        let model: CommitSettings =
+            serde_json::from_str(r#"{"model_id":"byok-x","prompt":"","prompt_locale":"zh-CN"}"#)
+                .unwrap();
+        assert_eq!(model.mode, CommitMode::Model);
+        assert_eq!(model.model_id, "byok-x");
+        assert_eq!(
+            serde_json::to_string(&CommitMode::Public).unwrap(),
+            "\"public\""
+        );
+    }
+
+    #[tokio::test]
+    async fn saving_commit_settings_normalizes_the_model_to_the_mode() {
+        let (_dir, store) = crate::store::testing::temp_store().await;
+        let saved = store
+            .set_commit_settings(CommitSettings {
+                mode: CommitMode::Public,
+                model_id: "byok-ignored".into(),
+                prompt: "  prompt  ".into(),
+                prompt_locale: CommitPromptLocale::ZhCn,
+            })
+            .await
+            .unwrap();
+        assert!(saved.model_id.is_empty());
+        assert_eq!(saved.prompt, "prompt");
+        assert_eq!(store.commit_settings().await.unwrap(), saved);
+
+        let missing_model = store
+            .set_commit_settings(CommitSettings {
+                mode: CommitMode::Model,
+                ..CommitSettings::default()
+            })
+            .await;
+        assert!(missing_model.is_err());
     }
 
     #[test]

@@ -139,6 +139,19 @@
     background: var(--vscode-list-hoverBackground);
   }
 
+  &[data-single] {
+    padding-left: 8px;
+  }
+
+  &[data-single][data-grouped] {
+    padding-left: 24px;
+  }
+
+  &[data-selected] {
+    color: var(--vscode-list-activeSelectionForeground);
+    background: var(--vscode-list-activeSelectionBackground);
+  }
+
   &:focus-visible {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: -1px;

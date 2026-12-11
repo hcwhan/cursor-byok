@@ -120,8 +120,8 @@ ssh -NT -o ExitOnForwardFailure=yes \
 
 Cursor 的 Tab 补全走独立 TAB 服务，不经过对话模型通道。在 **系统设置 → TAB 设置** 中选择：
 
+- **Grok Build 直连：** 使用当前登录 Cursor 账号对应的官方 TAB 服务。
 - **公益服务（默认）：** 项目提供的公共服务，无需额外配置。
-- **直连：** 使用当前登录 Cursor 账号对应的官方 TAB 服务。
 - **自定义：** 自建 TAB 服务。最后一版源码在已归档上游：[`cursor-tab-server`](https://github.com/leookun/cursor-byok/tree/archive/v0.0.49/cursor-tab-server)。
 
 改 TAB 模式后请重启 Cursor 并新开对话。

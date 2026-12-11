@@ -8,9 +8,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::store::{
-    CommitPromptLocale, CommitSettings, DesktopSettings, ExternalApiSettings, LocalRunSettings,
-    PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope,
-    TabSettings,
+    CommitMode, CommitPromptLocale, CommitSettings, DesktopSettings, ExternalApiSettings,
+    LocalRunSettings, PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage,
+    StatisticsStorageScope, TabSettings,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -250,11 +250,14 @@ fn discover_ssh_hosts(saved: &[String]) -> Vec<String> {
     hosts
 }
 
-/// Settings view for commit message generation. Empty `model_id` means 直连
-/// (forward the original Cursor RPC). A non-empty value is a configured
-/// built-in or plugin model identifier. Empty `prompt` means "use the built-in default".
+/// Settings view for commit message generation. `mode` selects the backend:
+/// `direct` forwards the original Cursor RPC to the Cursor backend, `public`
+/// forwards it to the shared public service, and `model` generates locally
+/// through the configured built-in or plugin model in `model_id`. Empty
+/// `prompt` means "use the built-in default".
 #[derive(Serialize)]
 pub struct CommitSettingsView {
+    pub mode: CommitMode,
     pub model_id: String,
     pub prompt: String,
     pub prompt_locale: CommitPromptLocale,
@@ -264,6 +267,7 @@ pub struct CommitSettingsView {
 impl CommitSettingsView {
     fn new(settings: CommitSettings, default_locale: CommitPromptLocale) -> Self {
         Self {
+            mode: settings.mode,
             model_id: settings.model_id,
             prompt: settings.prompt,
             prompt_locale: settings.prompt_locale,

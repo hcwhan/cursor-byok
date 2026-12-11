@@ -205,7 +205,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 181,
+          "line": 186,
           "column": 10
         },
         {
@@ -237,7 +237,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 228,
+          "line": 233,
           "column": 23
         }
       ]
@@ -1242,12 +1242,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 178,
+          "line": 183,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 210,
+          "line": 215,
           "column": 16
         }
       ]
@@ -1571,7 +1571,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 158,
+          "line": 161,
           "column": 21
         }
       ]
@@ -2121,12 +2121,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 170,
+          "line": 175,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 217,
+          "line": 222,
           "column": 21
         },
         {
@@ -2898,7 +2898,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 234,
+          "line": 239,
           "column": 102
         }
       ]
@@ -3492,8 +3492,8 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 167,
-          "column": 8
+          "line": 172,
+          "column": 7
         },
         {
           "file": "features/settings/LocalRunSettingsCard.tsx",
@@ -4142,7 +4142,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 188,
+          "line": 193,
           "column": 26
         }
       ]
@@ -4331,23 +4331,6 @@
         }
       ]
     },
-    "5a3bd99fa69a40c1": {
-      "source": "使用公益服务",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/TabSettingsCard.tsx",
-          "line": 30,
-          "column": 35
-        },
-        {
-          "file": "features/settings/TabSettingsCard.tsx",
-          "line": 58,
-          "column": 41
-        }
-      ]
-    },
     "5a9a055dfc17b2bc": {
       "source": "留空恢复原本的名称",
       "kind": "text",
@@ -4447,7 +4430,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 122,
+          "line": 125,
           "column": 34
         }
       ]
@@ -4813,7 +4796,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 847,
+          "line": 848,
           "column": 43
         }
       ]
@@ -5629,7 +5612,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 843,
+          "line": 844,
           "column": 43
         }
       ]
@@ -5995,7 +5978,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 744,
+          "line": 745,
           "column": 21
         }
       ]
@@ -7085,7 +7068,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 122,
+          "line": 125,
           "column": 44
         }
       ]
@@ -7680,12 +7663,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 172,
+          "line": 177,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 216,
+          "line": 221,
           "column": 22
         },
         {
@@ -8004,6 +7987,28 @@
         }
       ]
     },
+    "a7791d2ab8059534": {
+      "source": "Grok Build 直连",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CommitSettingsCard.tsx",
+          "line": 63,
+          "column": 33
+        },
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 30,
+          "column": 35
+        },
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 58,
+          "column": 41
+        }
+      ]
+    },
     "a8036485f9227f2c": {
       "source": "拖动排序",
       "kind": "text",
@@ -8224,7 +8229,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 235,
+          "line": 240,
           "column": 67
         }
       ]
@@ -8405,6 +8410,28 @@
         }
       ]
     },
+    "aef8ab7d01d08ff0": {
+      "source": "公益服务",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CommitSettingsCard.tsx",
+          "line": 64,
+          "column": 33
+        },
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 31,
+          "column": 35
+        },
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 59,
+          "column": 41
+        }
+      ]
+    },
     "af512e7a651c0c6b": {
       "source": "响应大小",
       "kind": "text",
@@ -8428,28 +8455,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 509,
           "column": 84
-        }
-      ]
-    },
-    "b06325c5660f0c29": {
-      "source": "直连",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 61,
-          "column": 63
-        },
-        {
-          "file": "features/settings/TabSettingsCard.tsx",
-          "line": 31,
-          "column": 35
-        },
-        {
-          "file": "features/settings/TabSettingsCard.tsx",
-          "line": 59,
-          "column": 41
         }
       ]
     },
@@ -8914,7 +8919,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 220,
+          "line": 225,
           "column": 14
         }
       ]
@@ -10306,7 +10311,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 152,
+          "line": 156,
           "column": 15
         }
       ]
@@ -11012,12 +11017,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 192,
+          "line": 197,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 200,
+          "line": 205,
           "column": 24
         }
       ]
@@ -11911,7 +11916,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 170,
+          "line": 173,
           "column": 21
         }
       ]
@@ -12242,7 +12247,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 196,
+          "line": 199,
           "column": 49
         }
       ]
@@ -12290,7 +12295,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 172,
+          "line": 177,
           "column": 24
         },
         {
