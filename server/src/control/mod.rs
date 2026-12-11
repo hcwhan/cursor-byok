@@ -21,7 +21,7 @@ mod snapshot;
 use axum::{
     body::{to_bytes, Body},
     extract::{Request as AxumRequest, State},
-    http::{header, Request, Response, StatusCode},
+    http::{header, HeaderMap, Request, Response, StatusCode},
     middleware::{self, Next},
     response::IntoResponse,
     routing::{any, get, post, put},
@@ -333,9 +333,16 @@ pub fn api_router(service: ControlService) -> Router {
         .with_state(service)
 }
 
+/// The page origin Cursor's renderer uses for its RPCs. Browsers set Origin themselves, so a page cannot fake it.
+const CURSOR_RENDERER_ORIGIN: &str = "vscode-file://vscode-app";
+
 /// Loopback alone does not isolate the API from browser requests or DNS rebinding.
 pub(crate) async fn same_origin(request: AxumRequest, next: Next) -> Response<Body> {
     let headers = request.headers();
+    // The renderer runs on the local file protocol, not a browser page; downstream handlers validate these RPCs.
+    if cursor_renderer_origin(headers) {
+        return next.run(request).await;
+    }
     let mut hosts = headers.get_all(header::HOST).iter();
     let host = hosts.next();
     let header_authority = host
@@ -383,6 +390,14 @@ fn local_authority(authority: &axum::http::uri::Authority) -> bool {
                 .is_ok_and(|ip| ip.is_loopback()))
 }
 
+fn cursor_renderer_origin(headers: &HeaderMap) -> bool {
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let Some(origin) = origins.next() else {
+        return false;
+    };
+    origins.next().is_none() && origin.as_bytes() == CURSOR_RENDERER_ORIGIN.as_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -403,6 +418,25 @@ mod tests {
 
     async fn status(host: Option<&str>, fetch_site: Option<&str>) -> StatusCode {
         let mut request = Request::builder().uri("/x");
+        if let Some(host) = host {
+            request = request.header("host", host);
+        }
+        if let Some(fetch_site) = fetch_site {
+            request = request.header("sec-fetch-site", fetch_site);
+        }
+        router()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    async fn status_with_origin(
+        host: Option<&str>,
+        fetch_site: Option<&str>,
+        origin: &str,
+    ) -> StatusCode {
+        let mut request = Request::builder().uri("/x").header("origin", origin);
         if let Some(host) = host {
             request = request.header("host", host);
         }
@@ -444,6 +478,30 @@ mod tests {
             .unwrap();
         assert_eq!(
             router().oneshot(request).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn the_editor_renderer_origin_bypasses_the_browser_checks() {
+        // Cursor's RPCs are proxied locally, so the Host stays api2.cursor.sh while the page origin is vscode-file://.
+        assert_eq!(
+            status_with_origin(
+                Some("api2.cursor.sh"),
+                Some("cross-site"),
+                "vscode-file://vscode-app"
+            )
+            .await,
+            StatusCode::OK
+        );
+        // A regular web page origin is still rejected.
+        assert_eq!(
+            status_with_origin(
+                Some("127.0.0.1:3001"),
+                Some("cross-site"),
+                "https://evil.example"
+            )
+            .await,
             StatusCode::FORBIDDEN
         );
     }
