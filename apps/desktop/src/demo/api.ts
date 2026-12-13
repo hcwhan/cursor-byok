@@ -162,15 +162,15 @@ let harnessStatus: CursorHarnessStatus = {
   settings_applied: true,
   proxy_url: "http://127.0.0.1:54321",
   ca_install_command: null,
+  daemon_guard_enabled: false,
   agent_host: {
-    state: "active",
-    plan: "in_process_only",
+    state: "monitoring",
+    plan: "allow_daemon",
     endpoints: ["/tmp/agent-host-daemon.sock"],
     roots: ["/Users/demo/.grok/agent-host-daemon"],
     missing_roots: [],
     last_error: null,
   },
-  daemon_guard_enabled: true,
 };
 
 function setting<T>(path: string, initial: T) {

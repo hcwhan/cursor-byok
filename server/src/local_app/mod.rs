@@ -68,8 +68,8 @@ pub struct CursorHarnessStatus {
     pub settings_applied: bool,
     pub proxy_url: Option<String>,
     pub ca_install_command: Option<String>,
-    pub agent_host: Option<AgentHostStatus>,
     pub daemon_guard_enabled: bool,
+    pub agent_host: Option<AgentHostStatus>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -157,13 +157,13 @@ impl CursorHarness {
         let configured_models = models.len();
         let enabled_models = configured_models;
         let ca = self.inner.ca.state()?;
+        let daemon_guard_enabled = self.inner.store.agent_host_guard_enabled().await?;
         let agent_host = {
             let supervisor = self.inner.agent_host.lock().await;
             supervisor
                 .as_ref()
                 .map(agent_host::AgentHostSupervisor::status)
         };
-        let daemon_guard_enabled = self.inner.store.agent_host_guard_enabled().await?;
         let proxy = self.inner.proxy.lock().await;
         let proxy_url = proxy.url();
         let settings_applied = proxy_url
@@ -185,8 +185,8 @@ impl CursorHarness {
             settings_applied,
             proxy_url,
             ca_install_command: self.inner.ca.install_command(),
-            agent_host,
             daemon_guard_enabled,
+            agent_host,
         })
     }
 

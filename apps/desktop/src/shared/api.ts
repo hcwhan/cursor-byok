@@ -238,8 +238,8 @@ export interface CursorHarnessStatus {
   settings_applied: boolean;
   proxy_url: string | null;
   ca_install_command: string | null;
-  agent_host: AgentHostStatus | null;
   daemon_guard_enabled: boolean;
+  agent_host: AgentHostStatus | null;
 }
 
 export type WorkspaceExtensionState = "missing" | "outdated" | "current";

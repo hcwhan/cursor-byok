@@ -570,7 +570,7 @@ impl Store {
         Ok(self
             .setting(AGENT_HOST_GUARD_ENABLED_KEY)
             .await?
-            .unwrap_or(true))
+            .unwrap_or(false))
     }
 
     pub(crate) async fn set_agent_host_guard_enabled(&self, enabled: bool) -> Result<()> {
@@ -925,19 +925,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_daemon_guard_is_enabled_by_default_and_remembers_opt_out() {
+    async fn the_daemon_guard_is_disabled_by_default_and_remembers_opt_in() {
         let (directory, store) = crate::store::testing::temp_store().await;
         let url = format!("sqlite://{}", directory.path().join("test.db").display());
-        assert!(store.agent_host_guard_enabled().await.unwrap());
-        store.set_agent_host_guard_enabled(false).await.unwrap();
-        assert!(!Store::connect(&url)
+        assert!(!store.agent_host_guard_enabled().await.unwrap());
+        store.set_agent_host_guard_enabled(true).await.unwrap();
+        assert!(Store::connect(&url)
             .await
             .unwrap()
             .agent_host_guard_enabled()
             .await
             .unwrap());
-        store.set_agent_host_guard_enabled(true).await.unwrap();
-        assert!(store.agent_host_guard_enabled().await.unwrap());
+        store.set_agent_host_guard_enabled(false).await.unwrap();
+        assert!(!store.agent_host_guard_enabled().await.unwrap());
     }
 
     #[tokio::test]

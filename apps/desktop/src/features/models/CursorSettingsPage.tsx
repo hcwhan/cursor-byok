@@ -62,7 +62,7 @@ export function CursorSettingsPage() {
   const cursorTakenOver = cursorHarness?.settings_applied ?? false;
   const cursorTakeoverActive = (cursorHarness?.integration ?? "disabled") !== "disabled";
   const takeoverLabel = cursorTakenOver ? t("关闭接管 Grok Build") : t("开启接管 Grok Build");
-  const daemonGuardEnabled = cursorHarness?.daemon_guard_enabled ?? true;
+  const daemonGuardEnabled = cursorHarness?.daemon_guard_enabled ?? false;
   const daemonGuardHint = cursorTakeoverActive ? t("停止并阻止外部 daemon 运行") : t("开启接管后生效");
   const pluginModels = configuredPluginModels(plugins);
   const testTargets = [
