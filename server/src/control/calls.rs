@@ -137,20 +137,9 @@ mod tests {
     #[tokio::test]
     async fn diagnostic_download_keeps_request_and_events_but_not_credentials() {
         use crate::{
-            model::{ModelInvocation, NewLlmCall, ProviderType},
-            plugin::{PluginRegistry, PluginRuntime},
-            provider::{acp::AcpPool, Provider, ProviderStream},
+            model::{NewLlmCall, ProviderType},
             store::{ExternalApiSettings, Store},
         };
-        use std::sync::Arc;
-        use tokio_util::sync::CancellationToken;
-
-        struct NoProvider;
-        impl Provider for NoProvider {
-            fn stream(&self, _: ModelInvocation, _: CancellationToken) -> ProviderStream {
-                panic!("reading a call must not start inference")
-            }
-        }
 
         let directory = tempfile::tempdir().unwrap();
         let store = Store::connect(&format!(
@@ -213,29 +202,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let runtime = PluginRuntime::managed().unwrap();
-        let version = "0.1.0";
-        let plugins =
-            PluginRegistry::managed(store.clone(), runtime.clone(), version.into()).unwrap();
-        let clients = crate::network::NetworkClients::new(store.clone());
-        let remote = crate::remote::RemoteControl::new(
-            store.clone(),
-            plugins.clone(),
-            Default::default(),
-            Default::default(),
-        );
-        let pool = AcpPool::managed(store.clone(), version).unwrap();
-        let service = ControlService::new(
-            store,
-            Arc::new(NoProvider),
-            Arc::new(pool),
-            runtime,
-            plugins,
-            clients,
-            remote,
-            version.into(),
-        )
-        .unwrap();
+        let service = super::super::test_support::test_service(store.clone());
         let response = super::super::api_router(service)
             .oneshot(
                 Request::get(format!("/__byok-api__/api/llm-calls/{call_id}/diagnostic"))

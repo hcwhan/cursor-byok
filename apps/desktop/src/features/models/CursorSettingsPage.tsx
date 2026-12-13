@@ -60,7 +60,10 @@ export function CursorSettingsPage() {
   const activeModelTests = useRef(new Map<string, { testId: string; controller: AbortController; cancelling: boolean }>());
   const caReady = cursorHarness?.ca === "ready";
   const cursorTakenOver = cursorHarness?.settings_applied ?? false;
+  const cursorTakeoverActive = (cursorHarness?.integration ?? "disabled") !== "disabled";
   const takeoverLabel = cursorTakenOver ? t("关闭接管 Grok Build") : t("开启接管 Grok Build");
+  const daemonGuardEnabled = cursorHarness?.daemon_guard_enabled ?? true;
+  const daemonGuardHint = cursorTakeoverActive ? t("停止并阻止外部 daemon 运行") : t("开启接管后生效");
   const pluginModels = configuredPluginModels(plugins);
   const testTargets = [
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
@@ -419,18 +422,37 @@ export function CursorSettingsPage() {
     <ProviderWorkbench models={models} targets={testTargets}/>
     <PageActions position="left">
       <div className={styles.takeoverActions}>
-        <span className={styles.takeoverStatus}>{cursorTakenOver ? t("已接管") : t("未接管")}</span>
-        <TooltipTrigger label={takeoverLabel}>
-          <Switch
-            checked={cursorTakenOver}
-            disabled={cursorBusy || (!cursorTakenOver && !caReady)}
-            label={takeoverLabel}
-            onChange={(enabled) => {
-              if (enabled) void appStore.setCursorEnabled(true);
-              else setConfirmDisableTakeover(true);
-            }}
-          />
-        </TooltipTrigger>
+        <span className={styles.switchGroup}>
+          <span className={styles.takeoverStatus}>{cursorTakenOver ? t("已接管") : t("未接管")}</span>
+          <TooltipTrigger label={takeoverLabel}>
+            <Switch
+              checked={cursorTakenOver}
+              disabled={cursorBusy || (!cursorTakenOver && !caReady)}
+              label={takeoverLabel}
+              onChange={(enabled) => {
+                if (enabled) void appStore.setCursorEnabled(true);
+                else setConfirmDisableTakeover(true);
+              }}
+            />
+          </TooltipTrigger>
+        </span>
+        <span className={styles.switchDivider} aria-hidden="true" />
+        <span className={styles.switchGroup}>
+          <span className={styles.guardLabel}>{t("禁用 daemon")}</span>
+          <TooltipTrigger label={daemonGuardHint}>
+            <Switch
+              checked={daemonGuardEnabled}
+              disabled={cursorBusy || !cursorHarness}
+              label={t("禁用 daemon")}
+              onChange={(enabled) => {
+                void appStore.setDaemonGuard(enabled).then((saved) => {
+                  if (saved && cursorTakeoverActive) message(t("需要重新加载 Cursor 后生效"), { duration: 4000 });
+                });
+              }}
+            />
+          </TooltipTrigger>
+        </span>
+        <span className={styles.switchDivider} aria-hidden="true" />
       </div>
     </PageActions>
     {opened === null && <PageActions>

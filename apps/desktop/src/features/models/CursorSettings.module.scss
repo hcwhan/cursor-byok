@@ -20,11 +20,30 @@
   gap: 7px;
 }
 
+.switchGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.switchDivider {
+  width: 1px;
+  height: 16px;
+  background: var(--vscode-sideBar-border);
+  margin: 0 2px;
+}
+
 .takeoverStatus {
   min-width: 39px;
   color: var(--vscode-descriptionForeground);
   font-size: type.$font-size-xs;
   text-align: right;
+  white-space: nowrap;
+}
+
+.guardLabel {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
   white-space: nowrap;
 }
 

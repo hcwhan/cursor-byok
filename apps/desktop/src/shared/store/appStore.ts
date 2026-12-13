@@ -182,6 +182,18 @@ export const appStore = {
     catch (cause) { update({ error: cause instanceof Error ? cause.message : String(cause) }); }
     finally { update({ cursorBusy: false }); }
   },
+  async setDaemonGuard(enabled: boolean) {
+    update({ cursorBusy: true, error: null });
+    try {
+      update({ cursorHarness: await api.setDaemonGuard(enabled) });
+      return true;
+    } catch (cause) {
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      return false;
+    } finally {
+      update({ cursorBusy: false });
+    }
+  },
   async installWorkspaceExtension() {
     update({ workspaceExtensionBusy: true, workspaceExtensionError: null });
     try {

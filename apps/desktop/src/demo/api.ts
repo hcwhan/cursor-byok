@@ -162,6 +162,15 @@ let harnessStatus: CursorHarnessStatus = {
   settings_applied: true,
   proxy_url: "http://127.0.0.1:54321",
   ca_install_command: null,
+  agent_host: {
+    state: "active",
+    plan: "in_process_only",
+    endpoints: ["/tmp/agent-host-daemon.sock"],
+    roots: ["/Users/demo/.grok/agent-host-daemon"],
+    missing_roots: [],
+    last_error: null,
+  },
+  daemon_guard_enabled: true,
 };
 
 function setting<T>(path: string, initial: T) {
@@ -358,6 +367,11 @@ export function installDemoApi() {
     "GET /harness/cursor/status": () => harnessStatus,
     "POST /harness/cursor/ca/initialize": () => harnessStatus,
     "PUT /harness/cursor/enabled": ({body}) => { const {enabled}=body as {enabled:boolean}; return harnessStatus={...harnessStatus,integration:enabled?"enabled":"disabled",settings_applied:enabled,proxy_url:enabled?"http://127.0.0.1:54321":null}; },
+    "PUT /harness/cursor/daemon-guard": ({body}) => {
+      const {enabled}=body as {enabled:boolean};
+      const current=harnessStatus.agent_host;
+      return harnessStatus={...harnessStatus,daemon_guard_enabled:enabled,agent_host:current?{...current,state:enabled?"active":"monitoring",plan:enabled?"in_process_only":"allow_daemon",roots:enabled?["/Users/demo/.grok/agent-host-daemon"]:[]}:null};
+    },
     "GET /harness/cursor/workspace-extension/status": () => workspaceExtension,
     "POST /harness/cursor/workspace-extension/install": () => workspaceExtension={...workspaceExtension,state:"current",installed_version:workspaceExtension.expected_version},
     "POST /harness/cursor/workspace-extension/vsix": () => ({saved_to:"Downloads/byok-workspace-symbols.vsix"}),

@@ -69,6 +69,7 @@ pub struct CursorHarnessStatus {
     pub proxy_url: Option<String>,
     pub ca_install_command: Option<String>,
     pub agent_host: Option<AgentHostStatus>,
+    pub daemon_guard_enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -162,6 +163,7 @@ impl CursorHarness {
                 .as_ref()
                 .map(agent_host::AgentHostSupervisor::status)
         };
+        let daemon_guard_enabled = self.inner.store.agent_host_guard_enabled().await?;
         let proxy = self.inner.proxy.lock().await;
         let proxy_url = proxy.url();
         let settings_applied = proxy_url
@@ -184,6 +186,7 @@ impl CursorHarness {
             proxy_url,
             ca_install_command: self.inner.ca.install_command(),
             agent_host,
+            daemon_guard_enabled,
         })
     }
 
@@ -363,7 +366,7 @@ impl CursorHarness {
                 }
             }
             drop(proxy);
-            self.ensure_agent_host_supervisor().await;
+            self.ensure_agent_host_supervisor(None).await?;
             return Ok(());
         }
         let ca = self.inner.ca.load()?;
@@ -386,33 +389,62 @@ impl CursorHarness {
             return Err(error);
         }
         drop(proxy);
-        self.ensure_agent_host_supervisor().await;
+        self.ensure_agent_host_supervisor(None).await?;
         Ok(())
     }
 
-    async fn ensure_agent_host_supervisor(&self) {
+    async fn ensure_agent_host_supervisor(&self, release_error: Option<String>) -> Result<()> {
+        let guard_enabled = self.inner.store.agent_host_guard_enabled().await?;
         let mut supervisor = self.inner.agent_host.lock().await;
         if supervisor.is_none() {
-            let started = agent_host::AgentHostSupervisor::start();
+            let started = agent_host::AgentHostSupervisor::start(guard_enabled, release_error);
             let status = started.status();
             tracing::info!(
                 state = ?status.state,
                 plan = status.plan,
-                "holding the Agent Host daemon lock for BYOK"
+                "starting the Agent Host supervisor for BYOK"
             );
             *supervisor = Some(started);
         }
+        Ok(())
     }
 
-    async fn release_agent_host_supervisor(&self) {
+    pub async fn set_agent_host_guard(&self, enabled: bool) -> Result<CursorHarnessStatus> {
+        let previous = self.inner.store.agent_host_guard_enabled().await?;
+        self.inner
+            .store
+            .set_agent_host_guard_enabled(enabled)
+            .await?;
+        if previous != enabled {
+            let takeover = self.inner.store.cursor_takeover_enabled().await?;
+            if takeover {
+                let release_errors = self.release_agent_host_supervisor().await;
+                for error in &release_errors {
+                    tracing::warn!(%error, "failed to release the Agent Host guard");
+                }
+                let release_error = if enabled {
+                    None
+                } else {
+                    release_errors.first().cloned()
+                };
+                self.ensure_agent_host_supervisor(release_error).await?;
+            }
+        }
+        self.status().await
+    }
+
+    async fn release_agent_host_supervisor(&self) -> Vec<String> {
         let supervisor = { self.inner.agent_host.lock().await.take() };
-        if let Some(supervisor) = supervisor {
-            supervisor.stop().await;
+        match supervisor {
+            Some(supervisor) => supervisor.stop().await,
+            None => Vec::new(),
         }
     }
 
     pub async fn disable(&self) -> Result<()> {
-        self.release_agent_host_supervisor().await;
+        for error in self.release_agent_host_supervisor().await {
+            tracing::warn!(%error, "failed to release the Agent Host guard");
+        }
         let mut proxy = self.inner.proxy.lock().await;
         if let Some(port) = proxy.port() {
             settings::clear_stale_managed_settings(port)?;

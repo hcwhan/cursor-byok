@@ -27,6 +27,23 @@ pub async fn set_enabled(
     ))
 }
 
+#[derive(serde::Deserialize)]
+pub struct SetDaemonGuard {
+    pub enabled: bool,
+}
+
+pub async fn set_daemon_guard(
+    State(service): State<ControlService>,
+    Json(input): Json<SetDaemonGuard>,
+) -> Result<Json<CursorHarnessStatus>> {
+    Ok(Json(
+        service
+            .cursor_harness()
+            .set_agent_host_guard(input.enabled)
+            .await?,
+    ))
+}
+
 pub async fn prepare_ssh_agent(
     State(service): State<ControlService>,
 ) -> Result<impl axum::response::IntoResponse> {
@@ -74,4 +91,52 @@ pub async fn save_workspace_extension_vsix(
     Ok(Json(SavedVsix {
         saved_to: path.to_string_lossy().into_owned(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    use crate::store::Store;
+
+    #[tokio::test]
+    async fn daemon_guard_route_updates_the_status() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        // Keep the route test from starting a real supervisor.
+        store.set_cursor_takeover_enabled(false).await.unwrap();
+
+        let service = super::super::test_support::test_service(store.clone());
+        let app = super::super::api_router(service);
+
+        for (enabled, expected) in [(false, false), (true, true)] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::put("/__byok-api__/api/harness/cursor/daemon-guard")
+                        .header("content-type", "application/json")
+                        .body(Body::from(format!(r#"{{"enabled":{enabled}}}"#)))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["daemon_guard_enabled"].as_bool(), Some(expected));
+            assert!(body["agent_host"].is_null());
+            assert_eq!(store.agent_host_guard_enabled().await.unwrap(), expected);
+        }
+    }
 }

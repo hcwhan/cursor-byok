@@ -9,6 +9,8 @@ use std::{
 use serde_json::Value;
 use sqlx::{Connection, Row, SqliteConnection};
 
+use crate::Result;
+
 #[cfg(windows)]
 use tokio::net::windows::named_pipe::ClientOptions;
 #[cfg(unix)]
@@ -98,35 +100,54 @@ impl Endpoint {
     }
 }
 
-pub(super) fn daemon_roots() -> Vec<PathBuf> {
+pub(super) fn daemon_roots() -> (Vec<PathBuf>, Vec<String>) {
     let Some(home) = dirs::home_dir() else {
-        return Vec::new();
+        return (
+            Vec::new(),
+            vec!["cannot resolve the user home directory".into()],
+        );
     };
-    let base = home.join(".grok");
+    daemon_roots_under(&home.join(".grok"))
+}
+
+fn daemon_roots_under(base: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let mut errors = Vec::new();
     let mut roots = vec![base.join("agent-host-daemon")];
-    if let Ok(entries) = std::fs::read_dir(&base) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !name.starts_with("agent-host-daemon") {
-                continue;
-            }
-            roots.push(path.clone());
-            if let Ok(backends) = std::fs::read_dir(path.join("backends")) {
-                for backend in backends.flatten() {
-                    if backend.path().is_dir() {
-                        roots.push(backend.path());
+    match std::fs::read_dir(base) {
+        Ok(entries) => {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !name.starts_with("agent-host-daemon") {
+                    continue;
+                }
+                roots.push(path.clone());
+                match std::fs::read_dir(path.join("backends")) {
+                    Ok(backends) => {
+                        for backend in backends.flatten() {
+                            if backend.path().is_dir() {
+                                roots.push(backend.path());
+                            }
+                        }
                     }
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        errors.push(format!("read {}: {error}", path.join("backends").display()));
+                    }
+                    Err(_) => {}
                 }
             }
         }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            errors.push(format!("read {}: {error}", base.display()));
+        }
+        Err(_) => {}
     }
     roots.sort();
     roots.dedup();
-    roots
+    (roots, errors)
 }
 
 pub(super) fn endpoint_for_root(root: &Path) -> Endpoint {
@@ -182,17 +203,16 @@ fn active_product_root(roots: &[PathBuf]) -> PathBuf {
 /// Roots that a window with this backend URL can use. A non-default backend
 /// appends `backends/<sha256(url)[..16]>` to the active product root, so the
 /// child is locked before the daemon gets a chance to create it.
-pub(super) fn daemon_roots_with_backend(backend_url: Option<&str>) -> Vec<PathBuf> {
-    let roots = daemon_roots();
+pub(super) fn daemon_roots_with_backend(backend_url: Option<&str>) -> (Vec<PathBuf>, Vec<String>) {
+    let (mut roots, errors) = daemon_roots();
     let Some(hash) = backend_root_hash(backend_url) else {
-        return roots;
+        return (roots, errors);
     };
     let active = active_product_root(&roots);
-    let mut all = roots;
-    all.push(active.join("backends").join(&hash));
-    all.sort();
-    all.dedup();
-    all
+    roots.push(active.join("backends").join(&hash));
+    roots.sort();
+    roots.dedup();
+    (roots, errors)
 }
 
 fn backend_root_hash(backend_url: Option<&str>) -> Option<String> {
@@ -206,44 +226,46 @@ fn backend_root_hash(backend_url: Option<&str>) -> Option<String> {
     Some(hex::encode(digest)[..16].to_string())
 }
 
-pub(super) fn daemon_endpoints_for_roots(roots: &[PathBuf]) -> Vec<Endpoint> {
+pub(super) fn daemon_endpoints_for_roots(roots: &[PathBuf]) -> (Vec<Endpoint>, Vec<String>) {
     let mut endpoints = roots
         .iter()
         .map(|root| endpoint_for_root(root))
         .collect::<Vec<_>>();
+    let mut errors = Vec::new();
     #[cfg(windows)]
-    endpoints.extend(list_daemon_pipes().into_iter().map(Endpoint::Pipe));
+    {
+        let (pipes, pipe_errors) = list_daemon_pipes();
+        endpoints.extend(pipes.into_iter().map(Endpoint::Pipe));
+        errors.extend(pipe_errors);
+    }
     endpoints.sort_by_key(Endpoint::display);
     endpoints.dedup();
-    endpoints
+    (endpoints, errors)
 }
 
 /// Reads the Cursor backend URL from its reactive storage so a custom daemon
-/// root can be locked before the daemon starts. Failures fall back to the
-/// enumerated roots and the one-second discovery loop.
-pub(super) async fn cursor_backend_url() -> Option<String> {
-    let path = crate::local_app::account::state_db_path().ok()?;
+/// root can be locked before the daemon starts. Callers record failures as
+/// discovery diagnostics and fall back to the enumerated roots.
+pub(super) async fn cursor_backend_url() -> Result<Option<String>> {
+    let path = crate::local_app::account::state_db_path()?;
     cursor_backend_url_from(&path).await
 }
 
-async fn cursor_backend_url_from(path: &Path) -> Option<String> {
+async fn cursor_backend_url_from(path: &Path) -> Result<Option<String>> {
     if !path.is_file() {
-        return None;
+        return Ok(None);
     }
     let options = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(path)
         .read_only(true)
         .busy_timeout(Duration::from_millis(50));
-    let mut connection = SqliteConnection::connect_with(&options).await.ok()?;
-    if let Ok(rows) =
-        sqlx::query("SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = ?")
-            .bind(REACTIVE_STORAGE_KEY)
-            .fetch_all(&mut connection)
-            .await
-    {
-        if let Some(url) = backend_url_from_rows(&rows) {
-            return Some(url);
-        }
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    let rows = sqlx::query("SELECT CAST(value AS TEXT) AS value FROM ItemTable WHERE key = ?")
+        .bind(REACTIVE_STORAGE_KEY)
+        .fetch_all(&mut connection)
+        .await?;
+    if let Some(url) = backend_url_from_rows(&rows) {
+        return Ok(Some(url));
     }
     let rows = sqlx::query(
         "SELECT CAST(value AS TEXT) AS value FROM ItemTable \
@@ -252,9 +274,8 @@ async fn cursor_backend_url_from(path: &Path) -> Option<String> {
     .bind("%persistentStorage.applicationUser%")
     .bind("%cursorCreds%")
     .fetch_all(&mut connection)
-    .await
-    .ok()?;
-    backend_url_from_rows(&rows)
+    .await?;
+    Ok(backend_url_from_rows(&rows))
 }
 
 fn backend_url_from_rows(rows: &[sqlx::sqlite::SqliteRow]) -> Option<String> {
@@ -325,18 +346,25 @@ fn pipe_name(root: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-fn list_daemon_pipes() -> Vec<PathBuf> {
+fn list_daemon_pipes() -> (Vec<PathBuf>, Vec<String>) {
     let mut pipes = Vec::new();
+    let mut errors = Vec::new();
     let prefix = format!("grok-build-desktop-{}-", windows_user_name());
-    if let Ok(entries) = std::fs::read_dir(r"\\.\pipe\") {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(&prefix) && !name.ends_with("-grep") {
-                pipes.push(PathBuf::from(format!(r"\\.\pipe\{name}")));
+    match std::fs::read_dir(r"\\.\pipe\") {
+        Ok(entries) => {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with(&prefix) && !name.ends_with("-grep") {
+                    pipes.push(PathBuf::from(format!(r"\\.\pipe\{name}")));
+                }
             }
         }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            errors.push(format!(r"read \\.\pipe\: {error}"));
+        }
+        Err(_) => {}
     }
-    pipes
+    (pipes, errors)
 }
 
 #[cfg(test)]
@@ -354,10 +382,22 @@ mod tests {
     #[test]
     fn a_custom_backend_adds_its_hashed_root() {
         let hash = backend_root_hash(Some("https://custom.example/")).unwrap();
-        let roots = daemon_roots_with_backend(Some("https://custom.example/"));
+        let (roots, _) = daemon_roots_with_backend(Some("https://custom.example/"));
         assert!(roots
             .iter()
             .any(|root| { root.ends_with(Path::new("backends").join(&hash)) }));
+    }
+
+    #[test]
+    fn a_root_base_that_is_not_a_directory_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("grok");
+        std::fs::write(&base, b"not a directory").unwrap();
+        let (roots, errors) = daemon_roots_under(&base);
+        assert!(roots
+            .iter()
+            .any(|root| root == &base.join("agent-host-daemon")));
+        assert!(!errors.is_empty());
     }
 
     #[test]
@@ -433,7 +473,7 @@ mod tests {
             .unwrap();
         connection.close().await.unwrap();
         assert_eq!(
-            cursor_backend_url_from(&path).await.as_deref(),
+            cursor_backend_url_from(&path).await.unwrap().as_deref(),
             Some("https://custom.example")
         );
     }

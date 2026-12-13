@@ -7,6 +7,7 @@ use std::{
 };
 
 use sqlx::{Connection, SqliteConnection};
+use tokio_util::sync::CancellationToken;
 
 use super::{
     endpoint::{
@@ -38,7 +39,10 @@ pub(super) struct BypassPlan {
     endpoints: Vec<Endpoint>,
     backend_url: Option<String>,
     backend_read_at: Option<Instant>,
+    backend_error: Option<String>,
     last_error: Option<String>,
+    discovery_error: Option<String>,
+    release_error: Option<String>,
 }
 
 impl BypassPlan {
@@ -52,7 +56,10 @@ impl BypassPlan {
             endpoints: Vec::new(),
             backend_url: None,
             backend_read_at: None,
+            backend_error: None,
             last_error: None,
+            discovery_error: None,
+            release_error: None,
         }
     }
 
@@ -69,24 +76,47 @@ impl BypassPlan {
     }
 
     pub(super) fn last_error(&self) -> Option<&str> {
-        self.last_error.as_deref()
+        self.release_error
+            .as_deref()
+            .or(self.last_error.as_deref())
+            .or(self.discovery_error.as_deref())
+    }
+
+    pub(super) fn release_failed(&self) -> bool {
+        self.release_error.is_some()
+    }
+
+    pub(super) fn record_release_error(&mut self, error: String) {
+        self.release_error = Some(error);
     }
 
     /// Cheap discovery pass: refresh the backend URL cache and recompute the
     /// expected roots and endpoints without stopping daemons or taking locks.
     pub(super) async fn discover(&mut self) -> bool {
         let backend_url = self.refresh_backend_url().await;
-        let roots = daemon_roots_with_backend(backend_url.as_deref());
-        let endpoints = daemon_endpoints_for_roots(&roots);
+        let (roots, mut errors) = daemon_roots_with_backend(backend_url.as_deref());
+        let (endpoints, endpoint_errors) = daemon_endpoints_for_roots(&roots);
+        errors.extend(endpoint_errors);
+        if let Some(error) = self.backend_error.clone() {
+            errors.insert(0, error);
+        }
+        self.discovery_error = if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("; "))
+        };
         let changed = self.expected_roots != roots || self.endpoints != endpoints;
         self.expected_roots = roots;
         self.endpoints = endpoints;
         changed
     }
 
-    pub(super) async fn reconcile(&mut self) -> BypassOutcome {
+    pub(super) async fn reconcile(&mut self, cancel: &CancellationToken) -> Option<BypassOutcome> {
         if self.expected_roots.is_empty() {
             self.discover().await;
+        }
+        if cancel.is_cancelled() {
+            return None;
         }
         let roots = self.expected_roots.clone();
         let skip = self
@@ -94,7 +124,10 @@ impl BypassPlan {
             .keys()
             .cloned()
             .collect::<HashSet<Endpoint>>();
-        let summary = stop_idle_daemons(&self.endpoints, &skip).await;
+        let summary = stop_idle_daemons(&self.endpoints, &skip, cancel).await;
+        if summary.cancelled {
+            return None;
+        }
         if !summary.busy.is_empty() {
             tracing::debug!(
                 count = summary.busy.len(),
@@ -102,7 +135,10 @@ impl BypassPlan {
             );
         }
         let mut errors = summary.errors;
-        let lock_failures = self.lock_roots(&roots).await;
+        let lock_failures = self.lock_roots(&roots, cancel).await;
+        if cancel.is_cancelled() {
+            return None;
+        }
         self.roots = self
             .locks
             .iter()
@@ -110,6 +146,9 @@ impl BypassPlan {
             .collect::<Vec<_>>();
         let mut active = !self.roots.is_empty() && lock_failures.is_empty();
         for root in self.roots.clone() {
+            if cancel.is_cancelled() {
+                return None;
+            }
             let endpoint = endpoint_for_root(&root);
             if self
                 .placeholders
@@ -119,7 +158,13 @@ impl BypassPlan {
                 continue;
             }
             if let Some(placeholder) = self.placeholders.remove(&endpoint) {
-                placeholder.stop().await;
+                if let Err(error) = placeholder.stop().await {
+                    active = false;
+                    errors.push((endpoint.clone(), error.to_string()));
+                }
+            }
+            if cancel.is_cancelled() {
+                return None;
             }
             match Placeholder::start(endpoint.clone()).await {
                 Ok(placeholder) => {
@@ -139,21 +184,28 @@ impl BypassPlan {
                     .first()
                     .map(|(endpoint, error)| format!("{}: {error}", endpoint.display()))
             });
-        BypassOutcome {
+        Some(BypassOutcome {
             busy: !summary.busy.is_empty(),
             active,
             error: self.last_error.clone(),
             missing_roots: lock_failures.len(),
-        }
+        })
     }
 
-    pub(super) async fn stop(&mut self) {
-        for (_, placeholder) in self.placeholders.drain() {
-            placeholder.stop().await;
+    pub(super) async fn stop(&mut self) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (endpoint, placeholder) in self.placeholders.drain() {
+            if let Err(error) = placeholder.stop().await {
+                errors.push(format!("{}: {error}", endpoint.display()));
+            }
         }
-        for (_, mut connection) in self.locks.drain(..) {
-            let _ = sqlx::query("ROLLBACK").execute(&mut connection).await;
-            let _ = connection.close().await;
+        for (root, mut connection) in self.locks.drain(..) {
+            if let Err(error) = sqlx::query("ROLLBACK").execute(&mut connection).await {
+                errors.push(format!("{}: rollback failed: {error}", root.display()));
+            }
+            if let Err(error) = connection.close().await {
+                errors.push(format!("{}: close failed: {error}", root.display()));
+            }
         }
         self.roots.clear();
         self.expected_roots.clear();
@@ -161,7 +213,11 @@ impl BypassPlan {
         self.endpoints.clear();
         self.backend_url = None;
         self.backend_read_at = None;
+        self.backend_error = None;
         self.last_error = None;
+        self.discovery_error = None;
+        self.release_error = errors.first().cloned();
+        errors
     }
 
     async fn refresh_backend_url(&mut self) -> Option<String> {
@@ -170,15 +226,31 @@ impl BypassPlan {
             Some(read_at) => read_at.elapsed() >= BACKEND_URL_REFRESH,
         };
         if refresh {
-            self.backend_url = cursor_backend_url().await;
+            match cursor_backend_url().await {
+                Ok(url) => {
+                    self.backend_url = url;
+                    self.backend_error = None;
+                }
+                Err(error) => {
+                    self.backend_url = None;
+                    self.backend_error = Some(error.to_string());
+                }
+            }
             self.backend_read_at = Some(Instant::now());
         }
         self.backend_url.clone()
     }
 
-    async fn lock_roots(&mut self, roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    async fn lock_roots(
+        &mut self,
+        roots: &[PathBuf],
+        cancel: &CancellationToken,
+    ) -> Vec<(PathBuf, String)> {
         let mut failures = Vec::new();
         for root in roots {
+            if cancel.is_cancelled() {
+                break;
+            }
             if self.locks.iter().any(|(locked, _)| locked == root) {
                 continue;
             }
@@ -225,5 +297,15 @@ mod tests {
         let root = dir.path();
         let _first = lock_root(root).await.unwrap();
         assert!(lock_root(root).await.is_err());
+    }
+
+    #[test]
+    fn enforcement_errors_take_precedence_over_discovery_errors() {
+        let mut plan = BypassPlan::new();
+        plan.discovery_error = Some("discovery".into());
+        plan.last_error = Some("enforcement".into());
+        assert_eq!(plan.last_error(), Some("enforcement"));
+        plan.release_error = Some("release".into());
+        assert_eq!(plan.last_error(), Some("release"));
     }
 }

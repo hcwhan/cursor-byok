@@ -122,7 +122,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 406,
+          "line": 408,
           "column": 149
         },
         {
@@ -205,7 +205,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 186,
+          "line": 187,
           "column": 10
         },
         {
@@ -237,7 +237,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 233,
+          "line": 234,
           "column": 23
         }
       ]
@@ -264,7 +264,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 201,
+          "line": 203,
           "column": 27
         }
       ]
@@ -419,7 +419,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 510,
+          "line": 525,
           "column": 73
         }
       ]
@@ -513,7 +513,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 521,
+          "line": 536,
           "column": 89
         }
       ]
@@ -899,7 +899,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 520,
+          "line": 535,
           "column": 36
         }
       ]
@@ -938,7 +938,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 413,
+          "line": 415,
           "column": 192
         },
         {
@@ -1086,12 +1086,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 447,
+          "line": 462,
           "column": 52
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 478,
           "column": 74
         }
       ]
@@ -1134,6 +1134,18 @@
           "file": "shell/WindowControls.tsx",
           "line": 38,
           "column": 49
+        }
+      ]
+    },
+    "18c6ecf89e518d61": {
+      "source": "停止并阻止外部 daemon 运行",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 65,
+          "column": 45
         }
       ]
     },
@@ -1225,12 +1237,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 476,
+          "line": 491,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 479,
+          "line": 494,
           "column": 42
         }
       ]
@@ -1242,12 +1254,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 183,
+          "line": 184,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 215,
+          "line": 216,
           "column": 16
         }
       ]
@@ -1337,7 +1349,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 484,
+          "line": 499,
           "column": 52
         }
       ]
@@ -1556,7 +1568,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 469,
+          "line": 484,
           "column": 77
         }
       ]
@@ -1665,7 +1677,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 514,
+          "line": 529,
           "column": 89
         }
       ]
@@ -2055,7 +2067,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 513,
+          "line": 528,
           "column": 186
         }
       ]
@@ -2096,12 +2108,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 453,
+          "line": 468,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 484,
+          "line": 499,
           "column": 76
         },
         {
@@ -2121,12 +2133,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 175,
+          "line": 176,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 222,
+          "line": 223,
           "column": 21
         },
         {
@@ -2188,8 +2200,8 @@
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 70,
-          "column": 28
+          "line": 68,
+          "column": 63
         }
       ]
     },
@@ -2276,7 +2288,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 527,
+          "line": 542,
           "column": 70
         }
       ]
@@ -2329,7 +2341,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 484,
+          "line": 499,
           "column": 99
         },
         {
@@ -2493,12 +2505,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 477,
+          "line": 492,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 480,
+          "line": 495,
           "column": 41
         }
       ]
@@ -2693,7 +2705,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 512,
+          "line": 527,
           "column": 137
         }
       ]
@@ -2898,7 +2910,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 239,
+          "line": 240,
           "column": 102
         }
       ]
@@ -3081,6 +3093,11 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 52,
           "column": 21
+        },
+        {
+          "file": "features/settings/TabSettingsCard.tsx",
+          "line": 82,
+          "column": 21
         }
       ]
     },
@@ -3122,7 +3139,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 413,
+          "line": 415,
           "column": 178
         },
         {
@@ -3149,7 +3166,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 468,
+          "line": 483,
           "column": 80
         },
         {
@@ -3298,7 +3315,7 @@
         {
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 55,
-          "column": 59
+          "column": 57
         }
       ]
     },
@@ -3349,7 +3366,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 210,
+          "line": 212,
           "column": 27
         }
       ]
@@ -3492,7 +3509,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 172,
+          "line": 173,
           "column": 7
         },
         {
@@ -3507,13 +3524,13 @@
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
-          "line": 81,
-          "column": 81
+          "line": 84,
+          "column": 82
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 67,
-          "column": 68
+          "line": 69,
+          "column": 61
         }
       ]
     },
@@ -3524,12 +3541,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 315,
+          "line": 324,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 316,
+          "line": 325,
           "column": 119
         },
         {
@@ -3551,7 +3568,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 513,
+          "line": 528,
           "column": 34
         }
       ]
@@ -3568,7 +3585,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 478,
           "column": 703
         },
         {
@@ -3864,7 +3881,7 @@
         {
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 32,
-          "column": 12
+          "column": 13
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -3976,7 +3993,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 247,
+          "line": 249,
           "column": 13
         }
       ]
@@ -4017,7 +4034,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 422,
+          "line": 424,
           "column": 68
         },
         {
@@ -4106,7 +4123,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 306,
+          "line": 308,
           "column": 47
         }
       ]
@@ -4142,7 +4159,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 193,
+          "line": 194,
           "column": 26
         }
       ]
@@ -4159,8 +4176,13 @@
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 71,
-          "column": 70
+          "line": 72,
+          "column": 50
+        },
+        {
+          "file": "features/settings/VisionSettingsCard.tsx",
+          "line": 73,
+          "column": 74
         }
       ]
     },
@@ -4183,7 +4205,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 414,
+          "line": 416,
           "column": 102
         }
       ]
@@ -4205,7 +4227,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 513,
+          "line": 528,
           "column": 83
         }
       ]
@@ -4273,7 +4295,7 @@
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
-          "line": 84,
+          "line": 87,
           "column": 20
         }
       ]
@@ -4303,7 +4325,7 @@
         {
           "file": "features/settings/SettingsPage.tsx",
           "line": 234,
-          "column": 28
+          "column": 26
         }
       ]
     },
@@ -4796,7 +4818,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 848,
+          "line": 867,
           "column": 43
         }
       ]
@@ -4863,8 +4885,8 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 73,
-          "column": 48
+          "line": 76,
+          "column": 46
         }
       ]
     },
@@ -5386,12 +5408,12 @@
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 246,
+          "line": 258,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 253,
+          "line": 265,
           "column": 25
         }
       ]
@@ -5499,7 +5521,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 452,
+          "line": 467,
           "column": 14
         }
       ]
@@ -5612,7 +5634,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 844,
+          "line": 863,
           "column": 43
         }
       ]
@@ -5766,7 +5788,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 508,
+          "line": 523,
           "column": 67
         }
       ]
@@ -5966,7 +5988,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 473,
+          "line": 488,
           "column": 45
         }
       ]
@@ -5978,7 +6000,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 745,
+          "line": 764,
           "column": 21
         }
       ]
@@ -6055,7 +6077,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 476,
           "column": 11
         }
       ]
@@ -6104,7 +6126,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 245,
+          "line": 247,
           "column": 11
         }
       ]
@@ -6702,7 +6724,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 528,
+          "line": 543,
           "column": 87
         }
       ]
@@ -6851,7 +6873,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 422,
+          "line": 424,
           "column": 79
         },
         {
@@ -6892,7 +6914,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 484,
+          "line": 499,
           "column": 250
         }
       ]
@@ -7013,8 +7035,8 @@
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
-          "line": 80,
-          "column": 20
+          "line": 81,
+          "column": 22
         }
       ]
     },
@@ -7265,8 +7287,8 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 73,
-          "column": 29
+          "line": 76,
+          "column": 27
         }
       ]
     },
@@ -7511,7 +7533,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 256,
+          "line": 258,
           "column": 22
         }
       ]
@@ -7648,12 +7670,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 478,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 471,
+          "line": 486,
           "column": 194
         },
         {
@@ -7663,12 +7685,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 177,
+          "line": 178,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 221,
+          "line": 222,
           "column": 22
         },
         {
@@ -7785,12 +7807,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 286,
+          "line": 295,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 289,
+          "line": 298,
           "column": 77
         },
         {
@@ -7857,7 +7879,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 184,
+          "line": 186,
           "column": 15
         }
       ]
@@ -7915,12 +7937,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 444,
+          "line": 459,
           "column": 106
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 471,
+          "line": 486,
           "column": 49
         }
       ]
@@ -7946,7 +7968,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 478,
           "column": 715
         }
       ]
@@ -8000,7 +8022,7 @@
         {
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 30,
-          "column": 35
+          "column": 13
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -8229,7 +8251,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 240,
+          "line": 241,
           "column": 67
         }
       ]
@@ -8423,7 +8445,7 @@
         {
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 31,
-          "column": 35
+          "column": 13
         },
         {
           "file": "features/settings/TabSettingsCard.tsx",
@@ -8477,7 +8499,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 445,
+          "line": 460,
           "column": 73
         }
       ]
@@ -8854,7 +8876,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 468,
+          "line": 483,
           "column": 103
         }
       ]
@@ -8919,7 +8941,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 225,
+          "line": 226,
           "column": 14
         }
       ]
@@ -8958,7 +8980,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 248,
+          "line": 250,
           "column": 13
         }
       ]
@@ -9469,8 +9491,8 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 74,
-          "column": 29
+          "line": 77,
+          "column": 27
         }
       ]
     },
@@ -9493,7 +9515,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 478,
           "column": 62
         }
       ]
@@ -9702,7 +9724,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 473,
+          "line": 488,
           "column": 27
         }
       ]
@@ -10006,7 +10028,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 476,
+          "line": 491,
           "column": 27
         }
       ]
@@ -10050,7 +10072,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 478,
           "column": 675
         },
         {
@@ -10311,7 +10333,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 156,
+          "line": 157,
           "column": 15
         }
       ]
@@ -10412,7 +10434,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 469,
+          "line": 484,
           "column": 47
         }
       ]
@@ -11017,12 +11039,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 197,
+          "line": 198,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 205,
+          "line": 206,
           "column": 24
         }
       ]
@@ -11181,6 +11203,18 @@
         }
       ]
     },
+    "e65a82d5a96a7d88": {
+      "source": "需要重新加载 Cursor 后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 444,
+          "column": 55
+        }
+      ]
+    },
     "e664d226325d624b": {
       "source": "响应分块间隔",
       "kind": "text",
@@ -11335,6 +11369,18 @@
           "file": "features/models/CursorGates.tsx",
           "line": 19,
           "column": 33
+        }
+      ]
+    },
+    "e89eea5bc6b4c55c": {
+      "source": "开启接管后生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 65,
+          "column": 70
         }
       ]
     },
@@ -11511,7 +11557,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 468,
+          "line": 483,
           "column": 53
         }
       ]
@@ -11675,6 +11721,23 @@
           "file": "shared/commands/registry.ts",
           "line": 65,
           "column": 28
+        }
+      ]
+    },
+    "f4b5ac541e08a5ef": {
+      "source": "禁用 daemon",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 436,
+          "column": 46
+        },
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 441,
+          "column": 20
         }
       ]
     },
@@ -12129,7 +12192,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 454,
+          "line": 469,
           "column": 21
         }
       ]
@@ -12141,7 +12204,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 438,
+          "line": 453,
           "column": 18
         },
         {
@@ -12295,7 +12358,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 177,
+          "line": 178,
           "column": 24
         },
         {

@@ -17,6 +17,8 @@ mod remote;
 mod service;
 mod settings;
 mod snapshot;
+#[cfg(test)]
+mod test_support;
 
 use axum::{
     body::{to_bytes, Body},
@@ -315,6 +317,10 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/harness/cursor/enabled",
             put(harness::set_enabled),
+        )
+        .route(
+            "/__byok-api__/api/harness/cursor/daemon-guard",
+            put(harness::set_daemon_guard),
         )
         .route(
             "/__byok-api__/api/harness/cursor/workspace-extension/status",

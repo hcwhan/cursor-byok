@@ -3,6 +3,7 @@
 use std::{collections::HashSet, time::Duration};
 
 use prost::Message;
+use tokio_util::sync::CancellationToken;
 
 use super::endpoint::{Endpoint, EndpointState};
 use crate::{Error, Result};
@@ -33,22 +34,37 @@ pub(super) struct StopSummary {
     pub stopped: usize,
     pub busy: Vec<Endpoint>,
     pub errors: Vec<(Endpoint, String)>,
+    pub cancelled: bool,
 }
 
 pub(super) async fn stop_idle_daemons(
     endpoints: &[Endpoint],
     skip: &HashSet<Endpoint>,
+    cancel: &CancellationToken,
 ) -> StopSummary {
     let mut summary = StopSummary {
         stopped: 0,
         busy: Vec::new(),
         errors: Vec::new(),
+        cancelled: false,
     };
     for endpoint in endpoints {
+        if cancel.is_cancelled() {
+            summary.cancelled = true;
+            break;
+        }
         if skip.contains(endpoint) {
             continue;
         }
-        match tokio::time::timeout(Duration::from_secs(10), stop_idle_daemon(endpoint)).await {
+        let result = tokio::select! {
+            _ = cancel.cancelled() => None,
+            result = tokio::time::timeout(Duration::from_secs(10), stop_idle_daemon(endpoint)) => Some(result),
+        };
+        let Some(result) = result else {
+            summary.cancelled = true;
+            break;
+        };
+        match result {
             Ok(Ok(DaemonStop::Stopped)) => summary.stopped += 1,
             Ok(Ok(DaemonStop::Busy)) => summary.busy.push(endpoint.clone()),
             Ok(Err(error)) => summary.errors.push((endpoint.clone(), error.to_string())),
@@ -156,6 +172,24 @@ mod tests {
         };
         let decoded = ShutdownRequest::decode(request.encode_to_vec().as_slice()).unwrap();
         assert_eq!(decoded, request);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_guard_does_not_stop_daemons() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        #[cfg(unix)]
+        let endpoint = Endpoint::Unix(std::path::PathBuf::from(
+            "/tmp/cursor-byok-cancelled-guard.sock",
+        ));
+        #[cfg(windows)]
+        let endpoint = Endpoint::Pipe(std::path::PathBuf::from(format!(
+            r"\\.\pipe\cursor-byok-cancelled-guard-{}",
+            uuid::Uuid::new_v4()
+        )));
+        let summary = stop_idle_daemons(&[endpoint], &HashSet::new(), &cancel).await;
+        assert!(summary.cancelled);
+        assert_eq!(summary.stopped, 0);
     }
 
     #[cfg(unix)]

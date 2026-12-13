@@ -11,6 +11,7 @@ const TAB_SETTINGS_KEY: &str = "cursor_tab";
 const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
+const AGENT_HOST_GUARD_ENABLED_KEY: &str = "agent_host_guard_enabled";
 const EXTERNAL_API_SETTINGS_KEY: &str = "external_api";
 const RELAY_SETTINGS_KEY: &str = "remote_relay";
 const REMOTE_ENABLED_KEY: &str = "remote_enabled";
@@ -565,6 +566,18 @@ impl Store {
             .await
     }
 
+    pub(crate) async fn agent_host_guard_enabled(&self) -> Result<bool> {
+        Ok(self
+            .setting(AGENT_HOST_GUARD_ENABLED_KEY)
+            .await?
+            .unwrap_or(true))
+    }
+
+    pub(crate) async fn set_agent_host_guard_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting(AGENT_HOST_GUARD_ENABLED_KEY, &enabled)
+            .await
+    }
+
     pub(crate) async fn proxy_settings_secret(&self) -> Result<ProxySettingsSecret> {
         Ok(self
             .raw_setting(PROXY_SETTINGS_KEY)
@@ -909,6 +922,22 @@ mod tests {
             .unwrap());
         store.set_cursor_takeover_enabled(true).await.unwrap();
         assert!(store.cursor_takeover_enabled().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_daemon_guard_is_enabled_by_default_and_remembers_opt_out() {
+        let (directory, store) = crate::store::testing::temp_store().await;
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        assert!(store.agent_host_guard_enabled().await.unwrap());
+        store.set_agent_host_guard_enabled(false).await.unwrap();
+        assert!(!Store::connect(&url)
+            .await
+            .unwrap()
+            .agent_host_guard_enabled()
+            .await
+            .unwrap());
+        store.set_agent_host_guard_enabled(true).await.unwrap();
+        assert!(store.agent_host_guard_enabled().await.unwrap());
     }
 
     #[tokio::test]

@@ -214,6 +214,21 @@ export interface ModelConnectivityResult {
 
 export type CaState = "missing" | "untrusted" | "ready" | "invalid";
 export type IntegrationState = "disabled" | "enabled" | "degraded";
+export type AgentHostState =
+  | "disabled"
+  | "applying"
+  | "active"
+  | "waiting_busy"
+  | "monitoring"
+  | "degraded";
+export interface AgentHostStatus {
+  state: AgentHostState;
+  plan: string;
+  endpoints: string[];
+  roots: string[];
+  missing_roots: string[];
+  last_error: string | null;
+}
 export interface CursorHarnessStatus {
   platform: string;
   ca: CaState;
@@ -223,6 +238,8 @@ export interface CursorHarnessStatus {
   settings_applied: boolean;
   proxy_url: string | null;
   ca_install_command: string | null;
+  agent_host: AgentHostStatus | null;
+  daemon_guard_enabled: boolean;
 }
 
 export type WorkspaceExtensionState = "missing" | "outdated" | "current";
@@ -852,6 +869,7 @@ export const api = {
     await writeText(text);
   },
   setCursorEnabled: (enabled: boolean) => put<CursorHarnessStatus>("/harness/cursor/enabled", { enabled }),
+  setDaemonGuard: (enabled: boolean) => put<CursorHarnessStatus>("/harness/cursor/daemon-guard", { enabled }),
   workspaceExtensionStatus: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/status"),
   installWorkspaceExtension: () => post<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install"),
   saveWorkspaceExtensionVsix: () => post<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix"),

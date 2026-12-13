@@ -29,15 +29,19 @@ impl Placeholder {
         self.task.is_finished()
     }
 
-    pub(super) async fn stop(mut self) {
+    pub(super) async fn stop(mut self) -> io::Result<()> {
         let _ = self.shutdown.send(true);
         if tokio::time::timeout(Duration::from_secs(1), &mut self.task)
             .await
             .is_err()
         {
             self.task.abort();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the Agent Host placeholder did not stop in time",
+            ));
         }
-        cleanup(self.endpoint.clone()).await;
+        cleanup(self.endpoint.clone()).await
     }
 }
 
@@ -183,11 +187,12 @@ fn is_socket(path: &std::path::Path) -> bool {
 }
 
 #[cfg(unix)]
-async fn cleanup(endpoint: Endpoint) {
+async fn cleanup(endpoint: Endpoint) -> io::Result<()> {
     let Endpoint::Unix(socket) = endpoint;
     if tokio::net::UnixStream::connect(&socket).await.is_err() && is_socket(&socket) {
-        let _ = std::fs::remove_file(socket);
+        std::fs::remove_file(socket)?;
     }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -202,7 +207,9 @@ fn cleanup_sync(endpoint: &Endpoint) {
 fn cleanup_sync(_endpoint: &Endpoint) {}
 
 #[cfg(windows)]
-async fn cleanup(_endpoint: Endpoint) {}
+async fn cleanup(_endpoint: Endpoint) -> io::Result<()> {
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {
@@ -248,7 +255,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(response.status(), 404);
-        placeholder.stop().await;
+        placeholder.stop().await.unwrap();
     }
 
     #[cfg(unix)]
@@ -285,7 +292,7 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), 404);
         drop(sender);
-        placeholder.stop().await;
+        placeholder.stop().await.unwrap();
         assert!(!socket.exists());
     }
 
