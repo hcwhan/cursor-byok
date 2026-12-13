@@ -22,6 +22,11 @@ const LOCAL_RULE: &str = "local_enabled";
 // dialect the local server cannot decode; pinning it off keeps runs on the
 // server-side loop this server implements.
 const LOCAL_LOOP_GATE: &str = "agent_host_local_loop";
+// Cursor forwards `httpCompatibility` to the Windows agent-host daemon only
+// when this gate is on. Without the forward the daemon keeps the HTTP/2 bidi
+// `Run` transport, which this server does not implement, so every BYOK model
+// fails with `Unknown model ID` once Cursor uses the shared daemon.
+const WINDOWS_DAEMON_HTTP_MODE_GATE: &str = "agent_host_daemon_windows_http_mode";
 // Cursor discards background subagent completions while this gate is off, which
 // leaves the parent conversation waiting on a subagent that already finished.
 const LONG_RUNNING_JOBS_GATE: &str = "long_running_jobs";
@@ -91,6 +96,7 @@ fn patch_gates(config: &mut Value) -> Result<()> {
     force_gate(config, SELF_HOSTED_WORKERS_GATE, false)?;
     force_gate(config, INDEXED_GREP_GATE, false)?;
     force_gate(config, MOLTEN_AGENTS_WINDOW_GATE, true)?;
+    force_gate(config, WINDOWS_DAEMON_HTTP_MODE_GATE, true)?;
     force_gate(config, LOCAL_LOOP_GATE, false)
 }
 
@@ -268,6 +274,20 @@ mod tests {
 
     // With this gate off Cursor drops every background subagent completion, so
     // the parent conversation never learns that its subagent finished.
+    #[test]
+    fn statsig_bootstrap_lets_the_windows_daemon_take_http_compatibility() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut config = json!({ "hash_used": hash_used, "feature_gates": {} });
+            patch_gates(&mut config).expect("patch config");
+            let key = statsig_key(&config, WINDOWS_DAEMON_HTTP_MODE_GATE);
+            assert_eq!(
+                config["feature_gates"][&key]["value"],
+                json!(true),
+                "the Windows daemon must receive httpCompatibility under {hash_used}"
+            );
+        }
+    }
+
     #[test]
     fn statsig_bootstrap_keeps_background_completions_flowing() {
         for hash_used in ["djb2", "sha256", "none"] {

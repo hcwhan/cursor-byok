@@ -1,5 +1,12 @@
 //! Configures the local application proxy.
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, OnceLock,
+    },
+    time::{Duration, Instant},
+};
 
 use hudsucker::{
     certificate_authority::RcgenAuthority,
@@ -189,6 +196,9 @@ impl HttpHandler for CursorRelay {
             is_cursor_host(host)
         };
         let locally_routed = should_route_locally(original.path(), *self.tab_mode.read());
+        if !connect && host_allowed && !locally_routed && is_daemon_http2_turn(original.path()) {
+            warn_daemon_http2_turn(host);
+        }
         if !connect && host_allowed && locally_routed {
             if let Ok(value) = original.to_string().parse() {
                 request.headers_mut().insert(UPSTREAM_URL_HEADER, value);
@@ -264,6 +274,50 @@ fn is_local_path(path: &str) -> bool {
             | "/auth/full_stripe_profile"
             | "/auth/stripe_profile"
     )
+}
+
+/// Cursor's agent-host daemon streams turns with the HTTP/2 bidi `Run` RPC
+/// unless it launches with `--http-compatibility http1.1`. The local backend
+/// implements `RunSSE` and `BidiAppend`, so `Run` is relayed to Cursor upstream
+/// and BYOK models cannot be served on that path.
+const DAEMON_HTTP2_RUN_PATH: &str = "/agent.v1.AgentService/Run";
+/// `Run` repeats for every turn, so the warning keeps one per window: visible
+/// after a daemon restart, never a flood.
+const DAEMON_HTTP2_TURN_LOG_INTERVAL: Duration = Duration::from_secs(600);
+
+fn is_daemon_http2_turn(path: &str) -> bool {
+    path == DAEMON_HTTP2_RUN_PATH
+}
+
+/// `u64::MAX` means the warning was never logged in this process.
+fn daemon_http2_turn_is_due(last_logged_ms: u64, elapsed_ms: u64) -> bool {
+    let interval_ms = DAEMON_HTTP2_TURN_LOG_INTERVAL.as_millis() as u64;
+    last_logged_ms == u64::MAX || elapsed_ms.saturating_sub(last_logged_ms) >= interval_ms
+}
+
+fn warn_daemon_http2_turn(host: &str) {
+    static CLOCK: OnceLock<Instant> = OnceLock::new();
+    static LOGGED_AT_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+    let elapsed_ms = CLOCK.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    let last_logged_ms = LOGGED_AT_MS.load(Ordering::Relaxed);
+    if !daemon_http2_turn_is_due(last_logged_ms, elapsed_ms) {
+        return;
+    }
+    if LOGGED_AT_MS
+        .compare_exchange(
+            last_logged_ms,
+            elapsed_ms,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        )
+        .is_err()
+    {
+        return;
+    }
+    tracing::warn!(
+        host,
+        "agent-host-daemon streams turns over HTTP/2 bidi Run; BYOK routes RunSSE and BidiAppend only, so BYOK models cannot be served until the daemon launches with --http-compatibility http1.1"
+    );
 }
 
 /// Cursor's remote control stays here while BYOK is in front of Cursor: handed
@@ -462,6 +516,22 @@ mod tests {
         assert_eq!(&prefix, b"HTTP/1.1 403");
         drop(bypass);
         proxy.stop().await;
+    }
+
+    #[test]
+    fn the_http2_bidi_turn_path_is_reported_as_unsupported() {
+        assert!(is_daemon_http2_turn("/agent.v1.AgentService/Run"));
+        assert!(!is_daemon_http2_turn("/agent.v1.AgentService/RunSSE"));
+        assert!(!is_daemon_http2_turn("/aiserver.v1.BidiService/BidiAppend"));
+    }
+
+    #[test]
+    fn the_http2_bidi_warning_is_rate_limited() {
+        let interval = DAEMON_HTTP2_TURN_LOG_INTERVAL.as_millis() as u64;
+        assert!(daemon_http2_turn_is_due(u64::MAX, 0), "never logged");
+        assert!(!daemon_http2_turn_is_due(1_000, 1_000 + interval - 1));
+        assert!(daemon_http2_turn_is_due(1_000, 1_000 + interval));
+        assert!(daemon_http2_turn_is_due(1_000, 1_000 + interval + 5_000));
     }
 
     #[test]
