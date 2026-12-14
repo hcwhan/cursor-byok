@@ -1,7 +1,9 @@
 //! Exposes the local desktop application integration.
 pub(crate) mod account;
 mod agent_host;
-pub use agent_host::{AgentHostState, AgentHostStatus};
+pub use agent_host::{
+    AgentHostState, AgentHostStatus, LastStop, StopPhase, StopReason, StopResult,
+};
 pub mod browser_host;
 mod ca;
 mod proxy;
@@ -10,7 +12,14 @@ mod ssh_agent;
 pub use ssh_agent::SshAgentSetup;
 pub mod workspace_extension;
 
-use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -98,6 +107,12 @@ struct Inner {
     proxy: Mutex<ProxyRuntime>,
     ssh_proxy: Mutex<SshProxyState>,
     agent_host: Mutex<Option<agent_host::AgentHostSupervisor>>,
+    /// Set by the Cursor relay when a turn takes the bidi `Run` path, so the
+    /// supervisor can prompt without blocking that request.
+    run_observed: Arc<AtomicBool>,
+    /// The supervisor that ran first belongs to application start (T1); every
+    /// later one is a takeover or guard toggle (T2).
+    agent_host_started: AtomicBool,
     workspace_extensions: workspace_extension::WorkspaceExtensions,
 }
 
@@ -113,6 +128,8 @@ impl CursorHarness {
                 proxy: Mutex::new(ProxyRuntime::default()),
                 ssh_proxy: Mutex::default(),
                 agent_host: Mutex::new(None),
+                run_observed: Arc::new(AtomicBool::new(false)),
+                agent_host_started: AtomicBool::new(false),
                 workspace_extensions: workspace_extension::WorkspaceExtensions::managed(
                     store,
                     app_version,
@@ -378,6 +395,7 @@ impl CursorHarness {
                 ca,
                 requested_port,
                 self.inner.tab_mode.clone(),
+                self.inner.run_observed.clone(),
             )
             .await?;
         if let Err(error) = self.inner.store.set_proxy_port(actual_port).await {
@@ -397,7 +415,17 @@ impl CursorHarness {
         let guard_enabled = self.inner.store.agent_host_guard_enabled().await?;
         let mut supervisor = self.inner.agent_host.lock().await;
         if supervisor.is_none() {
-            let started = agent_host::AgentHostSupervisor::start(guard_enabled, release_error);
+            let first_check = if self.inner.agent_host_started.swap(true, Ordering::Relaxed) {
+                agent_host::StopReason::Toggle
+            } else {
+                agent_host::StopReason::Startup
+            };
+            let started = agent_host::AgentHostSupervisor::start(
+                guard_enabled,
+                release_error,
+                first_check,
+                self.inner.run_observed.clone(),
+            );
             let status = started.status();
             tracing::info!(
                 state = ?status.state,
@@ -439,6 +467,33 @@ impl CursorHarness {
             Some(supervisor) => supervisor.stop().await,
             None => Vec::new(),
         }
+    }
+
+    /// Starts the stop the user confirmed in the stale daemon dialog. The work
+    /// runs in the supervisor loop, so the response carries the phase it just set.
+    pub async fn stop_stale_daemon(&self) -> Result<CursorHarnessStatus> {
+        {
+            let supervisor = self.inner.agent_host.lock().await;
+            let supervisor = supervisor.as_ref().ok_or_else(|| {
+                Error::Config(
+                    "enable BYOK takeover before stopping an HTTP/2 Agent Host daemon".into(),
+                )
+            })?;
+            supervisor.stop_stale_daemon()?;
+        }
+        self.status().await
+    }
+
+    /// Records "later" for the stale daemon dialog; the throttle keeps it closed
+    /// for five minutes.
+    pub async fn dismiss_stale_daemon(&self) -> Result<CursorHarnessStatus> {
+        {
+            let supervisor = self.inner.agent_host.lock().await;
+            if let Some(supervisor) = supervisor.as_ref() {
+                supervisor.dismiss_stale_daemon();
+            }
+        }
+        self.status().await
     }
 
     pub async fn disable(&self) -> Result<()> {

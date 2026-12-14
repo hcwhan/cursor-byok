@@ -6,6 +6,7 @@ import { useMessage } from "./shared/ui/message";
 import { AppFrame } from "./shell/AppFrame";
 import { AppLayout } from "./shell/AppLayout";
 import { HomePage } from "./features/home/HomePage";
+import { StaleDaemonPrompt } from "./features/models/StaleDaemonPrompt";
 import { useAppStore } from "./shared/store/appStore";
 import { updateStore } from "./shared/store/updateStore";
 
@@ -42,6 +43,7 @@ export function App() {
         </Routes>
       </HashRouter>
       <AppMessages />
+      <StaleDaemonPrompt />
     </TooltipProvider>
   );
 }

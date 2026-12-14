@@ -221,6 +221,13 @@ export type AgentHostState =
   | "waiting_busy"
   | "monitoring"
   | "degraded";
+export type AgentHostStopPhase = "idle" | "prompted" | "closing" | "stopping" | "done" | "failed";
+export type AgentHostStopReason =
+  | "startup"
+  | "toggle"
+  | "periodic"
+  | "watch"
+  | "run_observed";
 export interface AgentHostStatus {
   state: AgentHostState;
   plan: string;
@@ -228,6 +235,13 @@ export interface AgentHostStatus {
   roots: string[];
   missing_roots: string[];
   last_error: string | null;
+  stale_daemon_http2: boolean;
+  stale_daemon_pid: number | null;
+  stale_daemon_reason: AgentHostStopReason | null;
+  stop_phase: AgentHostStopPhase;
+  stop_started_at: number | null;
+  stop_attempt: number;
+  last_stop: { at: number; result: "done" | "failed"; reason: AgentHostStopReason; error: string | null } | null;
 }
 export interface CursorHarnessStatus {
   platform: string;
@@ -870,6 +884,8 @@ export const api = {
   },
   setCursorEnabled: (enabled: boolean) => put<CursorHarnessStatus>("/harness/cursor/enabled", { enabled }),
   setDaemonGuard: (enabled: boolean) => put<CursorHarnessStatus>("/harness/cursor/daemon-guard", { enabled }),
+  stopStaleDaemon: () => post<void>("/harness/cursor/stale-daemon/stop"),
+  dismissStaleDaemon: () => post<void>("/harness/cursor/stale-daemon/dismiss"),
   workspaceExtensionStatus: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/status"),
   installWorkspaceExtension: () => post<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install"),
   saveWorkspaceExtensionVsix: () => post<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix"),

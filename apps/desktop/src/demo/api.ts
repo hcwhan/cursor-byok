@@ -170,6 +170,13 @@ let harnessStatus: CursorHarnessStatus = {
     roots: ["/Users/demo/.grok/agent-host-daemon"],
     missing_roots: [],
     last_error: null,
+    stale_daemon_http2: false,
+    stale_daemon_pid: null,
+    stale_daemon_reason: null,
+    stop_phase: "idle",
+    stop_started_at: null,
+    stop_attempt: 0,
+    last_stop: null,
   },
 };
 

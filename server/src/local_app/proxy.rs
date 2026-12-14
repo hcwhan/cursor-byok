@@ -2,7 +2,7 @@
 use std::{
     net::SocketAddr,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, OnceLock,
     },
     time::{Duration, Instant},
@@ -54,9 +54,17 @@ impl ProxyRuntime {
         ca: LoadedCa,
         requested_port: u16,
         tab_mode: Arc<RwLock<TabMode>>,
+        run_observed: Arc<AtomicBool>,
     ) -> Result<(String, u16)> {
-        self.start_inner(backend, ca, requested_port, tab_mode, None)
-            .await
+        self.start_inner(
+            backend,
+            ca,
+            requested_port,
+            tab_mode,
+            None,
+            Some(run_observed),
+        )
+        .await
     }
 
     pub async fn start_ssh(
@@ -67,8 +75,16 @@ impl ProxyRuntime {
         credential: axum::http::HeaderValue,
         requested_port: u16,
     ) -> Result<(String, u16)> {
-        self.start_inner(backend, ca, requested_port, tab_mode, Some(credential))
-            .await
+        self.start_inner(
+            backend,
+            ca,
+            requested_port,
+            tab_mode,
+            Some(credential),
+            // A remote window's daemon is not this machine's daemon.
+            None,
+        )
+        .await
     }
 
     async fn start_inner(
@@ -78,6 +94,7 @@ impl ProxyRuntime {
         requested_port: u16,
         tab_mode: Arc<RwLock<TabMode>>,
         ssh_credential: Option<axum::http::HeaderValue>,
+        run_observed: Option<Arc<AtomicBool>>,
     ) -> Result<(String, u16)> {
         if let Some(url) = self.url() {
             return Ok((url, self.port.unwrap_or_default()));
@@ -99,6 +116,7 @@ impl ProxyRuntime {
                 tab_mode,
                 ssh_credential,
                 authenticated_tunnel: false,
+                run_observed,
             })
             .with_graceful_shutdown(async move {
                 let _ = done.await;
@@ -146,6 +164,9 @@ struct CursorRelay {
     tab_mode: Arc<RwLock<TabMode>>,
     ssh_credential: Option<axum::http::HeaderValue>,
     authenticated_tunnel: bool,
+    /// Set when a turn goes over the daemon's HTTP/2 bidi `Run` path; the
+    /// supervisor turns that into a prompt without this request waiting on it.
+    run_observed: Option<Arc<AtomicBool>>,
 }
 
 impl HttpHandler for CursorRelay {
@@ -198,6 +219,9 @@ impl HttpHandler for CursorRelay {
         let locally_routed = should_route_locally(original.path(), *self.tab_mode.read());
         if !connect && host_allowed && !locally_routed && is_daemon_http2_turn(original.path()) {
             warn_daemon_http2_turn(host);
+            if let Some(run_observed) = &self.run_observed {
+                run_observed.store(true, Ordering::Relaxed);
+            }
         }
         if !connect && host_allowed && locally_routed {
             if let Ok(value) = original.to_string().parse() {
@@ -393,7 +417,9 @@ mod tests {
                 .start_ssh(address, ca, mode, credential.clone(), 0)
                 .await
         } else {
-            proxy.start(address, ca, 0, mode).await
+            proxy
+                .start(address, ca, 0, mode, Arc::new(AtomicBool::new(false)))
+                .await
         }
         .unwrap();
         let auth = if authenticated {

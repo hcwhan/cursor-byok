@@ -54,6 +54,18 @@ pub async fn prepare_ssh_agent(
     ))
 }
 
+pub async fn stop_stale_daemon(
+    State(service): State<ControlService>,
+) -> Result<Json<CursorHarnessStatus>> {
+    Ok(Json(service.cursor_harness().stop_stale_daemon().await?))
+}
+
+pub async fn dismiss_stale_daemon(
+    State(service): State<ControlService>,
+) -> Result<Json<CursorHarnessStatus>> {
+    Ok(Json(service.cursor_harness().dismiss_stale_daemon().await?))
+}
+
 pub async fn workspace_extension_status(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::local_app::WorkspaceExtensionStatus>> {
@@ -138,5 +150,50 @@ mod tests {
             assert!(body["agent_host"].is_null());
             assert_eq!(store.agent_host_guard_enabled().await.unwrap(), expected);
         }
+    }
+
+    #[tokio::test]
+    async fn the_stale_daemon_routes_answer_without_takeover() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        // Without takeover no supervisor exists, which is the state the routes
+        // have to report instead of panicking.
+        store.set_cursor_takeover_enabled(false).await.unwrap();
+
+        let service = super::super::test_support::test_service(store);
+        let app = super::super::api_router(service);
+
+        // Dismissing a dialog that is not open is a no-op.
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/__byok-api__/api/harness/cursor/stale-daemon/dismiss")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Stopping needs a supervisor, so the route explains what is missing.
+        let response = app
+            .oneshot(
+                Request::post("/__byok-api__/api/harness/cursor/stale-daemon/stop")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["code"], "invalid_argument");
     }
 }

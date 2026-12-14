@@ -122,7 +122,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 408,
+          "line": 409,
           "column": 149
         },
         {
@@ -264,7 +264,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 203,
+          "line": 204,
           "column": 27
         }
       ]
@@ -419,7 +419,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 525,
+          "line": 532,
           "column": 73
         }
       ]
@@ -513,7 +513,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 536,
+          "line": 543,
           "column": 89
         }
       ]
@@ -561,6 +561,28 @@
           "file": "features/calls/callDiagnostics.ts",
           "line": 28,
           "column": 24
+        }
+      ]
+    },
+    "0a4565ca486e6367": {
+      "source": "正在关闭 Cursor",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 16,
+          "column": 15
+        },
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 17,
+          "column": 19
+        },
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 18,
+          "column": 18
         }
       ]
     },
@@ -735,6 +757,18 @@
         }
       ]
     },
+    "0e5a40a174874ad8": {
+      "source": "http2 daemon 会让 BYOK 模型不可用。即将关闭 Cursor 并停止 daemon，请先保存未提交内容。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 144,
+          "column": 11
+        }
+      ]
+    },
     "0e67021ebf0a3580": {
       "source": "导入完成：新增 {imported} 个模型，跳过 {skipped} 个已存在模型",
       "kind": "template",
@@ -899,7 +933,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 535,
+          "line": 542,
           "column": 36
         }
       ]
@@ -938,7 +972,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 415,
+          "line": 416,
           "column": 192
         },
         {
@@ -1033,6 +1067,18 @@
         }
       ]
     },
+    "1550c011e3748b25": {
+      "source": "检测到 http2 请求，",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 143,
+          "column": 27
+        }
+      ]
+    },
     "156219e305f6cebc": {
       "source": "未安装",
       "kind": "text",
@@ -1086,12 +1132,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 462,
+          "line": 469,
           "column": 52
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 478,
+          "line": 485,
           "column": 74
         }
       ]
@@ -1144,8 +1190,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 65,
-          "column": 45
+          "line": 66,
+          "column": 50
         }
       ]
     },
@@ -1237,12 +1283,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 491,
+          "line": 498,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 494,
+          "line": 501,
           "column": 42
         }
       ]
@@ -1349,7 +1395,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 499,
+          "line": 506,
           "column": 52
         }
       ]
@@ -1568,7 +1614,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 484,
+          "line": 491,
           "column": 77
         }
       ]
@@ -1677,7 +1723,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 529,
+          "line": 536,
           "column": 89
         }
       ]
@@ -1701,7 +1747,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 21,
+          "line": 22,
           "column": 80
         },
         {
@@ -2067,7 +2113,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 528,
+          "line": 535,
           "column": 186
         }
       ]
@@ -2108,12 +2154,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 468,
+          "line": 475,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 499,
+          "line": 506,
           "column": 76
         },
         {
@@ -2183,7 +2229,7 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 43,
+          "line": 44,
           "column": 219
         }
       ]
@@ -2243,6 +2289,18 @@
         }
       ]
     },
+    "2eb9035e17b5d29e": {
+      "source": "停止 daemon 失败",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 163,
+          "column": 14
+        }
+      ]
+    },
     "2edae0c224f23c76": {
       "source": "复制授权链接失败",
       "kind": "text",
@@ -2288,7 +2346,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 542,
+          "line": 549,
           "column": 70
         }
       ]
@@ -2341,7 +2399,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 499,
+          "line": 506,
           "column": 99
         },
         {
@@ -2505,12 +2563,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 492,
+          "line": 499,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 495,
+          "line": 502,
           "column": 41
         }
       ]
@@ -2562,6 +2620,20 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 92,
           "column": 15
+        }
+      ]
+    },
+    "33321e006680965b": {
+      "source": "未完成：{reason}",
+      "kind": "template",
+      "placeholders": [
+        "reason"
+      ],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 21,
+          "column": 30
         }
       ]
     },
@@ -2705,7 +2777,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 527,
+          "line": 534,
           "column": 137
         }
       ]
@@ -2859,6 +2931,23 @@
           "file": "features/calls/CallFlamePanel.tsx",
           "line": 109,
           "column": 13
+        }
+      ]
+    },
+    "3a1a691480ea0219": {
+      "source": "检测到 http2 daemon",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 137,
+          "column": 14
+        },
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 148,
+          "column": 14
         }
       ]
     },
@@ -3139,7 +3228,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 415,
+          "line": 416,
           "column": 178
         },
         {
@@ -3166,7 +3255,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 483,
+          "line": 490,
           "column": 80
         },
         {
@@ -3178,6 +3267,16 @@
           "file": "features/models/PresetsPanel.tsx",
           "line": 49,
           "column": 47
+        },
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 153,
+          "column": 19
+        },
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 166,
+          "column": 19
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
@@ -3366,7 +3465,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 212,
+          "line": 213,
           "column": 27
         }
       ]
@@ -3541,12 +3640,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 324,
+          "line": 331,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 325,
+          "line": 332,
           "column": 119
         },
         {
@@ -3568,7 +3667,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 528,
+          "line": 535,
           "column": 34
         }
       ]
@@ -3585,7 +3684,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 478,
+          "line": 485,
           "column": 703
         },
         {
@@ -3993,7 +4092,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 249,
+          "line": 250,
           "column": 13
         }
       ]
@@ -4034,8 +4133,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 424,
-          "column": 68
+          "line": 426,
+          "column": 70
         },
         {
           "file": "shell/AppLayout.tsx",
@@ -4123,7 +4222,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 308,
+          "line": 309,
           "column": 47
         }
       ]
@@ -4205,7 +4304,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 417,
           "column": 102
         }
       ]
@@ -4227,7 +4326,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 528,
+          "line": 535,
           "column": 83
         }
       ]
@@ -4818,7 +4917,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 867,
+          "line": 881,
           "column": 43
         }
       ]
@@ -4938,6 +5037,18 @@
         }
       ]
     },
+    "6707de42c29ddf4e": {
+      "source": "未完成",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 21,
+          "column": 69
+        }
+      ]
+    },
     "6728566175ff63c8": {
       "source": "刷新总览",
       "kind": "text",
@@ -4959,6 +5070,18 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 214,
           "column": 95
+        }
+      ]
+    },
+    "679e6fd46d18cd3c": {
+      "source": "关闭 Cursor 并停止 daemon",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 139,
+          "column": 21
         }
       ]
     },
@@ -5521,7 +5644,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 467,
+          "line": 474,
           "column": 14
         }
       ]
@@ -5634,7 +5757,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 863,
+          "line": 877,
           "column": 43
         }
       ]
@@ -5788,7 +5911,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 523,
+          "line": 530,
           "column": 67
         }
       ]
@@ -5840,7 +5963,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 69,
+          "line": 71,
           "column": 21
         }
       ]
@@ -5988,7 +6111,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 488,
+          "line": 495,
           "column": 45
         }
       ]
@@ -6000,7 +6123,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 764,
+          "line": 778,
           "column": 21
         }
       ]
@@ -6077,7 +6200,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 476,
+          "line": 483,
           "column": 11
         }
       ]
@@ -6126,7 +6249,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 247,
+          "line": 248,
           "column": 11
         }
       ]
@@ -6724,7 +6847,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 543,
+          "line": 550,
           "column": 87
         }
       ]
@@ -6873,8 +6996,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 424,
-          "column": 79
+          "line": 426,
+          "column": 81
         },
         {
           "file": "shell/AppLayout.tsx",
@@ -6914,7 +7037,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 499,
+          "line": 506,
           "column": 250
         }
       ]
@@ -6976,6 +7099,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 118,
           "column": 49
+        }
+      ]
+    },
+    "95915f4d80c52fb3": {
+      "source": "请重新打开 Cursor 后再试。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 171,
+          "column": 13
         }
       ]
     },
@@ -7268,6 +7403,18 @@
         }
       ]
     },
+    "9d2ca261281a158a": {
+      "source": "稍后",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 138,
+          "column": 20
+        }
+      ]
+    },
     "9d316f48f835fc2d": {
       "source": "浏览器 DevTools",
       "kind": "text",
@@ -7533,7 +7680,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 258,
+          "line": 259,
           "column": 22
         }
       ]
@@ -7670,12 +7817,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 478,
+          "line": 485,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 486,
+          "line": 493,
           "column": 194
         },
         {
@@ -7730,7 +7877,7 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 43,
+          "line": 44,
           "column": 242
         }
       ]
@@ -7783,6 +7930,20 @@
         }
       ]
     },
+    "a366f2ea01433f1f": {
+      "source": "正在关闭 Cursor（已等待 {seconds} 秒，最多 30 秒）",
+      "kind": "template",
+      "placeholders": [
+        "seconds"
+      ],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 127,
+          "column": 9
+        }
+      ]
+    },
     "a37778f17c5f3ee5": {
       "source": "已取消",
       "kind": "text",
@@ -7807,12 +7968,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 295,
+          "line": 302,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 298,
+          "line": 305,
           "column": 77
         },
         {
@@ -7879,7 +8040,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 186,
+          "line": 187,
           "column": 15
         }
       ]
@@ -7937,12 +8098,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 459,
+          "line": 466,
           "column": 106
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 486,
+          "line": 493,
           "column": 49
         }
       ]
@@ -7968,7 +8129,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 478,
+          "line": 485,
           "column": 715
         }
       ]
@@ -8180,7 +8341,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 63,
+          "line": 64,
           "column": 43
         }
       ]
@@ -8499,7 +8660,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 460,
+          "line": 467,
           "column": 73
         }
       ]
@@ -8876,7 +9037,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 483,
+          "line": 490,
           "column": 103
         }
       ]
@@ -8980,7 +9141,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 250,
+          "line": 251,
           "column": 13
         }
       ]
@@ -9251,6 +9412,21 @@
         }
       ]
     },
+    "c1c673abc02ff071": {
+      "source": "正在停止 daemon（第 {attempt} 次重试，已等待 {seconds} 秒，最多 60 秒）",
+      "kind": "template",
+      "placeholders": [
+        "attempt",
+        "seconds"
+      ],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 130,
+          "column": 13
+        }
+      ]
+    },
     "c1e98892a77f7a19": {
       "source": "{count} 条/页",
       "kind": "template",
@@ -9515,7 +9691,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 478,
+          "line": 485,
           "column": 62
         }
       ]
@@ -9724,7 +9900,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 488,
+          "line": 495,
           "column": 27
         }
       ]
@@ -10028,7 +10204,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 491,
+          "line": 498,
           "column": 27
         }
       ]
@@ -10072,7 +10248,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 478,
+          "line": 485,
           "column": 675
         },
         {
@@ -10102,7 +10278,7 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 102,
+          "line": 103,
           "column": 153
         }
       ]
@@ -10263,6 +10439,18 @@
         }
       ]
     },
+    "d85c763642c2cbd4": {
+      "source": "已完成，请重新打开 Cursor",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 20,
+          "column": 15
+        }
+      ]
+    },
     "d8847f8c28ff773b": {
       "source": "供应商 / 模型",
       "kind": "text",
@@ -10415,6 +10603,23 @@
         }
       ]
     },
+    "da1926a26cc4046c": {
+      "source": "正在停止 daemon",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 19,
+          "column": 19
+        },
+        {
+          "file": "features/models/StaleDaemonPrompt.tsx",
+          "line": 131,
+          "column": 13
+        }
+      ]
+    },
     "da2bc5a0bd582d04": {
       "source": "本机网关，无需 API Key；自动发现并每 10 分钟同步模型目录",
       "kind": "text",
@@ -10434,7 +10639,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 484,
+          "line": 491,
           "column": 47
         }
       ]
@@ -10562,7 +10767,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 63,
+          "line": 64,
           "column": 66
         }
       ]
@@ -11210,8 +11415,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 444,
-          "column": 55
+          "line": 449,
+          "column": 62
         }
       ]
     },
@@ -11379,8 +11584,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 65,
-          "column": 70
+          "line": 66,
+          "column": 75
         }
       ]
     },
@@ -11557,7 +11762,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 483,
+          "line": 490,
           "column": 53
         }
       ]
@@ -11731,13 +11936,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 436,
-          "column": 46
+          "line": 441,
+          "column": 48
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 441,
-          "column": 20
+          "line": 446,
+          "column": 22
         }
       ]
     },
@@ -12192,7 +12397,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 469,
+          "line": 476,
           "column": 21
         }
       ]
@@ -12204,7 +12409,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 453,
+          "line": 460,
           "column": 18
         },
         {

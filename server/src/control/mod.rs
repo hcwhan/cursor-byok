@@ -323,6 +323,14 @@ pub fn api_router(service: ControlService) -> Router {
             put(harness::set_daemon_guard),
         )
         .route(
+            "/__byok-api__/api/harness/cursor/stale-daemon/stop",
+            post(harness::stop_stale_daemon),
+        )
+        .route(
+            "/__byok-api__/api/harness/cursor/stale-daemon/dismiss",
+            post(harness::dismiss_stale_daemon),
+        )
+        .route(
             "/__byok-api__/api/harness/cursor/workspace-extension/status",
             get(harness::workspace_extension_status),
         )
