@@ -78,11 +78,39 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         if let Some(current) = current {
-            return Ok(CheckpointId(current));
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                     SELECT 1 FROM conversation_checkpoints
+                     WHERE checkpoint_id = ? AND conversation_id = ?
+                 )",
+            )
+            .bind(current)
+            .bind(conversation_id.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+            if exists {
+                return Ok(CheckpointId(current));
+            }
         }
 
+        // Pruning can remove the checkpoints behind a conversation head while
+        // the pointer stays behind. Without any checkpoints, start from a
+        // fresh root. Surviving checkpoints with an invalid head pointer are
+        // an inconsistent lineage: picking one would silently drop history,
+        // so report it instead.
+        let has_checkpoints: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM conversation_checkpoints WHERE conversation_id = ?)",
+        )
+        .bind(conversation_id.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if has_checkpoints {
+            return Err(Error::Store(format!(
+                "conversation {conversation_id} has checkpoints but no valid current checkpoint pointer"
+            )));
+        }
         let digest = super::checkpoints::message_digest(&[])?;
-        let root = sqlx::query(
+        let checkpoint = sqlx::query(
             "INSERT INTO conversation_checkpoints
              (conversation_id, parent_checkpoint_id, state_digest, created_at_ms)
              VALUES (?, NULL, ?, ?)",
@@ -95,14 +123,14 @@ impl Store {
         .last_insert_rowid();
         sqlx::query(
             "UPDATE conversations SET current_checkpoint_id = ?, updated_at_ms = ?
-             WHERE conversation_id = ? AND current_checkpoint_id IS NULL",
+             WHERE conversation_id = ?",
         )
-        .bind(root)
+        .bind(checkpoint)
         .bind(now_ms())
         .bind(conversation_id.as_str())
         .execute(&mut *tx)
         .await?;
-        Ok(CheckpointId(root))
+        Ok(CheckpointId(checkpoint))
     }
 
     pub(crate) async fn require_active_head_tx(

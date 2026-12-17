@@ -110,6 +110,17 @@ mod tests {
         .unwrap()
     }
 
+    async fn persisted_store() -> (tempfile::TempDir, Store) {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        (directory, store)
+    }
+
     fn user(id: &str, text: &str) -> CanonicalMessage {
         CanonicalMessage::text(id, Role::User, Origin::User, text)
     }
@@ -162,6 +173,76 @@ mod tests {
                 .unwrap(),
             first
         );
+    }
+
+    #[tokio::test]
+    async fn a_stale_head_checkpoint_is_rebuilt_before_anchoring_input() {
+        let store = store().await;
+        let conversation = ConversationId::new("conversation");
+        let root = store.ensure_conversation(&conversation).await.unwrap();
+        sqlx::query("DELETE FROM conversation_checkpoints WHERE checkpoint_id = ?")
+            .bind(root.0)
+            .execute(store.pool())
+            .await
+            .unwrap();
+
+        let rebuilt = store.ensure_conversation(&conversation).await.unwrap();
+        assert_ne!(rebuilt, root);
+        assert_eq!(
+            store
+                .anchor_input(&conversation, "input-1", rebuilt)
+                .await
+                .unwrap(),
+            rebuilt
+        );
+        let current: i64 = sqlx::query_scalar(
+            "SELECT current_checkpoint_id FROM conversations WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(current, rebuilt.0);
+    }
+
+    #[tokio::test]
+    async fn a_dangling_head_pointer_with_surviving_checkpoints_is_reported() {
+        let (_directory, store) = persisted_store().await;
+        let conversation = ConversationId::new("conversation");
+        let root = store.ensure_conversation(&conversation).await.unwrap();
+        sqlx::query(
+            "UPDATE conversations SET current_checkpoint_id = 999999 WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+        let error = store
+            .ensure_conversation(&conversation)
+            .await
+            .expect_err("a dangling pointer with surviving checkpoints must not pick a branch");
+        assert!(error
+            .to_string()
+            .contains("no valid current checkpoint pointer"));
+        let current: i64 = sqlx::query_scalar(
+            "SELECT current_checkpoint_id FROM conversations WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(current, 999999);
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM conversation_checkpoints
+                           WHERE checkpoint_id = ? AND conversation_id = ?)",
+        )
+        .bind(root.0)
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert!(exists);
     }
 
     #[tokio::test]

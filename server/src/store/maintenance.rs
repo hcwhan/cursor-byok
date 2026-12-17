@@ -425,6 +425,13 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     )
     .execute(&mut **tx)
     .await?;
+    sqlx::query(
+        "UPDATE conversations SET active_run_id = NULL
+         WHERE active_run_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.run_id = conversations.active_run_id)",
+    )
+    .execute(&mut **tx)
+    .await?;
     let checkpoints = sqlx::query(
         "DELETE FROM conversation_checkpoints
          WHERE checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints)",
@@ -432,6 +439,48 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     .execute(&mut **tx)
     .await?
     .rows_affected() as i64;
+    // A conversation whose lineage was pruned and has no remaining
+    // checkpoints gets a fresh empty root so its next request can import
+    // Cursor's history instead of referencing a missing checkpoint. A
+    // conversation that still has checkpoints with an invalid head pointer is
+    // inconsistent; leave it for ensure_conversation_tx to report rather than
+    // guessing a branch.
+    let digest = super::checkpoints::message_digest(&[])?;
+    let rebuilt: Vec<String> = sqlx::query_scalar(
+        "INSERT INTO conversation_checkpoints
+         (conversation_id, parent_checkpoint_id, state_digest, created_at_ms)
+         SELECT c.conversation_id, NULL, ?, ?
+         FROM conversations c
+         WHERE c.current_checkpoint_id IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM conversation_checkpoints k
+               WHERE k.checkpoint_id = c.current_checkpoint_id
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM conversation_checkpoints k
+               WHERE k.conversation_id = c.conversation_id
+           )
+         RETURNING conversation_id",
+    )
+    .bind(digest.as_slice())
+    .bind(now_ms())
+    .fetch_all(&mut **tx)
+    .await?;
+    for conversation_id in rebuilt {
+        sqlx::query(
+            "UPDATE conversations
+             SET current_checkpoint_id = (
+                 SELECT k.checkpoint_id FROM conversation_checkpoints k
+                 WHERE k.conversation_id = conversations.conversation_id
+                 ORDER BY k.checkpoint_id DESC
+                 LIMIT 1
+             )
+             WHERE conversation_id = ?",
+        )
+        .bind(&conversation_id)
+        .execute(&mut **tx)
+        .await?;
+    }
     let messages = sqlx::query(
         "DELETE FROM messages
          WHERE message_id NOT IN (SELECT message_id FROM checkpoint_messages)",
@@ -609,6 +658,116 @@ mod tests {
                 .await
                 .unwrap();
         assert!(messages.is_empty());
+    }
+
+    #[tokio::test]
+    async fn pruning_a_dead_lineage_rebuilds_a_root_for_the_next_input() {
+        let (_directory, store) = store().await;
+        let conversation = ConversationId::new("expired");
+        let dead = checkpoint_line(&store, "expired", 2).await;
+        sqlx::query(
+            "UPDATE conversation_checkpoints SET created_at_ms = ? WHERE checkpoint_id = ?",
+        )
+        .bind(now_ms() - PRUNE_GRACE_MS - 1)
+        .bind(dead.last().unwrap())
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+        store.prune_dead_lineages().await.unwrap();
+
+        let current: i64 = sqlx::query_scalar(
+            "SELECT current_checkpoint_id FROM conversations WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert!(!dead.contains(&current));
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM conversation_checkpoints
+                 WHERE checkpoint_id = ? AND conversation_id = ?
+             )",
+        )
+        .bind(current)
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert!(exists);
+
+        // The next request can anchor a fresh input and import Cursor's history.
+        store
+            .anchor_input(
+                &conversation,
+                "input-after-prune",
+                crate::model::CheckpointId(current),
+            )
+            .await
+            .unwrap();
+        let imported = store
+            .import_checkpoint(
+                &conversation,
+                &[crate::model::CanonicalMessage::text(
+                    "m1",
+                    crate::model::Role::User,
+                    crate::model::Origin::User,
+                    "hello",
+                )],
+            )
+            .await
+            .unwrap();
+        assert_ne!(imported.0, current);
+    }
+
+    #[tokio::test]
+    async fn pruning_clears_a_dangling_head_and_active_run() {
+        let (_directory, store) = store().await;
+        let conversation = ConversationId::new("dangling");
+        let old_root = store.ensure_conversation(&conversation).await.unwrap();
+        sqlx::query(
+            "UPDATE conversations
+             SET current_checkpoint_id = 999999, active_run_id = 'removed-run'
+             WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+        store.prune_dead_lineages().await.unwrap();
+
+        let (current, active_run): (i64, Option<String>) = sqlx::query_as(
+            "SELECT current_checkpoint_id, active_run_id FROM conversations
+             WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_ne!(current, old_root.0);
+        assert!(active_run.is_none());
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM conversation_checkpoints
+                 WHERE checkpoint_id = ? AND conversation_id = ?
+             )",
+        )
+        .bind(current)
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert!(exists);
+        store
+            .anchor_input(
+                &conversation,
+                "input-after-rebuild",
+                crate::model::CheckpointId(current),
+            )
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
