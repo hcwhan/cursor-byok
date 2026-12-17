@@ -180,6 +180,7 @@ mod tests {
         let store = store().await;
         let conversation = ConversationId::new("conversation");
         let root = store.ensure_conversation(&conversation).await.unwrap();
+        assert!(!store.history_pruned(&conversation).await.unwrap());
         sqlx::query("DELETE FROM conversation_checkpoints WHERE checkpoint_id = ?")
             .bind(root.0)
             .execute(store.pool())
@@ -188,6 +189,7 @@ mod tests {
 
         let rebuilt = store.ensure_conversation(&conversation).await.unwrap();
         assert_ne!(rebuilt, root);
+        assert!(store.history_pruned(&conversation).await.unwrap());
         assert_eq!(
             store
                 .anchor_input(&conversation, "input-1", rebuilt)
@@ -203,6 +205,27 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(current, rebuilt.0);
+    }
+
+    #[tokio::test]
+    async fn importing_history_clears_the_pruned_history_marker() {
+        let store = store().await;
+        let conversation = ConversationId::new("conversation");
+        let root = store.ensure_conversation(&conversation).await.unwrap();
+        sqlx::query("DELETE FROM conversation_checkpoints WHERE checkpoint_id = ?")
+            .bind(root.0)
+            .execute(store.pool())
+            .await
+            .unwrap();
+
+        let rebuilt = store.ensure_conversation(&conversation).await.unwrap();
+        assert!(store.history_pruned(&conversation).await.unwrap());
+        let imported = store
+            .import_checkpoint(&conversation, &[user("m1", "hello")])
+            .await
+            .unwrap();
+        assert_ne!(imported, rebuilt);
+        assert!(!store.history_pruned(&conversation).await.unwrap());
     }
 
     #[tokio::test]

@@ -77,6 +77,7 @@ impl Store {
         .bind(conversation_id.as_str())
         .fetch_one(&mut *tx)
         .await?;
+        let had_current_pointer = current.is_some();
         if let Some(current) = current {
             let exists: bool = sqlx::query_scalar(
                 "SELECT EXISTS(
@@ -121,16 +122,32 @@ impl Store {
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
+        let now = now_ms();
+        let pruned_at = had_current_pointer.then_some(now);
         sqlx::query(
-            "UPDATE conversations SET current_checkpoint_id = ?, updated_at_ms = ?
+            "UPDATE conversations
+             SET current_checkpoint_id = ?, updated_at_ms = ?,
+                 history_pruned_at_ms = COALESCE(?, history_pruned_at_ms)
              WHERE conversation_id = ?",
         )
         .bind(checkpoint)
-        .bind(now_ms())
+        .bind(now)
+        .bind(pruned_at)
         .bind(conversation_id.as_str())
         .execute(&mut *tx)
         .await?;
         Ok(CheckpointId(checkpoint))
+    }
+
+    pub async fn history_pruned(&self, conversation_id: &ConversationId) -> Result<bool> {
+        let pruned: Option<i64> = sqlx::query_scalar(
+            "SELECT history_pruned_at_ms IS NOT NULL
+             FROM conversations WHERE conversation_id = ?",
+        )
+        .bind(conversation_id.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(pruned.unwrap_or(0) != 0)
     }
 
     pub(crate) async fn require_active_head_tx(

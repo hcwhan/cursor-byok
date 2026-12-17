@@ -238,6 +238,22 @@ pub(crate) async fn prepare(
         }
         Some(_) | None => store.ensure_conversation(&conversation_id).await?,
     };
+    let missing_state_history = base_messages
+        .as_ref()
+        .is_none_or(|messages| messages.is_empty());
+    if missing_state_history && store.history_pruned(&conversation_id).await? {
+        if is_subagent {
+            tracing::warn!(
+                request_id = request_id,
+                conversation_id = %conversation_id,
+                "subagent run continues on pruned conversation history without conversation_state"
+            );
+        } else {
+            return Err(Error::Protocol(format!(
+                "conversation {conversation_id} history was pruned; start a new conversation in Cursor or resend conversation_state"
+            )));
+        }
+    }
     let base_checkpoint_id = match input_id.as_deref() {
         Some(input_id) => {
             store
@@ -872,5 +888,264 @@ mod workspace_tests {
                 WorkspaceLocation::Unknown
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod pruned_history_tests {
+    use std::sync::Arc;
+
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::{
+        cursor::{prompting::PromptAssets, transport::TransportRegistry},
+        model::ModelInvocation,
+        provider::{Provider, ProviderStream},
+    };
+
+    struct PendingProvider;
+
+    impl Provider for PendingProvider {
+        fn stream(
+            &self,
+            invocation: ModelInvocation,
+            _cancellation: CancellationToken,
+        ) -> ProviderStream {
+            let _ = invocation.request;
+            Box::pin(futures_util::stream::pending())
+        }
+    }
+
+    fn compiler() -> PromptCompiler {
+        let assets = PromptAssets::load(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("prompt/cursor")
+                .as_path(),
+        )
+        .unwrap();
+        PromptCompiler::new(assets)
+    }
+
+    async fn temp_store() -> (tempfile::TempDir, Store) {
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", directory.path().join("test.db").display());
+        let store = Store::connect(&url).await.unwrap();
+        (directory, store)
+    }
+
+    fn user_request(
+        conversation_id: &str,
+        conversation_state: Option<pb::ConversationStateStructure>,
+    ) -> pb::AgentRunRequest {
+        pb::AgentRunRequest {
+            action: Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::UserMessageAction(
+                    pb::UserMessageAction {
+                        user_message: Some(pb::UserMessage {
+                            text: "hello".into(),
+                            message_id: "user-1".into(),
+                            mode: pb::AgentMode::Agent as i32,
+                            ..Default::default()
+                        }),
+                        request_context: Some(pb::RequestContext::default()),
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            }),
+            conversation_id: Some(conversation_id.into()),
+            requested_model: Some(pb::RequestedModel {
+                model_id: "test-model".into(),
+                ..Default::default()
+            }),
+            conversation_state,
+            ..Default::default()
+        }
+    }
+
+    async fn pruned_conversation(store: &Store, id: &str) -> ConversationId {
+        let conversation = ConversationId::new(id);
+        let stale = store.ensure_conversation(&conversation).await.unwrap();
+        sqlx::query("DELETE FROM conversation_checkpoints WHERE checkpoint_id = ?")
+            .bind(stale.0)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        conversation
+    }
+
+    async fn run_prepare(store: &Store, request: &pb::AgentRunRequest) -> Result<PreparedRun> {
+        let registry = TransportRegistry::new(store.clone(), Arc::new(PendingProvider), compiler());
+        let handle = registry.get_or_create("request").await.unwrap();
+        let blob_sync = BlobSynchronizer::new("request".into(), store.clone(), handle.clone());
+        let context_sync = RequestContextSynchronizer::new(handle.clone());
+        let checkpoint = CheckpointBuilder::new(
+            store.clone(),
+            blob_sync.clone(),
+            None,
+            request.conversation_state.clone(),
+        );
+        let compiler = compiler();
+        let result = prepare(
+            "request",
+            request,
+            PrepareDependencies {
+                compiler: &compiler,
+                store,
+                checkpoint: &checkpoint,
+                blob_sync: &blob_sync,
+                context_sync: &context_sync,
+                local_rules_dir: None,
+                plugins: None,
+                subagent_identity: false,
+            },
+        )
+        .await
+        .map(|(prepared, _)| prepared);
+        registry.shutdown().await;
+        result
+    }
+
+    #[tokio::test]
+    async fn a_followup_without_state_on_pruned_history_is_rejected() {
+        let (_directory, store) = temp_store().await;
+        let conversation = pruned_conversation(&store, "pruned-conversation").await;
+
+        let error = run_prepare(&store, &user_request(conversation.as_str(), None))
+            .await
+            .expect_err("a pruned conversation requires conversation_state for a followup");
+        assert!(error.to_string().contains("history was pruned"));
+        assert!(store.history_pruned(&conversation).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn an_empty_state_on_pruned_history_is_rejected() {
+        let (_directory, store) = temp_store().await;
+        let conversation = pruned_conversation(&store, "pruned-empty-state").await;
+
+        let error = run_prepare(
+            &store,
+            &user_request(
+                conversation.as_str(),
+                Some(pb::ConversationStateStructure::default()),
+            ),
+        )
+        .await
+        .expect_err("an empty conversation_state does not restore pruned history");
+        assert!(error.to_string().contains("history was pruned"));
+    }
+
+    #[tokio::test]
+    async fn a_resume_action_without_state_on_pruned_history_is_rejected() {
+        let (_directory, store) = temp_store().await;
+        let conversation = pruned_conversation(&store, "pruned-resume").await;
+        let request = pb::AgentRunRequest {
+            action: Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::ResumeAction(
+                    pb::ResumeAction {
+                        request_context: Some(pb::RequestContext::default()),
+                    },
+                )),
+                ..Default::default()
+            }),
+            conversation_id: Some(conversation.as_str().into()),
+            requested_model: Some(pb::RequestedModel {
+                model_id: "test-model".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        let error = run_prepare(&store, &request)
+            .await
+            .expect_err("non-user actions must also not resume pruned history without state");
+        assert!(error.to_string().contains("history was pruned"));
+    }
+
+    #[tokio::test]
+    async fn a_non_empty_state_restores_pruned_history_and_clears_the_marker() {
+        use crate::cursor::checkpoint::messages::stable_messages;
+
+        let (_directory, store) = temp_store().await;
+        let conversation = pruned_conversation(&store, "pruned-restored").await;
+        let prior = CanonicalMessage::text("u1", Role::User, Origin::User, "prior question");
+        let mut root_ids = Vec::new();
+        for root in
+            stable_messages("test prompt", std::slice::from_ref(&prior), "test-model").unwrap()
+        {
+            let id = store.put_blob(&root, &[]).await.unwrap();
+            root_ids.push(id.as_bytes().to_vec());
+        }
+        let request = user_request(
+            conversation.as_str(),
+            Some(pb::ConversationStateStructure {
+                root_prompt_messages_json: root_ids,
+                mode: Some(pb::AgentMode::Agent as i32),
+                ..Default::default()
+            }),
+        );
+
+        let prepared = run_prepare(&store, &request)
+            .await
+            .expect("non-empty conversation_state restores pruned history");
+        assert!(!store.history_pruned(&conversation).await.unwrap());
+        let restored = store
+            .load_checkpoint_messages(prepared.base_checkpoint_id)
+            .await
+            .unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].role, Role::User);
+        assert!(matches!(
+            &restored[0].content,
+            MessageContent::Parts { parts }
+                if parts.iter().any(|part| matches!(
+                    part,
+                    ContentPart::Text { text } if text == "prior question"
+                ))
+        ));
+
+        let mut followup = user_request(conversation.as_str(), None);
+        if let Some(pb::conversation_action::Action::UserMessageAction(action)) = followup
+            .action
+            .as_mut()
+            .and_then(|action| action.action.as_mut())
+        {
+            action
+                .user_message
+                .as_mut()
+                .expect("user message")
+                .message_id = "user-2".into();
+        }
+        let next = run_prepare(&store, &followup)
+            .await
+            .expect("a no-state follow-up is allowed once the marker is cleared");
+        assert_eq!(next.conversation_id, conversation);
+    }
+
+    #[tokio::test]
+    async fn a_fresh_conversation_without_state_starts_at_a_new_root() {
+        let (_directory, store) = temp_store().await;
+        let conversation = ConversationId::new("fresh-conversation");
+
+        let prepared = run_prepare(&store, &user_request(conversation.as_str(), None))
+            .await
+            .expect("new conversations do not require conversation_state");
+        assert_eq!(prepared.conversation_id, conversation);
+        assert!(!store.history_pruned(&conversation).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_subagent_without_state_is_not_blocked_by_pruned_history() {
+        let (_directory, store) = temp_store().await;
+        let conversation = pruned_conversation(&store, "pruned-subagent").await;
+        let mut request = user_request(conversation.as_str(), None);
+        request.subagent_type_name = Some("generalPurpose".into());
+
+        let prepared = run_prepare(&store, &request)
+            .await
+            .expect("subagent runs have no wire checkpoint");
+        assert_eq!(prepared.conversation_id, conversation);
+        assert!(store.history_pruned(&conversation).await.unwrap());
     }
 }

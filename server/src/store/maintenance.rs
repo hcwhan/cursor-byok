@@ -466,6 +466,7 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     .bind(now_ms())
     .fetch_all(&mut **tx)
     .await?;
+    let rebuilt_at = now_ms();
     for conversation_id in rebuilt {
         sqlx::query(
             "UPDATE conversations
@@ -474,9 +475,10 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
                  WHERE k.conversation_id = conversations.conversation_id
                  ORDER BY k.checkpoint_id DESC
                  LIMIT 1
-             )
+             ), history_pruned_at_ms = ?
              WHERE conversation_id = ?",
         )
+        .bind(rebuilt_at)
         .bind(&conversation_id)
         .execute(&mut **tx)
         .await?;
@@ -696,6 +698,7 @@ mod tests {
         .await
         .unwrap();
         assert!(exists);
+        assert!(store.history_pruned(&conversation).await.unwrap());
 
         // The next request can anchor a fresh input and import Cursor's history.
         store
@@ -719,6 +722,7 @@ mod tests {
             .await
             .unwrap();
         assert_ne!(imported.0, current);
+        assert!(!store.history_pruned(&conversation).await.unwrap());
     }
 
     #[tokio::test]
@@ -760,6 +764,7 @@ mod tests {
         .await
         .unwrap();
         assert!(exists);
+        assert!(store.history_pruned(&conversation).await.unwrap());
         store
             .anchor_input(
                 &conversation,

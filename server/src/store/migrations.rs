@@ -582,8 +582,17 @@ mod tests {
             .unwrap();
             let model_prices_exists: i64 = sqlx::query_scalar(
                 "SELECT EXISTS(
-                    SELECT 1 FROM sqlite_master
-                    WHERE type = 'table' AND name = 'model_prices'
+                     SELECT 1 FROM sqlite_master
+                     WHERE type = 'table' AND name = 'model_prices'
+                 )",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let history_pruned_column_exists: i64 = sqlx::query_scalar(
+                "SELECT EXISTS(
+                     SELECT 1 FROM pragma_table_info('conversations')
+                     WHERE name = 'history_pruned_at_ms'
                  )",
             )
             .fetch_one(&pool)
@@ -591,11 +600,12 @@ mod tests {
             .unwrap();
 
             assert_eq!(checksum_after, checksum_before);
-            assert_eq!(versions, (1..=15).collect::<Vec<_>>());
+            assert_eq!(versions, (1..=16).collect::<Vec<_>>());
             assert_eq!(token_pricing_rows, 0);
             assert_eq!(model_prices_exists, 1);
             assert_eq!(checkpoint_table_exists, 1);
             assert_eq!(argument_error_column_exists, 1);
+            assert_eq!(history_pruned_column_exists, 1);
         }
     }
 

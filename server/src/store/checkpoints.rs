@@ -127,6 +127,7 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?
         {
+            clear_history_pruned_tx(&mut tx, conversation_id, messages).await?;
             tx.commit().await?;
             session.committed();
             return Ok(CheckpointId(existing));
@@ -139,6 +140,7 @@ impl Store {
         // history. Compare what the provider actually sees instead.
         let common = provider_prefix(&current_messages, messages)?;
         if common.stored == current_messages.len() && common.incoming == messages.len() {
+            clear_history_pruned_tx(&mut tx, conversation_id, messages).await?;
             tx.commit().await?;
             session.committed();
             return Ok(current);
@@ -157,6 +159,7 @@ impl Store {
         };
         let checkpoint =
             Self::insert_checkpoint_tx(&mut tx, conversation_id, parent, additions, digest).await?;
+        clear_history_pruned_tx(&mut tx, conversation_id, messages).await?;
         tx.commit().await?;
         session.committed();
         Ok(checkpoint)
@@ -531,6 +534,24 @@ fn provider_prefix(
         };
     }
     Ok(cut)
+}
+
+async fn clear_history_pruned_tx(
+    tx: &mut SqliteConnection,
+    conversation_id: &ConversationId,
+    messages: &[CanonicalMessage],
+) -> Result<()> {
+    if messages.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE conversations SET history_pruned_at_ms = NULL
+         WHERE conversation_id = ? AND history_pruned_at_ms IS NOT NULL",
+    )
+    .bind(conversation_id.as_str())
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
