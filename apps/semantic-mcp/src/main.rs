@@ -100,9 +100,12 @@ mod tests {
 
     #[test]
     fn a_missing_workspace_root_is_rejected() {
-        let error = run(&["/definitely/not/a/workspace"]).unwrap_err();
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("definitely-not-a-workspace");
+        let argument = missing.to_string_lossy().to_string();
+        let error = run(&[argument.as_str()]).unwrap_err();
         assert!(error.contains("does not exist"), "{error}");
-        assert!(error.contains("/definitely/not/a/workspace"), "{error}");
+        assert!(error.contains(&argument), "{error}");
     }
 
     #[test]

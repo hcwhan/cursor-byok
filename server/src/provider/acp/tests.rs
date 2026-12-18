@@ -26,7 +26,6 @@ use super::{
     connection::{AcpConnection, PermissionPolicy},
     mcp_server::AcpMcpServer,
     pool::AcpPool,
-    provider::session_new,
     proxy::{
         matching_user_suffix, render_messages, render_messages_with_handoff, tool_fingerprint,
         ACP_MAX_PROMPT_BYTES,
@@ -647,6 +646,8 @@ async fn a_tool_prefix_policy_approves_only_its_own_tools() {
 #[tokio::test]
 async fn a_spawned_agy_process_runs_the_full_handshake() {
     use std::os::unix::fs::PermissionsExt;
+
+    use super::provider::session_new;
 
     let directory = tempfile::tempdir().unwrap();
     let script = directory.path().join("agy");

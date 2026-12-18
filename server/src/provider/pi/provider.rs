@@ -43,7 +43,7 @@ impl PiPool {
             bridge,
         )
     }
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn with_spawner(
         data_dir: PathBuf,
         spawner: PiSpawner,

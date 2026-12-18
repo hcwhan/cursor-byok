@@ -280,7 +280,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let written = project.path().join("out/crane.png");
+        let written = project.path().join("out").join("crane.png");
         assert_eq!(image.file_path, written.to_string_lossy());
         assert_eq!(std::fs::read(&written).unwrap(), pixels);
         assert_eq!(image.image_data, STANDARD.encode(pixels));

@@ -146,7 +146,10 @@ pub(super) fn daemon_endpoints_for_roots(roots: &[PathBuf]) -> (Vec<Endpoint>, V
         .iter()
         .map(|root| endpoint_for_root(root))
         .collect::<Vec<_>>();
+    #[cfg(windows)]
     let mut errors = Vec::new();
+    #[cfg(not(windows))]
+    let errors = Vec::new();
     #[cfg(windows)]
     {
         let (pipes, pipe_errors) = list_daemon_pipes();

@@ -370,12 +370,11 @@ mod tests {
         let mut events = clients
             .stream::<_, ()>(&host, "AttachSession", &())
             .unwrap();
-        let first = tokio::time::timeout(Duration::from_secs(3), events.next())
+        tokio::time::timeout(Duration::from_secs(3), events.next())
             .await
             .unwrap()
             .unwrap()
             .unwrap();
-        assert_eq!(first, ());
         assert!(events.next().await.is_none());
         server.abort();
     }

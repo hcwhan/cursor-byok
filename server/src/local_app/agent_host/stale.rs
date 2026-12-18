@@ -810,6 +810,8 @@ mod tests {
 
     /// The endpoint a Cursor daemon of this platform reports for `name`.
     fn listen(name: &str) -> String {
+        #[cfg(unix)]
+        let _ = name;
         #[cfg(windows)]
         {
             format!(r"unix://{WINDOWS_PIPE_PREFIX}user-{name}")

@@ -353,6 +353,9 @@ mod tests {
     }
 
     fn fake_cli(dir: &Path, script: &str) -> PathBuf {
+        #[cfg(windows)]
+        let path = dir.join("cursor-fake.cmd");
+        #[cfg(not(windows))]
         let path = dir.join("cursor-fake");
         std::fs::write(&path, script).unwrap();
         #[cfg(unix)]
@@ -517,10 +520,14 @@ mod tests {
         let release = FakeRelease::serve(rel.clone(), &asset);
 
         let log = dl.join("cli-args.txt");
-        let cli = fake_cli(
-            &dl,
-            &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", log.display()),
+        #[cfg(unix)]
+        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", log.display());
+        #[cfg(windows)]
+        let script = format!(
+            "@echo off\r\n> \"{log}\" echo %1\r\n>> \"{log}\" echo %2\r\n>> \"{log}\" echo %3\r\n",
+            log = log.display()
         );
+        let cli = fake_cli(&dl, &script);
         write_manifest(&ext, "cursor-byok.byok-workspace-symbols", "1.1.0");
         let wse = WorkspaceExtensions::new(
             "1.1.0".into(),
@@ -606,10 +613,11 @@ mod tests {
         )
         .unwrap();
         let release = FakeRelease::serve(rel.clone(), &asset);
-        let cli = fake_cli(
-            &dl,
-            "#!/bin/sh\necho 'extension host refused' >&2\nexit 2\n",
-        );
+        #[cfg(unix)]
+        let script = "#!/bin/sh\necho 'extension host refused' >&2\nexit 2\n";
+        #[cfg(windows)]
+        let script = "@echo off\r\necho extension host refused 1>&2\r\nexit /b 2\r\n";
+        let cli = fake_cli(&dl, script);
         let wse = WorkspaceExtensions::new(
             "1.1.0".into(),
             release.base_url.clone(),
