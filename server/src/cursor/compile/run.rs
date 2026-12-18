@@ -1124,6 +1124,193 @@ mod pruned_history_tests {
     }
 
     #[tokio::test]
+    async fn a_restored_pruned_history_keeps_inline_read_image_bytes() {
+        use crate::cursor::checkpoint::messages::stable_messages;
+        use crate::model::{
+            CanonicalMessage, ContentPart, MessageContent, Origin, Role, ToolCallContent,
+            ToolResultContent, ToolRoundId,
+        };
+
+        let (_directory, store) = temp_store().await;
+        let conversation = pruned_conversation(&store, "pruned-read-image").await;
+        let image = b"read image bytes".to_vec();
+        let assistant = CanonicalMessage {
+            message_id: "assistant-1".into(),
+            role: Role::Assistant,
+            origin: Origin::Assistant,
+            runtime_event_id: None,
+            content: MessageContent::Assistant {
+                text: String::new(),
+                thinking: String::new(),
+                tool_round_id: Some(ToolRoundId::new("round-1")),
+                replay_state: None,
+                tool_calls: vec![ToolCallContent {
+                    index: 0,
+                    call_id: "call-1".into(),
+                    name: "Read".into(),
+                    arguments: serde_json::json!({"path": "/tmp/a.png"}),
+                }],
+            },
+        };
+        let tool_result = CanonicalMessage {
+            message_id: "result-1".into(),
+            role: Role::Tool,
+            origin: Origin::Tool,
+            runtime_event_id: None,
+            content: MessageContent::ToolResult(ToolResultContent {
+                call_id: "call-1".into(),
+                name: "Read".into(),
+                content: "Read image file: /tmp/a.png".into(),
+                is_error: false,
+                provider_parts: vec![
+                    ContentPart::Text {
+                        text: "Read image file: /tmp/a.png".into(),
+                    },
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: image.clone(),
+                    },
+                ],
+            }),
+        };
+        let mut root_ids = Vec::new();
+        for root in stable_messages("test prompt", &[assistant, tool_result], "test-model").unwrap()
+        {
+            let id = store.put_blob(&root, &[]).await.unwrap();
+            root_ids.push(id.as_bytes().to_vec());
+        }
+        let request = user_request(
+            conversation.as_str(),
+            Some(pb::ConversationStateStructure {
+                root_prompt_messages_json: root_ids,
+                mode: Some(pb::AgentMode::Agent as i32),
+                ..Default::default()
+            }),
+        );
+
+        let prepared = run_prepare(&store, &request)
+            .await
+            .expect("conversation_state restores the pruned read image history");
+        assert!(!store.history_pruned(&conversation).await.unwrap());
+        let restored = store
+            .load_checkpoint_messages(prepared.base_checkpoint_id)
+            .await
+            .unwrap();
+        let result = restored
+            .iter()
+            .find_map(|message| match &message.content {
+                MessageContent::ToolResult(result) => Some(result),
+                _ => None,
+            })
+            .expect("restored tool result");
+        assert!(result.provider_parts.iter().any(|part| matches!(
+            part,
+            ContentPart::Image { mime_type, data }
+                if mime_type == "image/png" && data == &image
+        )));
+    }
+
+    #[tokio::test]
+    async fn a_live_history_with_inline_read_image_reuses_its_checkpoint() {
+        use crate::cursor::checkpoint::messages::stable_messages;
+        use crate::model::{
+            CanonicalMessage, ContentPart, MessageContent, Origin, Role, ToolCallContent,
+            ToolResultContent, ToolRoundId,
+        };
+
+        let (_directory, store) = temp_store().await;
+        let conversation = ConversationId::new("live-read-image");
+        let history = vec![
+            CanonicalMessage::text("u1", Role::User, Origin::User, "look at this"),
+            CanonicalMessage {
+                message_id: "assistant-1".into(),
+                role: Role::Assistant,
+                origin: Origin::Assistant,
+                runtime_event_id: None,
+                content: MessageContent::Assistant {
+                    text: String::new(),
+                    thinking: String::new(),
+                    tool_round_id: Some(ToolRoundId::new("round-1")),
+                    replay_state: None,
+                    tool_calls: vec![ToolCallContent {
+                        index: 0,
+                        call_id: "call-1".into(),
+                        name: "Read".into(),
+                        arguments: serde_json::json!({"path": "/tmp/a.png"}),
+                    }],
+                },
+            },
+            CanonicalMessage {
+                message_id: "result-1".into(),
+                role: Role::Tool,
+                origin: Origin::Tool,
+                runtime_event_id: None,
+                content: MessageContent::ToolResult(ToolResultContent {
+                    call_id: "call-1".into(),
+                    name: "Read".into(),
+                    content: "Read image file: /tmp/a.png".into(),
+                    is_error: false,
+                    provider_parts: vec![
+                        ContentPart::Text {
+                            text: "Read image file: /tmp/a.png".into(),
+                        },
+                        ContentPart::Image {
+                            mime_type: "image/png".into(),
+                            data: b"read image bytes".to_vec(),
+                        },
+                    ],
+                }),
+            },
+        ];
+        let existing = store
+            .import_checkpoint(&conversation, &history)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE conversations SET current_checkpoint_id=? WHERE conversation_id=?")
+            .bind(existing.0)
+            .bind(conversation.as_str())
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let mut root_ids = Vec::new();
+        for root in stable_messages("test prompt", &history, "test-model").unwrap() {
+            let id = store.put_blob(&root, &[]).await.unwrap();
+            root_ids.push(id.as_bytes().to_vec());
+        }
+        let checkpoints_before: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM conversation_checkpoints WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        let request = user_request(
+            conversation.as_str(),
+            Some(pb::ConversationStateStructure {
+                root_prompt_messages_json: root_ids,
+                mode: Some(pb::AgentMode::Agent as i32),
+                ..Default::default()
+            }),
+        );
+
+        let prepared = run_prepare(&store, &request)
+            .await
+            .expect("matching inline image history reuses the live checkpoint");
+        assert_eq!(prepared.base_checkpoint_id, existing);
+        let checkpoints_after: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM conversation_checkpoints WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            checkpoints_after, checkpoints_before,
+            "a matching live history must not create another branch"
+        );
+    }
+
+    #[tokio::test]
     async fn a_fresh_conversation_without_state_starts_at_a_new_root() {
         let (_directory, store) = temp_store().await;
         let conversation = ConversationId::new("fresh-conversation");

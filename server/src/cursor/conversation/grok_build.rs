@@ -566,7 +566,6 @@ mod tests {
                 content: "probe says hi".into(),
                 is_error: false,
                 parts: Vec::new(),
-                image: None,
             },
             pb::tool_call::Tool::McpToolCall(pb::McpToolCall::default()),
         ));

@@ -139,7 +139,6 @@ pub(super) async fn execute(
                         content: "Tool execution was interrupted by a newer user message.".into(),
                         is_error: true,
                         parts: Vec::new(),
-                        image: None,
                     };
                     let committed = store
                         .commit_tool_result(

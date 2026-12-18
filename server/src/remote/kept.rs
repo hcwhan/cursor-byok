@@ -12,12 +12,7 @@ use super::transcript::{diff_head, file_name, tail, Todo, ToolView, Transcript};
 /// As for Cursor's own: older turns have no use on a phone.
 const TURNS: usize = 40;
 
-/// `pictures` holds the bytes of the images results refer to, by blob id.
-pub(super) fn transcript(
-    messages: &[CanonicalMessage],
-    running: bool,
-    pictures: &HashMap<String, Vec<u8>>,
-) -> Transcript {
+pub(super) fn transcript(messages: &[CanonicalMessage], running: bool) -> Transcript {
     let mut transcript = Transcript::default();
     let results = messages
         .iter()
@@ -49,12 +44,15 @@ pub(super) fn transcript(
                         _ => None,
                     };
                     let mut shown = view(call, result);
-                    let image = result.and_then(|result| result.image.as_ref());
-                    if let Some(image) = image {
-                        let bytes = pictures.get(&image.blob_id);
-                        let id =
-                            bytes.and_then(|bytes| transcript.picture(&image.mime_type, bytes));
-                        shown.images.extend(id);
+                    if let Some(result) = result {
+                        for part in &result.provider_parts {
+                            let ContentPart::Image { mime_type, data } = part else {
+                                continue;
+                            };
+                            if let Some(id) = transcript.picture(mime_type, data) {
+                                shown.images.push(id);
+                            }
+                        }
                     }
                     transcript.used(shown, todos(call), status);
                 }
@@ -149,18 +147,6 @@ fn edit_diff(result: &ToolResultContent) -> String {
     diff_head(diff)
 }
 
-/// The images the shown turns' results refer to.
-pub(super) fn picture_ids(messages: &[CanonicalMessage]) -> Vec<String> {
-    messages[first(messages)..]
-        .iter()
-        .filter_map(|message| match &message.content {
-            MessageContent::ToolResult(result) => result.image.as_ref(),
-            _ => None,
-        })
-        .map(|image| image.blob_id.clone())
-        .collect()
-}
-
 fn todos(call: &ToolCallContent) -> Vec<Todo> {
     if call.name != "TodoWrite" {
         return Vec::new();
@@ -220,14 +206,13 @@ mod tests {
             name: "Shell".into(),
             content: content.into(),
             is_error,
-            image: None,
             provider_parts: Vec::new(),
         });
         message
     }
 
     fn shown(messages: &[CanonicalMessage], running: bool) -> Value {
-        serde_json::to_value(transcript(messages, running, &HashMap::new()).rows()).unwrap()
+        serde_json::to_value(transcript(messages, running).rows()).unwrap()
     }
 
     #[test]
@@ -286,11 +271,15 @@ mod tests {
         );
         let mut shot = result("shot", "captured", false);
         if let MessageContent::ToolResult(result) = &mut shot.content {
-            result.image = Some(crate::model::ToolImageReference {
-                blob_id: "blob".into(),
-                mime_type: "image/png".into(),
-                path: "shot.png".into(),
-            });
+            result.provider_parts = vec![
+                ContentPart::Text {
+                    text: "captured".into(),
+                },
+                ContentPart::Image {
+                    mime_type: "image/png".into(),
+                    data: b"png".to_vec(),
+                },
+            ];
         }
         if let MessageContent::ToolResult(result) = &mut edited.content {
             result.name = "StrReplace".into();
@@ -311,11 +300,39 @@ mod tests {
             edited,
             shot,
         ];
-        let pictures = HashMap::from([("blob".to_owned(), b"png".to_vec())]);
-        let transcript = transcript(&messages, false, &pictures);
+        let transcript = transcript(&messages, false);
         let rows = serde_json::to_value(transcript.rows()).unwrap();
         assert_eq!(rows[0]["tool"]["diff"], diff);
         let id = rows[1]["tool"]["images"][0].as_str().unwrap();
+        assert_eq!(&transcript.picture_of(id).unwrap().bytes[..], b"png");
+    }
+
+    #[test]
+    fn a_kept_inline_read_image_is_served_without_a_blob_lookup() {
+        let mut shot = result("shot", "Read image file: /tmp/shot.png", false);
+        if let MessageContent::ToolResult(result) = &mut shot.content {
+            result.name = "Read".into();
+            result.provider_parts = vec![
+                ContentPart::Text {
+                    text: "Read image file: /tmp/shot.png".into(),
+                },
+                ContentPart::Image {
+                    mime_type: "image/png".into(),
+                    data: b"png".to_vec(),
+                },
+            ];
+        }
+        let messages = [
+            assistant(
+                "a",
+                "",
+                vec![("shot", "Read", json!({"path": "/tmp/shot.png"}))],
+            ),
+            shot,
+        ];
+        let transcript = transcript(&messages, false);
+        let rows = serde_json::to_value(transcript.rows()).unwrap();
+        let id = rows[0]["tool"]["images"][0].as_str().unwrap();
         assert_eq!(&transcript.picture_of(id).unwrap().bytes[..], b"png");
     }
 

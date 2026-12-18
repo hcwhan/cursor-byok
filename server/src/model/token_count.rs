@@ -44,15 +44,7 @@ fn estimate_message_tokens(message: &ProjectedMessage) -> u64 {
         }
         ProjectedContent::ToolResult(result) => {
             let content = if result.provider_parts.is_empty() {
-                estimate_text_tokens(&result.content).saturating_add(
-                    result
-                        .image
-                        .as_ref()
-                        .map(|image| {
-                            TOKENS_PER_IMAGE.saturating_add(estimate_text_tokens(&image.mime_type))
-                        })
-                        .unwrap_or_default(),
-                )
+                estimate_text_tokens(&result.content)
             } else {
                 estimate_parts_tokens(&result.provider_parts)
             };
@@ -200,7 +192,6 @@ mod tests {
                 name: "Read".into(),
                 content: "file contents".into(),
                 is_error: false,
-                image: None,
                 provider_parts: Vec::new(),
             }),
         };
@@ -212,7 +203,6 @@ mod tests {
                 name: "Read".into(),
                 content: "file contents".into(),
                 is_error: false,
-                image: None,
                 provider_parts: vec![ContentPart::Image {
                     mime_type: "image/png".into(),
                     data: vec![0; 32],

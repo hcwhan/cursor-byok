@@ -602,7 +602,6 @@ mod tests {
                 name: "Read".into(),
                 content: "ok".into(),
                 is_error: false,
-                image: None,
                 provider_parts: Vec::new(),
             }),
             runtime_event_id: None,
@@ -851,7 +850,6 @@ mod tests {
                     content: "ok".into(),
                     is_error: false,
                     parts: vec![],
-                    image: None,
                 };
                 if i == 1 && n == 1 {
                     sqlx::query("CREATE TRIGGER reject_receipt BEFORE UPDATE OF committed_checkpoint_id ON tool_round_calls BEGIN SELECT RAISE(ABORT,'receipt failed'); END")

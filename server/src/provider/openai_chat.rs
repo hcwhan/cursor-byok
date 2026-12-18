@@ -566,7 +566,6 @@ mod tests {
                 name: "screen".into(),
                 content: format!("output {id}"),
                 is_error: false,
-                image: None,
                 provider_parts: parts,
             }),
         };
@@ -589,6 +588,39 @@ mod tests {
         assert_eq!(messages[2]["role"], "user");
         assert_eq!(
             messages[2]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AQID"
+        );
+    }
+
+    #[test]
+    fn chat_inline_read_image_keeps_text_result_and_sends_image() {
+        let message = ProjectedMessage {
+            message_id: "result-1".into(),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(crate::model::ToolResultContent {
+                call_id: "read-1".into(),
+                name: "Read".into(),
+                content: "Read image file: /tmp/a.png".into(),
+                is_error: false,
+                provider_parts: vec![
+                    ContentPart::Text {
+                        text: "Read image file: /tmp/a.png".into(),
+                    },
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: vec![1, 2, 3],
+                    },
+                ],
+            }),
+        };
+        let messages = openai_chat_messages("", &[message]).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "tool");
+        assert_eq!(messages[0]["content"], "Read image file: /tmp/a.png");
+        assert_eq!(messages[0]["tool_call_id"], "read-1");
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(
+            messages[1]["content"][1]["image_url"]["url"],
             "data:image/png;base64,AQID"
         );
     }

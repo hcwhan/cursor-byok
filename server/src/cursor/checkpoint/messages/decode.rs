@@ -249,7 +249,6 @@ fn decode_tool_result(value: &Value) -> Result<ToolResultContent> {
             .get("isError")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        image: None,
         provider_parts: match part.get("experimental_content").and_then(Value::as_array) {
             Some(parts) if parts.iter().any(|p| p["type"] == "image") => {
                 let MessageContent::Parts { parts } =

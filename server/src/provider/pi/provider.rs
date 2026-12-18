@@ -364,7 +364,6 @@ mod tests {
                     mime_type: "image/png".into(),
                     data: vec![1, 2],
                 }],
-                image: None,
                 is_error: false,
             }),
         });

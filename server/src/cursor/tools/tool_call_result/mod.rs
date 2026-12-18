@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
-    model::{ToolCall, ToolImageReference, ToolResult},
+    model::{ContentPart, ToolCall, ToolResult},
     store::BlobId,
     Error, Result,
 };
@@ -59,11 +59,15 @@ impl ToolCompletion {
 
     pub(crate) fn persist_read_image(&mut self, blob_id: &BlobId, image: &ReadImage) -> Result<()> {
         self.result.content = format!("Read image file: {}", image.path);
-        self.result.image = Some(ToolImageReference {
-            blob_id: blob_id.to_base64(),
-            mime_type: image.mime_type.clone(),
-            path: image.path.clone(),
-        });
+        self.result.parts = vec![
+            ContentPart::Text {
+                text: self.result.content.clone(),
+            },
+            ContentPart::Image {
+                mime_type: image.mime_type.clone(),
+                data: image.data.clone(),
+            },
+        ];
         let Some(pb::tool_call::Tool::ReadToolCall(call)) = self.tool_call.tool.as_mut() else {
             return Err(Error::Protocol(
                 "Read image completion has no Read tool state".into(),
@@ -125,7 +129,6 @@ impl ToolCompletion {
                 content: output,
                 is_error,
                 parts: Vec::new(),
-                image: None,
             },
             tool,
         ))

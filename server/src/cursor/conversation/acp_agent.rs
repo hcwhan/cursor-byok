@@ -809,7 +809,6 @@ impl NativeTurn {
                 content: card_output(latest),
                 is_error: latest.status != "completed",
                 parts: Vec::new(),
-                image: None,
             },
             card_tool(latest, true),
         );

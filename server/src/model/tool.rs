@@ -58,14 +58,6 @@ pub struct ToolResult {
     pub is_error: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<super::ContentPart>,
-    pub image: Option<ToolImageReference>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ToolImageReference {
-    pub blob_id: String,
-    pub mime_type: String,
-    pub path: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

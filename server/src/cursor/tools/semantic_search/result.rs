@@ -85,7 +85,6 @@ fn complete(
             content,
             is_error,
             parts: Vec::new(),
-            image: None,
         },
         tool,
     ))

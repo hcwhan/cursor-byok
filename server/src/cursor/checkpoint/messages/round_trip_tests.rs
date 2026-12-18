@@ -75,7 +75,6 @@ fn result(message_id: &str, call_id: &str) -> CanonicalMessage {
             name: "Read".into(),
             content: "ok".into(),
             is_error: false,
-            image: None,
             provider_parts: Vec::new(),
         }),
         runtime_event_id: None,
@@ -104,6 +103,51 @@ fn a_multi_call_tool_round_keeps_its_provider_shape_after_a_history_round_trip()
     let after = provider_shape(&round_trip(&committed));
 
     assert_eq!(before, after, "the provider-visible shape must not change");
+}
+
+/// A Read result carries its pixels inline as provider parts, so the Cursor
+/// round trip must preserve the exact image bytes and provider-visible shape.
+#[test]
+fn a_read_image_tool_result_keeps_its_inline_image_after_a_history_round_trip() {
+    let image = b"read image bytes".to_vec();
+    let mut read = result("round:r1", "call-1");
+    let MessageContent::ToolResult(result) = &mut read.content else {
+        unreachable!()
+    };
+    result.content = "Read image file: /tmp/a.png".into();
+    result.provider_parts = vec![
+        ContentPart::Text {
+            text: "Read image file: /tmp/a.png".into(),
+        },
+        ContentPart::Image {
+            mime_type: "image/png".into(),
+            data: image.clone(),
+        },
+    ];
+    let committed = vec![
+        user("user-1", "look at the image"),
+        round_assistant("round:a1", "round-1", call(0, "call-1")),
+        read,
+    ];
+    let before = provider_shape(&committed);
+    let after = provider_shape(&round_trip(&committed));
+
+    assert_eq!(before, after, "the provider-visible image must survive");
+    let ProjectedContent::ToolResult(restored) = &after[2].1 else {
+        panic!("expected the restored tool result");
+    };
+    assert_eq!(
+        restored.provider_parts,
+        vec![
+            ContentPart::Text {
+                text: "Read image file: /tmp/a.png".into(),
+            },
+            ContentPart::Image {
+                mime_type: "image/png".into(),
+                data: image,
+            },
+        ]
+    );
 }
 
 /// Single-call rounds already survive the trip; keep them green while fixing

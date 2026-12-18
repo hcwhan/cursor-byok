@@ -346,7 +346,6 @@ fn complete_local_run(
             content,
             is_error: false,
             parts: Vec::new(),
-            image: None,
         },
         tool,
     ))
@@ -379,7 +378,6 @@ fn local_run_rejected(call: &ToolCall, reason: String) -> ToolCompletion {
             content: reason,
             is_error: true,
             parts: Vec::new(),
-            image: None,
         },
         tool,
     )
@@ -414,7 +412,6 @@ fn local_run_error(call: &ToolCall, started: u64, error: String) -> ToolCompleti
             content: error,
             is_error: true,
             parts: Vec::new(),
-            image: None,
         },
         tool,
     )

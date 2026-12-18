@@ -99,7 +99,6 @@ pub(crate) fn from_exec(
             content,
             is_error,
             parts: Vec::new(),
-            image: None,
         },
         tool,
     )
@@ -189,7 +188,6 @@ pub(crate) fn edit_failure(pending: PendingExec, error: String) -> Result<ToolCo
             content: error,
             is_error: true,
             parts: Vec::new(),
-            image: None,
         },
         pb::tool_call::Tool::EditToolCall(tool),
     ))

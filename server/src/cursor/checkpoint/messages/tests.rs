@@ -110,7 +110,6 @@ fn cursor_wire_ids_are_projection_metadata_not_internal_message_ids() {
             name: "Read".into(),
             content: "ok".into(),
             is_error: false,
-            image: None,
             provider_parts: Vec::new(),
         }),
     };

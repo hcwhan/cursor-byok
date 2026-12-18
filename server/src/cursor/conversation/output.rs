@@ -827,7 +827,7 @@ impl ConversationOutput {
             return Ok(None);
         }
         if let Some(image) = completion.take_read_image() {
-            let blob_id = self.store.put_blob(&image.data, &[]).await?;
+            let blob_id = self.blob_sync.persist(&image.data, &[]).await?;
             completion.persist_read_image(&blob_id, &image)?;
         }
         let result = completion.result();

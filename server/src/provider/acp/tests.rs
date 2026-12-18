@@ -1227,7 +1227,6 @@ async fn the_router_streams_thinking_text_mcp_tool_calls_and_resumes_the_same_pr
             name: "lookup".into(),
             content: "42".into(),
             is_error: false,
-            image: None,
             provider_parts: Vec::new(),
         }),
     });
@@ -1345,7 +1344,6 @@ async fn proxy_compaction_replays_committed_results_and_cancels_the_waiting_prom
                             content: format!("committed lookup result {}", "value ".repeat(1_500)),
                             is_error: false,
                             parts: Vec::new(),
-                            image: None,
                         })
                         .await;
                 }
@@ -1675,7 +1673,6 @@ fn render_messages_preserves_latest_user_prompt_and_omits_stale_images() {
                 name: "Read".into(),
                 content: "tool output ".repeat(500),
                 is_error: false,
-                image: None,
                 provider_parts: Vec::new(),
             }),
         });
@@ -2355,7 +2352,6 @@ fn replay_never_keeps_only_part_of_a_parallel_tool_round() {
                 name: id.into(),
                 content: "result".into(),
                 is_error: false,
-                image: None,
                 provider_parts: Vec::new(),
             }),
         });

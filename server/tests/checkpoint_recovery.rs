@@ -490,6 +490,83 @@ async fn eligible_pending_checkpoint_resumes_tools_before_the_next_model_call() 
 }
 
 #[tokio::test]
+async fn recovery_rejects_a_root_missing_from_local_store_and_client_kv() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(fake_provider::FakeProvider::default()),
+        PromptCompiler::new(assets),
+    );
+    let handle = registry.get_or_create("missing-blob-run").await.unwrap();
+    let mut output = handle.subscribe();
+    let expected = BlobId::digest(b"missing image");
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(resume_request(pb::ConversationStateStructure {
+                root_prompt_messages_json: vec![expected.as_bytes().to_vec()],
+                mode: Some(pb::AgentMode::Agent as i32),
+                ..Default::default()
+            })),
+        })
+        .await
+        .unwrap();
+
+    let get_id = loop {
+        let server = next_message(&mut output).await;
+        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = server.message {
+            if matches!(
+                kv.message,
+                Some(pb::kv_server_message::Message::GetBlobArgs(_))
+            ) {
+                break kv.id;
+            }
+        }
+    };
+    handle
+        .command(TransportCommand::Append {
+            seqno: 1,
+            message: Box::new(pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::KvClientMessage(
+                    pb::KvClientMessage {
+                        id: get_id,
+                        message: Some(pb::kv_client_message::Message::GetBlobResult(
+                            pb::GetBlobResult {
+                                blob_data: None,
+                                error: None,
+                            },
+                        )),
+                    },
+                )),
+            }),
+        })
+        .await
+        .unwrap();
+
+    let error = loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+    };
+    assert_eq!(error["error"]["code"], "invalid_argument");
+    assert!(error["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("missing message Blob"));
+}
+
+#[tokio::test]
 async fn recovery_rejects_a_kv_get_payload_whose_hash_does_not_match_the_blob_id() {
     let (_directory, store) = fixtures::temp_store().await;
     let assets = PromptAssets::load(
@@ -713,6 +790,188 @@ async fn resumed_history_fetches_only_missing_roots_in_parallel_and_preserves_or
         assert!(parts.iter().any(|part| matches!(part,
             cursor_server::model::ContentPart::Text { text } if text == &format!("prior query {index}"))));
     }
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn resumed_history_fetches_inline_read_image_root_from_client_kv() {
+    use std::collections::HashMap;
+
+    use cursor_server::{
+        cursor::checkpoint::messages::stable_messages,
+        model::{
+            CanonicalMessage, ContentPart, MessageContent, ModelConfigInput, ModelType, Origin,
+            Role, ToolCallContent, ToolResultContent, ToolRoundId, OPENAI_CHAT_ENDPOINT,
+        },
+    };
+
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&ModelConfigInput {
+            supports_images: true,
+            sort_order: 0,
+            display_name: "Image model".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://example.com/v1/chat/completions".into(),
+            use_full_url: true,
+            api_key: "test-key".into(),
+            tooltip_data: "Image model".into(),
+            model_id: "image-model".into(),
+            reasoning_effort: None,
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: serde_json::json!({}),
+            custom_headers_enabled: false,
+            custom_headers: serde_json::json!({}),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: serde_json::json!({}),
+            context_window_tokens: Some(25_000),
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+        })
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "reply".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("read it".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let image = b"read image bytes".to_vec();
+    let assistant = CanonicalMessage {
+        message_id: "assistant-1".into(),
+        role: Role::Assistant,
+        origin: Origin::Assistant,
+        runtime_event_id: None,
+        content: MessageContent::Assistant {
+            text: String::new(),
+            thinking: String::new(),
+            tool_round_id: Some(ToolRoundId::new("round-1")),
+            replay_state: None,
+            tool_calls: vec![ToolCallContent {
+                index: 0,
+                call_id: "call-1".into(),
+                name: "Read".into(),
+                arguments: serde_json::json!({"path": "/tmp/a.png"}),
+            }],
+        },
+    };
+    let result = CanonicalMessage {
+        message_id: "result-1".into(),
+        role: Role::Tool,
+        origin: Origin::Tool,
+        runtime_event_id: None,
+        content: MessageContent::ToolResult(ToolResultContent {
+            call_id: "call-1".into(),
+            name: "Read".into(),
+            content: "Read image file: /tmp/a.png".into(),
+            is_error: false,
+            provider_parts: vec![
+                ContentPart::Text {
+                    text: "Read image file: /tmp/a.png".into(),
+                },
+                ContentPart::Image {
+                    mime_type: "image/png".into(),
+                    data: image.clone(),
+                },
+            ],
+        }),
+    };
+    let roots = stable_messages("test prompt", &[assistant, result], "test-model").unwrap();
+    let root_ids: Vec<Vec<u8>> = roots
+        .iter()
+        .map(|root| BlobId::digest(root).as_bytes().to_vec())
+        .collect();
+    let mut remote: HashMap<Vec<u8>, Vec<u8>> = root_ids.iter().cloned().zip(roots).collect();
+    let handle = registry.get_or_create("resumed-image-run").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut request = resume_request(pb::ConversationStateStructure {
+        root_prompt_messages_json: root_ids,
+        mode: Some(pb::AgentMode::Agent as i32),
+        ..Default::default()
+    });
+    if let Some(pb::agent_client_message::Message::RunRequest(run)) = request.message.as_mut() {
+        run.requested_model
+            .as_mut()
+            .expect("requested model")
+            .model_id = model.model_hash.clone();
+    }
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(request),
+        })
+        .await
+        .unwrap();
+    let mut seqno = 1;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&payload).unwrap(),
+                serde_json::json!({})
+            );
+            break;
+        }
+        let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+            pb::AgentServerMessage::decode(payload).unwrap().message
+        else {
+            continue;
+        };
+        match kv.message {
+            Some(pb::kv_server_message::Message::GetBlobArgs(args)) => {
+                let data = remote
+                    .remove(&args.blob_id)
+                    .expect("GET only for missing root");
+                supply_blob(&handle, &mut seqno, kv.id, data).await;
+            }
+            Some(pb::kv_server_message::Message::SetBlobArgs(_)) => {
+                acknowledge(&handle, &mut seqno, kv.id).await;
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        remote.is_empty(),
+        "every missing root must be fetched from KV"
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let tool_result = requests[0]
+        .history
+        .iter()
+        .find_map(|message| match &message.content {
+            cursor_server::model::ProjectedContent::ToolResult(result) => Some(result),
+            _ => None,
+        })
+        .expect("restored history includes the Read result");
+    assert!(tool_result.provider_parts.iter().any(|part| matches!(
+        part,
+        ContentPart::Image { mime_type, data }
+            if mime_type == "image/png" && data == &image
+    )));
     registry.shutdown().await;
 }
 

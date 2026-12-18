@@ -517,6 +517,44 @@ mod tests {
     }
 
     #[test]
+    fn responses_inline_read_image_is_function_call_output_with_input_image() {
+        use crate::model::{ContentPart, ProjectedContent, ProjectedMessage};
+
+        let messages = [ProjectedMessage {
+            message_id: "result-1".into(),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(crate::model::ToolResultContent {
+                call_id: "read-1".into(),
+                name: "Read".into(),
+                content: "Read image file: /tmp/a.png".into(),
+                is_error: false,
+                provider_parts: vec![
+                    ContentPart::Text {
+                        text: "Read image file: /tmp/a.png".into(),
+                    },
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: vec![1, 2, 3],
+                    },
+                ],
+            }),
+        }];
+        let input = responses_input(&messages).unwrap();
+        assert_eq!(input.len(), 1);
+        assert_eq!(input[0]["type"], "function_call_output");
+        assert_eq!(input[0]["call_id"], "read-1");
+        assert_eq!(
+            input[0]["output"][0],
+            json!({"type":"input_text", "text":"Read image file: /tmp/a.png"})
+        );
+        assert_eq!(input[0]["output"][1]["type"], "input_image");
+        assert_eq!(
+            input[0]["output"][1]["image_url"],
+            "data:image/png;base64,AQID"
+        );
+    }
+
+    #[test]
     fn reasoning_replay_projects_response_items_to_valid_input_items() {
         let messages = [ProjectedMessage {
             message_id: "assistant-1".into(),

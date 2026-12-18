@@ -160,7 +160,6 @@ async fn run(protocol: &str, kind: ProviderKind, work: &Workload) -> BenchResult
                     name: call.name,
                     content: work.sources.clone(),
                     is_error: false,
-                    image: None,
                     provider_parts: vec![],
                 }),
             });

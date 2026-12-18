@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{ToolImageReference, ToolRoundId};
+use super::ToolRoundId;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -37,8 +37,6 @@ pub struct ToolResultContent {
     pub name: String,
     pub content: String,
     pub is_error: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image: Option<ToolImageReference>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub provider_parts: Vec<ContentPart>,
 }

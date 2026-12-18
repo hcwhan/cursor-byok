@@ -162,7 +162,6 @@ mod tests {
                     name: name.into(),
                     content: "{}".into(),
                     is_error: false,
-                    image: None,
                     provider_parts: Vec::new(),
                 }),
                 runtime_event_id: None,

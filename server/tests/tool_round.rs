@@ -9,6 +9,7 @@ use std::{
     sync::Arc,
 };
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use cursor_server::{
     cursor::prompting::{PromptAssets, PromptCompiler},
     cursor::{
@@ -1207,6 +1208,401 @@ async fn provider_tool_use_waits_for_client_result_then_calls_provider_again() {
     };
     assert_eq!(tool_calls.len(), 1);
     assert_eq!(tool_calls[0].call_id, "call-1");
+}
+
+#[tokio::test]
+async fn read_image_result_is_inlined_and_synced_to_client_kv() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&ModelConfigInput {
+            supports_images: true,
+            sort_order: 0,
+            display_name: "Image model".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://example.com/v1/chat/completions".into(),
+            use_full_url: true,
+            api_key: "test-key".into(),
+            tooltip_data: "Image model".into(),
+            model_id: "image-model".into(),
+            reasoning_effort: None,
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: json!({}),
+            custom_headers_enabled: false,
+            custom_headers: json!({}),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: json!({}),
+            context_window_tokens: Some(25_000),
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+        })
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "model-read".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "call-1".into(),
+            name: "Read".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: "{\"path\":\"/tmp/a.png\"}".into(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(text_events("done"));
+    let png = STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        .unwrap();
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let handle = registry.get_or_create("image-request").await.unwrap();
+    let mut output = handle.subscribe();
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(client_run_for_model(
+                "image-conversation",
+                "image-request",
+                &model.model_hash,
+            )),
+        })
+        .await
+        .unwrap();
+    let mut seqno = 1;
+    let mut synced_blobs = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&payload).unwrap(),
+                json!({})
+            );
+            break;
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        match server.message {
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                if let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = &kv.message {
+                    synced_blobs.push(args.blob_data.clone());
+                }
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(kv_ack(kv.id)),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+            }
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                let exec_id = exec.id;
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(pb::AgentClientMessage {
+                            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                                pb::ExecClientMessage {
+                                    id: exec_id,
+                                    exec_id: String::new(),
+                                    message: Some(pb::exec_client_message::Message::ReadResult(
+                                        pb::ReadResult {
+                                            result: Some(pb::read_result::Result::Success(
+                                                pb::ReadSuccess {
+                                                    path: "/tmp/a.png".into(),
+                                                    total_lines: 1,
+                                                    file_size: png.len() as i64,
+                                                    output: Some(pb::read_success::Output::Data(
+                                                        png.clone(),
+                                                    )),
+                                                    ..Default::default()
+                                                },
+                                            )),
+                                        },
+                                    )),
+                                    ..Default::default()
+                                },
+                            )),
+                        }),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(pb::AgentClientMessage {
+                            message: Some(
+                                pb::agent_client_message::Message::ExecClientControlMessage(
+                                    pb::ExecClientControlMessage {
+                                        message: Some(
+                                            pb::exec_client_control_message::Message::StreamClose(
+                                                pb::ExecClientStreamClose { id: exec_id },
+                                            ),
+                                        ),
+                                    },
+                                ),
+                            ),
+                        }),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+            }
+            _ => {}
+        }
+    }
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let tool_result = requests[1]
+        .history
+        .iter()
+        .find_map(|message| match &message.content {
+            ProjectedContent::ToolResult(result) => Some(result),
+            _ => None,
+        })
+        .expect("second provider request sees the Read result");
+    assert_eq!(tool_result.content, "Read image file: /tmp/a.png");
+    assert_eq!(tool_result.provider_parts.len(), 2);
+    assert!(matches!(
+        &tool_result.provider_parts[0],
+        cursor_server::model::ContentPart::Text { text } if text == "Read image file: /tmp/a.png"
+    ));
+    assert!(matches!(
+        &tool_result.provider_parts[1],
+        cursor_server::model::ContentPart::Image { mime_type, data }
+            if mime_type == "image/png" && data == &png
+    ));
+    assert!(
+        synced_blobs.iter().any(|blob| blob == &png),
+        "the raw Read image must be handed to the client KV"
+    );
+    let encoded = STANDARD.encode(&png);
+    assert!(
+        synced_blobs
+            .iter()
+            .any(|blob| { String::from_utf8_lossy(blob).contains(&encoded) }),
+        "the checkpoint root message must carry the inline image for client KV recovery"
+    );
+}
+
+#[tokio::test]
+async fn rejecting_the_read_image_kv_set_fails_the_run_before_the_tool_result_commits() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&ModelConfigInput {
+            supports_images: true,
+            sort_order: 0,
+            display_name: "Image model".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://example.com/v1/chat/completions".into(),
+            use_full_url: true,
+            api_key: "test-key".into(),
+            tooltip_data: "Image model".into(),
+            model_id: "image-model".into(),
+            reasoning_effort: None,
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: json!({}),
+            custom_headers_enabled: false,
+            custom_headers: json!({}),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: json!({}),
+            context_window_tokens: Some(25_000),
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+        })
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "model-read".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "call-1".into(),
+            name: "Read".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: "{\"path\":\"/tmp/a.png\"}".into(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(text_events("unreachable"));
+    let png = STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        .unwrap();
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let handle = registry
+        .get_or_create("rejected-image-request")
+        .await
+        .unwrap();
+    let mut output = handle.subscribe();
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(client_run_for_model(
+                "rejected-image-conversation",
+                "rejected-image-request",
+                &model.model_hash,
+            )),
+        })
+        .await
+        .unwrap();
+    let mut seqno = 1;
+    let error = loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        match server.message {
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                let reject = matches!(
+                    &kv.message,
+                    Some(pb::kv_server_message::Message::SetBlobArgs(args))
+                        if args.blob_data == png
+                );
+                let reply = if reject {
+                    pb::AgentClientMessage {
+                        message: Some(pb::agent_client_message::Message::KvClientMessage(
+                            pb::KvClientMessage {
+                                id: kv.id,
+                                message: Some(pb::kv_client_message::Message::SetBlobResult(
+                                    pb::SetBlobResult {
+                                        error: Some(pb::Error {
+                                            message: "disk full".into(),
+                                        }),
+                                    },
+                                )),
+                            },
+                        )),
+                    }
+                } else {
+                    kv_ack(kv.id)
+                };
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(reply),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+            }
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                let exec_id = exec.id;
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(pb::AgentClientMessage {
+                            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                                pb::ExecClientMessage {
+                                    id: exec_id,
+                                    exec_id: String::new(),
+                                    message: Some(pb::exec_client_message::Message::ReadResult(
+                                        pb::ReadResult {
+                                            result: Some(pb::read_result::Result::Success(
+                                                pb::ReadSuccess {
+                                                    path: "/tmp/a.png".into(),
+                                                    total_lines: 1,
+                                                    file_size: png.len() as i64,
+                                                    output: Some(pb::read_success::Output::Data(
+                                                        png.clone(),
+                                                    )),
+                                                    ..Default::default()
+                                                },
+                                            )),
+                                        },
+                                    )),
+                                    ..Default::default()
+                                },
+                            )),
+                        }),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(pb::AgentClientMessage {
+                            message: Some(
+                                pb::agent_client_message::Message::ExecClientControlMessage(
+                                    pb::ExecClientControlMessage {
+                                        message: Some(
+                                            pb::exec_client_control_message::Message::StreamClose(
+                                                pb::ExecClientStreamClose { id: exec_id },
+                                            ),
+                                        ),
+                                    },
+                                ),
+                            ),
+                        }),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+            }
+            _ => {}
+        }
+    };
+    assert!(error.to_string().contains("disk full"), "{error}");
+    assert_eq!(provider.requests().len(), 1);
+    let messages = store
+        .load_current_messages(&cursor_server::model::ConversationId::new(
+            "rejected-image-conversation",
+        ))
+        .await
+        .unwrap();
+    assert!(
+        !messages
+            .iter()
+            .any(|message| matches!(message.content, MessageContent::ToolResult(_))),
+        "a failed KV sync must not commit the Read result"
+    );
 }
 
 fn tool_call_response(call_id: &str) -> Vec<ModelEvent> {

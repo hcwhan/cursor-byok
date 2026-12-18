@@ -549,20 +549,6 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     .bind(now_ms() - BLOB_GRACE_MS)
     .execute(&mut **tx)
     .await?;
-    // Read tool attachments are durable message references, not wire cache.
-    let read_images: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT json_extract(payload_json, '$.content.image.blob_id')
-         FROM messages WHERE json_type(payload_json, '$.content.image.blob_id') = 'text'",
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    for image in read_images {
-        let id = super::BlobId::from_base64(&image)?;
-        sqlx::query("DELETE FROM dead_blobs WHERE blob_id = ?")
-            .bind(id.as_bytes().as_slice())
-            .execute(&mut **tx)
-            .await?;
-    }
     sqlx::query("DELETE FROM blob_edges WHERE parent_blob_id IN (SELECT blob_id FROM dead_blobs)")
         .execute(&mut **tx)
         .await?;
@@ -786,7 +772,6 @@ mod tests {
                     content: "result".into(),
                     is_error: false,
                     parts: Vec::new(),
-                    image: None,
                 },
             )
             .await
@@ -848,7 +833,6 @@ mod tests {
                     content: "result".into(),
                     is_error: false,
                     parts: Vec::new(),
-                    image: None,
                 },
             )
             .await
@@ -978,7 +962,6 @@ mod tests {
                     content: "result".into(),
                     is_error: false,
                     parts: Vec::new(),
-                    image: None,
                 },
             )
             .await
@@ -1140,12 +1123,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cleanup_keeps_old_read_images_referenced_by_live_messages() {
+    async fn cleanup_keeps_inline_read_images_on_live_messages() {
         use crate::model::{
-            CanonicalMessage, MessageContent, Origin, Role, ToolImageReference, ToolResultContent,
+            CanonicalMessage, ContentPart, MessageContent, Origin, Role, ToolResultContent,
         };
         let (_directory, store) = store().await;
-        let image = store.put_blob(b"read image", &[]).await.unwrap();
         let unused = store
             .put_blob(b"unreferenced wire data", &[])
             .await
@@ -1162,14 +1144,17 @@ mod tests {
                     content: MessageContent::ToolResult(ToolResultContent {
                         call_id: "read".into(),
                         name: "Read".into(),
-                        content: "image".into(),
+                        content: "Read image file: a.png".into(),
                         is_error: false,
-                        image: Some(ToolImageReference {
-                            blob_id: image.to_base64(),
-                            mime_type: "image/png".into(),
-                            path: "a.png".into(),
-                        }),
-                        provider_parts: Vec::new(),
+                        provider_parts: vec![
+                            ContentPart::Text {
+                                text: "Read image file: a.png".into(),
+                            },
+                            ContentPart::Image {
+                                mime_type: "image/png".into(),
+                                data: b"read image".to_vec(),
+                            },
+                        ],
                     }),
                 }],
             )
@@ -1187,10 +1172,16 @@ mod tests {
             .await
             .unwrap();
         store.prune_dead_lineages().await.unwrap();
-        assert_eq!(
-            store.get_blob(&image).await.unwrap().as_deref(),
-            Some(b"read image".as_slice())
-        );
+        let messages = store.load_checkpoint_messages(checkpoint).await.unwrap();
+        assert!(matches!(
+            &messages[0].content,
+            MessageContent::ToolResult(ToolResultContent { provider_parts, .. })
+                if provider_parts.iter().any(|part| matches!(
+                    part,
+                    ContentPart::Image { mime_type, data }
+                        if mime_type == "image/png" && data == b"read image"
+                ))
+        ));
         assert!(store.get_blob(&unused).await.unwrap().is_none());
     }
 

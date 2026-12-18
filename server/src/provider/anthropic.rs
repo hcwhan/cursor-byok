@@ -928,7 +928,6 @@ mod tests {
                     name: "Read".into(),
                     content: id.into(),
                     is_error: id == "failed",
-                    image: None,
                     provider_parts: Vec::new(),
                 }),
             });
@@ -1029,7 +1028,6 @@ mod tests {
                 name: "Read".into(),
                 content: "ok".into(),
                 is_error: false,
-                image: None,
                 provider_parts: Vec::new(),
             }),
             runtime_event_id: None,
@@ -1225,6 +1223,44 @@ mod tests {
         assert_eq!(usage.input_tokens, Some(0));
         assert_eq!(usage.cache_read_tokens, Some(5457));
         assert_eq!(usage.context_input_tokens, Some(5457));
+    }
+
+    #[test]
+    fn inline_read_image_tool_result_projects_as_tool_result_image() {
+        use crate::model::{ContentPart, ProjectedContent, ProjectedMessage};
+
+        let messages = vec![ProjectedMessage {
+            message_id: "result-1".into(),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(ToolResultContent {
+                call_id: "read-1".into(),
+                name: "Read".into(),
+                content: "Read image file: /tmp/a.png".into(),
+                is_error: false,
+                provider_parts: vec![
+                    ContentPart::Text {
+                        text: "Read image file: /tmp/a.png".into(),
+                    },
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: vec![1, 2, 3],
+                    },
+                ],
+            }),
+        }];
+        let projected = anthropic_messages(&messages).unwrap();
+        assert_eq!(projected[0]["role"], "user");
+        let block = &projected[0]["content"][0];
+        assert_eq!(block["type"], "tool_result");
+        assert_eq!(block["tool_use_id"], "read-1");
+        assert_eq!(
+            block["content"][0],
+            json!({"type":"text", "text":"Read image file: /tmp/a.png"})
+        );
+        assert_eq!(block["content"][1]["type"], "image");
+        assert_eq!(block["content"][1]["source"]["type"], "base64");
+        assert_eq!(block["content"][1]["source"]["media_type"], "image/png");
+        assert_eq!(block["content"][1]["source"]["data"], "AQID");
     }
 
     #[test]

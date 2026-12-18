@@ -438,7 +438,6 @@ mod tests {
                 name: "Read".into(),
                 content: "ok".into(),
                 is_error: false,
-                image: None,
                 provider_parts: Vec::new(),
             }),
             runtime_event_id: None,
