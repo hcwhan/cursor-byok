@@ -376,13 +376,52 @@ async fn fill_live_checkpoints(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
     Ok(())
 }
 
+/// Derives the dead run and tool-round sets from the live checkpoints. A run
+/// lives only while both its base and head checkpoints are live, and a tool
+/// round inherits its run's verdict alongside its own base checkpoint.
+async fn fill_dead_lineage_dependents(tx: &mut Transaction<'_, Sqlite>) -> Result<()> {
+    sqlx::query("CREATE TEMP TABLE IF NOT EXISTS dead_runs(run_id TEXT PRIMARY KEY)")
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("CREATE TEMP TABLE IF NOT EXISTS dead_tool_rounds(round_id TEXT PRIMARY KEY)")
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM dead_runs")
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM dead_tool_rounds")
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO dead_runs
+         SELECT run_id FROM runs
+         WHERE base_checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints)
+            OR (head_checkpoint_id IS NOT NULL
+                AND head_checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints))",
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO dead_tool_rounds
+         SELECT round_id FROM tool_rounds
+         WHERE base_checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints)
+            OR run_id IN (SELECT run_id FROM dead_runs)",
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     fill_live_checkpoints(tx).await?;
+    fill_dead_lineage_dependents(tx).await?;
 
-    // Every constraint here is NO ACTION, so deletes run leaves-first:
-    // tool_round_calls before tool_rounds, tool_rounds and runs before the
-    // checkpoints they pin, and only after the checkpoints are gone do
-    // messages lose their last referencer. Runs whose base or head sits on a
+    // Every constraint here is NO ACTION, so deletes run leaves-first and
+    // dependents inherit their parent's death: tool_round_calls before
+    // tool_rounds, tool_rounds before runs, and runs before the checkpoints
+    // they pin. A tool call also dies with the checkpoint it committed, and
+    // the checkpoints only go once no surviving row references them; messages
+    // lose their last referencer after that. Runs whose base or head sits on a
     // dead checkpoint belong to that lineage and must go too — a run still
     // marked running over a dead lineage is the crashed-run case pruning
     // exists to clear.
@@ -403,25 +442,24 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     .await?;
     sqlx::query(
         "DELETE FROM tool_round_calls
-         WHERE round_id NOT IN (
-             SELECT round_id FROM tool_rounds
-             WHERE base_checkpoint_id IN (SELECT checkpoint_id FROM live_checkpoints)
-         )",
+         WHERE round_id IN (SELECT round_id FROM dead_tool_rounds)
+            OR (committed_checkpoint_id IS NOT NULL
+                AND committed_checkpoint_id NOT IN (
+                    SELECT checkpoint_id FROM live_checkpoints
+                ))",
     )
     .execute(&mut **tx)
     .await?;
     let tool_rounds = sqlx::query(
         "DELETE FROM tool_rounds
-         WHERE base_checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints)",
+         WHERE round_id IN (SELECT round_id FROM dead_tool_rounds)",
     )
     .execute(&mut **tx)
     .await?
     .rows_affected() as i64;
     sqlx::query(
         "DELETE FROM runs
-         WHERE base_checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints)
-            OR (head_checkpoint_id IS NOT NULL
-                AND head_checkpoint_id NOT IN (SELECT checkpoint_id FROM live_checkpoints))",
+         WHERE run_id IN (SELECT run_id FROM dead_runs)",
     )
     .execute(&mut **tx)
     .await?;
@@ -555,7 +593,7 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ConversationId, RunId};
+    use crate::model::{CheckpointId, ConversationId, RunId};
     use crate::store::RetentionPolicy;
     use crate::store::Store;
     use std::collections::HashSet;
@@ -568,6 +606,31 @@ mod tests {
     }
 
     use crate::model::{ModelSpec, PreparedRun, PromptSpec, RunAction, RunKind};
+
+    async fn claim_at(
+        store: &Store,
+        conversation: &ConversationId,
+        run_id: &RunId,
+        base: CheckpointId,
+    ) {
+        store
+            .claim_run(&PreparedRun {
+                run_id: run_id.clone(),
+                cursor_request_id: None,
+                conversation_id: conversation.clone(),
+                kind: RunKind::Root,
+                model: ModelSpec::new("test-model"),
+                prompt: PromptSpec {
+                    instructions: String::new(),
+                    tools: Vec::new(),
+                },
+                initial_messages: Vec::new(),
+                action: RunAction::Start,
+                base_checkpoint_id: base,
+            })
+            .await
+            .unwrap();
+    }
 
     #[test]
     fn automatic_vacuum_requires_both_size_and_disk_budgets() {
@@ -660,6 +723,307 @@ mod tests {
                 .await
                 .unwrap();
         assert!(messages.is_empty());
+    }
+
+    #[tokio::test]
+    async fn prunes_dead_run_with_tool_round_on_live_checkpoint() {
+        use crate::model::{
+            CanonicalMessage, Origin, Role, ToolCall, ToolResult, ToolRoundAssistant, ToolRoundId,
+        };
+
+        let (_directory, store) = store().await;
+        let conversation = ConversationId::new("branch-rewind");
+        let root = store.ensure_conversation(&conversation).await.unwrap();
+        let old_run = RunId::new("old-run");
+        claim_at(&store, &conversation, &old_run, root).await;
+
+        let round_base = store
+            .append_checkpoint(
+                &conversation,
+                &old_run,
+                root,
+                &[CanonicalMessage::text(
+                    "old-user",
+                    Role::User,
+                    Origin::User,
+                    "run a tool",
+                )],
+            )
+            .await
+            .unwrap();
+        let old_round = ToolRoundId::new("old-round");
+        store
+            .create_tool_round(
+                &old_round,
+                &old_run,
+                round_base,
+                &ToolRoundAssistant {
+                    text: "calling".into(),
+                    thinking: String::new(),
+                    model_call_id: "old-model-call".into(),
+                    replay_state: None,
+                },
+                &[ToolCall {
+                    index: 0,
+                    call_id: "old-call".into(),
+                    model_call_id: "old-model-call".into(),
+                    name: "Read".into(),
+                    arguments_text: "{}".into(),
+                    arguments: serde_json::json!({}),
+                    argument_error: None,
+                }],
+                None,
+            )
+            .await
+            .unwrap();
+        let dead_head = store
+            .commit_tool_result(
+                &conversation,
+                &old_run,
+                &old_round,
+                &ToolResult {
+                    call_id: "old-call".into(),
+                    content: "result".into(),
+                    is_error: false,
+                    parts: Vec::new(),
+                    image: None,
+                },
+            )
+            .await
+            .unwrap()
+            .checkpoint_id;
+        store
+            .finish_run(&old_run, crate::store::RunStatus::Completed, None, None)
+            .await
+            .unwrap();
+
+        // A later request rewinds to the checkpoint where the old tool round
+        // starts and continues on a fresh branch while the old run's head stays
+        // on the detached branch.
+        let live_run = RunId::new("live-run");
+        claim_at(&store, &conversation, &live_run, round_base).await;
+        let live_round = ToolRoundId::new("live-round");
+        store
+            .create_tool_round(
+                &live_round,
+                &live_run,
+                round_base,
+                &ToolRoundAssistant {
+                    text: "calling".into(),
+                    thinking: String::new(),
+                    model_call_id: "live-model-call".into(),
+                    replay_state: None,
+                },
+                &[
+                    ToolCall {
+                        index: 0,
+                        call_id: "live-call-0".into(),
+                        model_call_id: "live-model-call".into(),
+                        name: "Read".into(),
+                        arguments_text: "{}".into(),
+                        arguments: serde_json::json!({}),
+                        argument_error: None,
+                    },
+                    ToolCall {
+                        index: 1,
+                        call_id: "live-call-1".into(),
+                        model_call_id: "live-model-call".into(),
+                        name: "Read".into(),
+                        arguments_text: "{}".into(),
+                        arguments: serde_json::json!({}),
+                        argument_error: None,
+                    },
+                ],
+                None,
+            )
+            .await
+            .unwrap();
+        let live_head = store
+            .commit_tool_result(
+                &conversation,
+                &live_run,
+                &live_round,
+                &ToolResult {
+                    call_id: "live-call-0".into(),
+                    content: "result".into(),
+                    is_error: false,
+                    parts: Vec::new(),
+                    image: None,
+                },
+            )
+            .await
+            .unwrap()
+            .checkpoint_id;
+
+        store.prune_dead_lineages().await.unwrap();
+
+        let remaining = checkpoint_ids(&store).await;
+        assert!(remaining.contains(&root.0));
+        assert!(remaining.contains(&round_base.0));
+        assert!(remaining.contains(&live_head.0));
+        assert!(!remaining.contains(&dead_head.0));
+        let exists = |query: &'static str, id: String| {
+            let pool = store.pool().clone();
+            async move {
+                sqlx::query_scalar::<_, bool>(query)
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        assert!(
+            !exists(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE run_id = ?)",
+                old_run.0.clone()
+            )
+            .await
+        );
+        assert!(
+            exists(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE run_id = ?)",
+                live_run.0.clone()
+            )
+            .await
+        );
+        assert!(
+            !exists(
+                "SELECT EXISTS(SELECT 1 FROM tool_rounds WHERE round_id = ?)",
+                old_round.0.clone()
+            )
+            .await
+        );
+        assert!(
+            exists(
+                "SELECT EXISTS(SELECT 1 FROM tool_rounds WHERE round_id = ?)",
+                live_round.0.clone()
+            )
+            .await
+        );
+        let live_calls: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM tool_round_calls WHERE round_id = ?")
+                .bind(live_round.as_str())
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(live_calls, 2);
+        let (current, active_run): (i64, Option<String>) = sqlx::query_as(
+            "SELECT current_checkpoint_id, active_run_id FROM conversations WHERE conversation_id = ?",
+        )
+        .bind(conversation.as_str())
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(current, live_head.0);
+        assert_eq!(active_run.as_deref(), Some(live_run.as_str()));
+
+        store.prune_dead_lineages().await.unwrap();
+        assert_eq!(checkpoint_ids(&store).await, remaining);
+    }
+
+    #[tokio::test]
+    async fn prunes_call_committed_to_dead_checkpoint_from_live_round() {
+        use crate::model::{
+            CanonicalMessage, Origin, Role, ToolCall, ToolResult, ToolRoundAssistant, ToolRoundId,
+        };
+
+        let (_directory, store) = store().await;
+        let conversation = ConversationId::new("replaced-history");
+        let root = store.ensure_conversation(&conversation).await.unwrap();
+        let run = RunId::new("run");
+        claim_at(&store, &conversation, &run, root).await;
+        let round = ToolRoundId::new("round");
+        store
+            .create_tool_round(
+                &round,
+                &run,
+                root,
+                &ToolRoundAssistant {
+                    text: "calling".into(),
+                    thinking: String::new(),
+                    model_call_id: "model-call".into(),
+                    replay_state: None,
+                },
+                &[
+                    ToolCall {
+                        index: 0,
+                        call_id: "call-0".into(),
+                        model_call_id: "model-call".into(),
+                        name: "Read".into(),
+                        arguments_text: "{}".into(),
+                        arguments: serde_json::json!({}),
+                        argument_error: None,
+                    },
+                    ToolCall {
+                        index: 1,
+                        call_id: "call-1".into(),
+                        model_call_id: "model-call".into(),
+                        name: "Read".into(),
+                        arguments_text: "{}".into(),
+                        arguments: serde_json::json!({}),
+                        argument_error: None,
+                    },
+                ],
+                None,
+            )
+            .await
+            .unwrap();
+        let dead_checkpoint = store
+            .commit_tool_result(
+                &conversation,
+                &run,
+                &round,
+                &ToolResult {
+                    call_id: "call-0".into(),
+                    content: "result".into(),
+                    is_error: false,
+                    parts: Vec::new(),
+                    image: None,
+                },
+            )
+            .await
+            .unwrap()
+            .checkpoint_id;
+        // History replacement attaches a new head to the root. The round's
+        // base and the run's endpoints stay live while the call's committed
+        // checkpoint sits on the detached branch.
+        let live_head = store
+            .replace_checkpoint(
+                &conversation,
+                &run,
+                dead_checkpoint,
+                &[CanonicalMessage::text(
+                    "compacted",
+                    Role::Assistant,
+                    Origin::Assistant,
+                    "compacted history",
+                )],
+            )
+            .await
+            .unwrap();
+        assert_ne!(dead_checkpoint, live_head);
+
+        store.prune_dead_lineages().await.unwrap();
+
+        let remaining = checkpoint_ids(&store).await;
+        assert!(remaining.contains(&root.0));
+        assert!(remaining.contains(&live_head.0));
+        assert!(!remaining.contains(&dead_checkpoint.0));
+        let round_exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tool_rounds WHERE round_id = ?)")
+                .bind(round.as_str())
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert!(round_exists);
+        let calls: Vec<String> = sqlx::query_scalar(
+            "SELECT call_id FROM tool_round_calls WHERE round_id = ? ORDER BY call_index",
+        )
+        .bind(round.as_str())
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(calls, vec!["call-1".to_owned()]);
     }
 
     #[tokio::test]
