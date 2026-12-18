@@ -1412,6 +1412,7 @@ dependencies = [
  "futures-util",
  "gethostname",
  "hex",
+ "http-body-util",
  "hudsucker",
  "image",
  "include_dir",

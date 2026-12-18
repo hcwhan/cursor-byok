@@ -80,7 +80,12 @@ async fn start_task(
 ) -> io::Result<JoinHandle<()>> {
     use tokio::net::windows::named_pipe::{PipeMode, ServerOptions};
 
-    let Endpoint::Pipe(pipe) = endpoint;
+    let Endpoint::Pipe(pipe) = endpoint else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the Agent Host placeholder requires a Windows named pipe",
+        ));
+    };
     let mut server = ServerOptions::new()
         .pipe_mode(PipeMode::Byte)
         .create(&pipe)?;
@@ -117,7 +122,12 @@ async fn start_task(
     endpoint: Endpoint,
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<JoinHandle<()>> {
-    let Endpoint::Unix(socket) = endpoint;
+    let Endpoint::Unix(socket) = endpoint else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the Agent Host placeholder requires a Unix socket",
+        ));
+    };
     match tokio::time::timeout(
         Duration::from_millis(200),
         tokio::net::UnixStream::connect(&socket),
@@ -188,7 +198,9 @@ fn is_socket(path: &std::path::Path) -> bool {
 
 #[cfg(unix)]
 async fn cleanup(endpoint: Endpoint) -> io::Result<()> {
-    let Endpoint::Unix(socket) = endpoint;
+    let Endpoint::Unix(socket) = endpoint else {
+        return Ok(());
+    };
     if tokio::net::UnixStream::connect(&socket).await.is_err() && is_socket(&socket) {
         std::fs::remove_file(socket)?;
     }
@@ -197,7 +209,9 @@ async fn cleanup(endpoint: Endpoint) -> io::Result<()> {
 
 #[cfg(unix)]
 fn cleanup_sync(endpoint: &Endpoint) {
-    let Endpoint::Unix(socket) = endpoint;
+    let Endpoint::Unix(socket) = endpoint else {
+        return;
+    };
     if std::os::unix::net::UnixStream::connect(socket).is_err() && is_socket(socket) {
         let _ = std::fs::remove_file(socket);
     }

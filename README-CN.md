@@ -49,7 +49,9 @@ API Key 和设置只存在本机。模型流量仍会发往你选择的上游。
 
 新版 Grok Build 的 SSH Agent 在远端运行。接管远端推理需要为相应 SSH 主机配置回环反向转发、公开 CA 和 Node 环境代理；桌面的接管开关控制本机代理，不会改写远端主机配置。
 
-**手机操作 SSH Agent（macOS/Linux 桌面）**：用 OpenSSH 把远端 Agent Host 的 Unix 套接字转发到桌面私有目录（不要绑定 TCP 公网端口）。例如在桌面运行：
+**手机操作 SSH Agent**：把远端 Agent Host 的本地 IPC 端点接到桌面，并登记到 `~/.cursor-byok-v3/ssh-agent-hosts.json`。
+
+macOS/Linux 用 OpenSSH 把远端 Unix 套接字转发到桌面私有目录（只绑定私有 socket，不要暴露到 TCP 公网端口）：
 
 ```bash
 install -d -m 700 "$HOME/.cursor-byok-v3/ssh"
@@ -57,13 +59,23 @@ ssh -NT -o ExitOnForwardFailure=yes \
   -L "$HOME/.cursor-byok-v3/ssh/dev.sock:/home/dev/.grok/agent-host-daemon/daemon.sock" dev
 ```
 
-在 `~/.cursor-byok-v3/ssh-agent-hosts.json` 添加允许手机操作的主机和**准确**工作区路径（`socket` 是桌面绝对路径）：
+在 `~/.cursor-byok-v3/ssh-agent-hosts.json` 中登记允许手机操作的主机和**准确**的远端工作区路径：
 
 ```json
 [{"host":"dev","socket":"/Users/me/.cursor-byok-v3/ssh/dev.sock","workspaces":["/srv/app"]}]
 ```
 
-保持转发连接和远端 Agent Host 运行。配对后的手机可以在这些工作区新建和续聊，选择模式、模型和思考强度；未转发的 SSH 会话仍只读。这条控制连接与上面的推理接管是两回事，要用 BYOK 模型仍需配好远端到桌面的推理转发。
+Windows 上 OpenSSH 不能创建本地 named pipe 或 Unix 套接字监听，使用只绑定回环的 TCP 转发（不要暴露到公网或局域网）：
+
+```powershell
+ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:26511:/home/dev/.grok/agent-host-daemon/daemon.sock dev
+```
+
+```json
+[{"host":"dev","socket":"tcp://127.0.0.1:26511","workspaces":["/srv/app"]}]
+```
+
+如果其他转发工具已经在 Windows 上创建了 named pipe，`socket` 也可以写 `\\\\.\\pipe\\<name>`（JSON 中反斜杠需要转义）。`socket` 接受绝对路径、`\\\\.\\pipe\\<name>`，以及只绑定回环的 `tcp://127.0.0.1:<port>` 或 `tcp://[::1]:<port>`。保持转发连接和远端 Agent Host 运行。配对后的手机可以在这些工作区新建和续聊，选择模式、模型和思考强度；未转发的 SSH 会话仍只读。这条控制连接与上面的推理接管是两回事，要用 BYOK 模型仍需配好远端到桌面的推理转发。
 
 **系统设置 → 缓存补热**默认关闭。开启后，内置供应商通道上已完成、报告缓存读取用量且输入达到 25K token 的接管对话，空闲 15 分钟后最多重放一次最后的推理请求。补热不写聊天历史、不执行工具，但会产生一条独立的模型调用，可能计费。
 

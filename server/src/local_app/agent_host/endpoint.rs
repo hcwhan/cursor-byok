@@ -9,96 +9,11 @@ use std::{
 use serde_json::Value;
 use sqlx::{Connection, Row, SqliteConnection};
 
+pub(super) use crate::agent_ipc::{Endpoint, EndpointState};
 use crate::Result;
-
-#[cfg(windows)]
-use tokio::net::windows::named_pipe::ClientOptions;
-#[cfg(unix)]
-use tokio::net::UnixStream;
 
 const DEFAULT_BACKEND_URL: &str = "https://api2.cursor.sh";
 const REACTIVE_STORAGE_KEY: &str = "src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser";
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Endpoint {
-    #[cfg(unix)]
-    Unix(PathBuf),
-    #[cfg(windows)]
-    Pipe(PathBuf),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EndpointState {
-    Absent,
-    #[cfg_attr(unix, allow(dead_code))]
-    Busy,
-    Other,
-}
-
-pub(super) trait AsyncReadWrite: tokio::io::AsyncRead + tokio::io::AsyncWrite {}
-impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + ?Sized> AsyncReadWrite for T {}
-
-impl Endpoint {
-    pub(super) fn display(&self) -> String {
-        match self {
-            #[cfg(unix)]
-            Self::Unix(path) => path.display().to_string(),
-            #[cfg(windows)]
-            Self::Pipe(path) => path.display().to_string(),
-        }
-    }
-
-    pub(super) async fn connect(&self) -> io::Result<Box<dyn AsyncReadWrite + Unpin + Send>> {
-        #[cfg(unix)]
-        {
-            let Endpoint::Unix(path) = self;
-            Ok(Box::new(UnixStream::connect(path).await?))
-        }
-        #[cfg(windows)]
-        {
-            let Endpoint::Pipe(path) = self;
-            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-            loop {
-                match ClientOptions::new().open(path) {
-                    Ok(client) => return Ok(Box::new(client)),
-                    Err(error)
-                        if self.classify(&error) == EndpointState::Busy
-                            && tokio::time::Instant::now() < deadline =>
-                    {
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-    }
-
-    pub(super) fn classify(&self, error: &io::Error) -> EndpointState {
-        #[cfg(unix)]
-        {
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) {
-                EndpointState::Absent
-            } else {
-                EndpointState::Other
-            }
-        }
-        #[cfg(windows)]
-        {
-            if error.kind() == io::ErrorKind::NotFound {
-                EndpointState::Absent
-            } else if error.raw_os_error()
-                == Some(windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32)
-            {
-                EndpointState::Busy
-            } else {
-                EndpointState::Other
-            }
-        }
-    }
-}
 
 pub(super) fn daemon_roots() -> (Vec<PathBuf>, Vec<String>) {
     let Some(home) = dirs::home_dir() else {

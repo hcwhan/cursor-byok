@@ -336,15 +336,36 @@ impl Sessions {
         let mut configured = BTreeSet::new();
         let mut in_flight = BTreeSet::new();
         let mut probes = FuturesUnordered::new();
+        let mut reported_invalid: BTreeMap<SshHost, String> = BTreeMap::new();
+        let mut reported_probe_failures: BTreeMap<SshHost, String> = BTreeMap::new();
         loop {
             tokio::select! {
                 _ = refresh.tick() => {
-                    configured = self.configured_ssh_hosts().await.into_iter().filter(|host| {
+                    let hosts = self.configured_ssh_hosts().await;
+                    let mut invalid = BTreeMap::new();
+                    for host in &hosts {
+                        if let Err(error) = host.endpoint() {
+                            invalid.insert(host.clone(), error.to_string());
+                        }
+                    }
+                    for (host, error) in &invalid {
+                        if reported_invalid.get(host) != Some(error) {
+                            tracing::warn!(
+                                host = %host.host,
+                                socket = %host.socket.display(),
+                                %error,
+                                "ignoring SSH Agent Host with an invalid endpoint"
+                            );
+                        }
+                    }
+                    reported_invalid = invalid;
+                    configured = hosts.into_iter().filter(|host| {
                         !host.host.is_empty()
                             && !host.workspaces.is_empty()
-                            && host.socket.is_absolute()
+                            && host.endpoint().is_ok()
                             && host.workspaces.iter().all(|path| path.starts_with('/'))
                     }).collect();
+                    reported_probe_failures.retain(|host, _| configured.contains(host));
                     self.ssh_clients.retain(&configured);
                     report.send_if_modified(|overview| {
                         let before = overview.hosts.len();
@@ -362,20 +383,37 @@ impl Sessions {
                     if !configured.contains(&host) {
                         continue;
                     }
-                    if let Ok(sessions) = sessions {
-                        // Keep offline sessions bound to their last SSH host, never to the desktop.
-                        self.ssh_routes.write().extend(
-                            sessions.keys().map(|id| (id.clone(), host.clone())),
-                        );
-                        report.send_if_modified(|overview| {
-                            if overview.hosts.get(&host) == Some(&sessions) {
-                                return false;
+                    match sessions {
+                        Ok(sessions) => {
+                            reported_probe_failures.remove(&host);
+                            // Keep offline sessions bound to their last SSH host, never to the desktop.
+                            self.ssh_routes.write().extend(
+                                sessions.keys().map(|id| (id.clone(), host.clone())),
+                            );
+                            report.send_if_modified(|overview| {
+                                if overview.hosts.get(&host) == Some(&sessions) {
+                                    return false;
+                                }
+                                overview.hosts.insert(host, sessions);
+                                true
+                            });
+                        }
+                        Err(error) => {
+                            let message = error.to_string();
+                            if reported_probe_failures.get(&host).map(String::as_str)
+                                != Some(message.as_str())
+                            {
+                                tracing::warn!(
+                                    host = %host.host,
+                                    socket = %host.socket.display(),
+                                    error = %message,
+                                    "SSH Agent Host probe failed"
+                                );
                             }
-                            overview.hosts.insert(host, sessions);
-                            true
-                        });
-                    } else {
-                        report.send_if_modified(|overview| overview.hosts.remove(&host).is_some());
+                            reported_probe_failures.insert(host.clone(), message);
+                            report
+                                .send_if_modified(|overview| overview.hosts.remove(&host).is_some());
+                        }
                     }
                 }
             }
