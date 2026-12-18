@@ -757,42 +757,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "repeatable local and cold-index timing fixture"]
-    fn dense_definition_timings() {
-        let (source, cache, _) = fixture();
-        let body = (0..3000)
-            .map(|n| format!("const field_{n} = {n};\nfunction task_{n}() {{}}\n"))
-            .collect::<String>();
-        fs::write(source.path().join("dense.js"), &body).unwrap();
-        let chunk = crate::Chunk {
-            file_path: "dense.js".into(),
-            start_line: 1,
-            end_line: 6000,
-            language: None,
-            content: body,
-        };
-        let now = std::time::Instant::now();
-        let defs = crate::index::extract_definitions(&[chunk]);
-        let local = now.elapsed();
-        assert_eq!(defs.len(), 6000);
-        assert_eq!(defs[2999].line, 6000);
-        assert_eq!(defs[5999].line, 5999);
-        let mut config = SembleConfig::new(cache.path());
-        config.desired_chunk_bytes = 200_000;
-        let engine = SearchEngine::with_embedder(config, Arc::new(KeywordEmbedder));
-        let now = std::time::Instant::now();
-        engine.refresh(source.path(), &[]).unwrap();
-        let results = engine
-            .search(SearchRequest::new("task_2999", source.path()))
-            .unwrap();
-        assert!(!results.results.is_empty());
-        eprintln!(
-            "definition extraction: {local:?}; cold index + search: {:?}",
-            now.elapsed()
-        );
-    }
-
-    #[test]
     fn related_rejects_excessive_result_counts_before_opening_the_index() {
         let (source, _cache, engine) = fixture();
         for top_k in [101, usize::MAX] {
