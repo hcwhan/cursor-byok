@@ -104,12 +104,9 @@ jobs:
         working-directory: apps/desktop
         run: npm ci
 
-      # The updater artifacts need TAURI_SIGNING_PRIVATE_KEY, which this
-      # workflow deliberately does not hold: it produces local installers,
-      # not a release. Turn them off rather than fail after the long build.
       - name: Build bundle
         working-directory: apps/desktop
-        run: npm run tauri:build -- ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: npm run tauri:build -- ${{ matrix.args }}
 
       - uses: actions/upload-artifact@v4
         with:

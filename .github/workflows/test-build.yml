@@ -34,7 +34,7 @@ jobs:
           node -e '
             const all = [
               { platform: "windows-x86_64", os: "windows-latest", key: "windows", target: "", args: "--bundles nsis" },
-              { platform: "macos-aarch64", os: "macos-15", key: "macos-arm64", target: "aarch64-apple-darwin", args: "--target aarch64-apple-darwin --bundles app" },
+              { platform: "macos-aarch64", os: "macos-15", key: "macos-arm64", target: "aarch64-apple-darwin", args: "--target aarch64-apple-darwin --bundles dmg" },
               { platform: "linux-x86_64", os: "ubuntu-22.04", key: "linux", target: "", args: "--bundles appimage,deb" },
             ];
             const selected = process.env.SELECTED || "windows";
@@ -91,9 +91,7 @@ jobs:
         shell: bash
         env:
           APPLE_SIGNING_IDENTITY: ${{ contains(matrix.platform, 'macos') && '-' || '' }}
-        run: |
-          printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > "${RUNNER_TEMP}/no-updater.json"
-          npm run tauri -- build ${{ matrix.args }} --config "${RUNNER_TEMP}/no-updater.json"
+        run: npm run tauri -- build ${{ matrix.args }}
 
       - name: Stage Windows test artifacts
         if: matrix.platform == 'windows-x86_64'
@@ -109,9 +107,8 @@ jobs:
         if: contains(matrix.platform, 'macos')
         shell: bash
         run: |
-          version=$(node -p "require('./apps/desktop/package.json').version")
           mkdir -p test-artifacts
-          tar -czf "test-artifacts/cursor-byok-${version}-${{ matrix.platform }}.app.tar.gz" -C "target/${{ matrix.target }}/release/bundle/macos" "Grok BYOK.app"
+          cp target/${{ matrix.target }}/release/bundle/dmg/*.dmg test-artifacts/
           ls -lh test-artifacts
 
       - name: Stage Linux test artifacts

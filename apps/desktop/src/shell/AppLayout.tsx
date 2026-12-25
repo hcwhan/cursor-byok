@@ -14,7 +14,6 @@ import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { flatColorComboChartIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorDataConfigurationIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
-import { useUpdateStore } from "../shared/store/updateStore";
 import { workspaceExtensionNeedsAttention } from "../features/models/workspaceExtension";
 import styles from "./AppLayout.module.scss";
 import { PageActionsTarget } from "./PageActions";
@@ -27,7 +26,6 @@ const keptAlivePages = ["/", "/snapshot", "/calls", "/agent", "/settings", "/har
 
 export function AppLayout() {
   const { busy, cursorHarness, workspaceExtension } = useAppStore();
-  const { availableVersion } = useUpdateStore();
   const location = useLocation();
   const [titleTarget, setTitleTarget] = useState<HTMLDivElement | null>(null);
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
@@ -66,7 +64,6 @@ export function AppLayout() {
               {item.path === "/harness/cursor" && cursorHarness && <span className={styles.menuStatusTag}><StatusBadge tone={cursorHarness.settings_applied?"success":"neutral"}>
                 {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
               </StatusBadge></span>}
-              {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
               {item.path === "/agent" && agentNeedsAttention && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
             </NavLink>
           </div>}

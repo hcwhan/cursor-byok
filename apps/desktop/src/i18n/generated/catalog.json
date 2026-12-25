@@ -58,8 +58,8 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 53,
-          "column": 72
+          "line": 71,
+          "column": 53
         }
       ]
     },
@@ -1082,11 +1082,6 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 123,
           "column": 41
-        },
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 158,
-          "column": 27
         }
       ]
     },
@@ -1537,7 +1532,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 22,
+          "line": 21,
           "column": 80
         },
         {
@@ -1612,20 +1607,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 422,
           "column": 24
-        }
-      ]
-    },
-    "23e49479e15e6770": {
-      "source": "发现新版本 {version}",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 96,
-          "column": 29
         }
       ]
     },
@@ -1802,8 +1783,8 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 154,
-          "column": 13
+          "line": 129,
+          "column": 18
         }
       ]
     },
@@ -2644,7 +2625,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 85,
+          "line": 82,
           "column": 45
         }
       ]
@@ -3041,7 +3022,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 128,
+          "line": 106,
           "column": 17
         }
       ]
@@ -3117,20 +3098,6 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 20,
           "column": 12
-        }
-      ]
-    },
-    "492042ed1fdc29ed": {
-      "source": "版本 {version} 可以安装",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 153,
-          "column": 13
         }
       ]
     },
@@ -3587,7 +3554,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 67,
+          "line": 65,
           "column": 51
         }
       ]
@@ -4016,7 +3983,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 59,
+          "line": 56,
           "column": 40
         }
       ]
@@ -4274,18 +4241,6 @@
         }
       ]
     },
-    "651f274470153a05": {
-      "source": "软件更新",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 151,
-          "column": 18
-        }
-      ]
-    },
     "652ec5d40c29fd6a": {
       "source": "速度 {speed} tokens/s · 首字 {firstText} ms · 总耗时 {duration} ms · 输出 {tokens} tokens{estimated} · 返回：{output}",
       "kind": "template",
@@ -4420,12 +4375,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 139,
+          "line": 117,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 145,
+          "line": 123,
           "column": 16
         }
       ]
@@ -4488,7 +4443,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 44,
+          "line": 42,
           "column": 47
         }
       ]
@@ -4623,18 +4578,6 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 54,
           "column": 76
-        }
-      ]
-    },
-    "6e86570183c3cdd0": {
-      "source": "当前已是最新版本",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 96,
-          "column": 78
         }
       ]
     },
@@ -4861,7 +4804,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 116,
+          "line": 94,
           "column": 17
         }
       ]
@@ -4926,7 +4869,7 @@
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 72,
+          "line": 71,
           "column": 41
         }
       ]
@@ -5207,20 +5150,6 @@
         }
       ]
     },
-    "7d9f043f8f7ab45c": {
-      "source": "发现新版本 {version}，可在设置中安装",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "App.tsx",
-          "line": 71,
-          "column": 21
-        }
-      ]
-    },
     "7e0891860c9e6374": {
       "source": "TAB 服务地址不能为空",
       "kind": "text",
@@ -5266,18 +5195,6 @@
           "file": "features/models/CursorGates.tsx",
           "line": 21,
           "column": 121
-        }
-      ]
-    },
-    "7f68ebad19ba6bcd": {
-      "source": "检查更新",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 162,
-          "column": 37
         }
       ]
     },
@@ -5429,7 +5346,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 37,
+          "line": 35,
           "column": 47
         }
       ]
@@ -5483,12 +5400,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 115,
+          "line": 93,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 121,
+          "line": 99,
           "column": 16
         }
       ]
@@ -5601,7 +5518,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 42,
+          "line": 40,
           "column": 44
         }
       ]
@@ -5635,7 +5552,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 72,
+          "line": 69,
           "column": 25
         }
       ]
@@ -5869,7 +5786,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 39,
+          "line": 37,
           "column": 29
         }
       ]
@@ -6001,7 +5918,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 36,
+          "line": 34,
           "column": 39
         }
       ]
@@ -6059,20 +5976,6 @@
         }
       ]
     },
-    "92e26b27d5ea8f0e": {
-      "source": "检查更新失败：{error}",
-      "kind": "template",
-      "placeholders": [
-        "error"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 99,
-          "column": 15
-        }
-      ]
-    },
     "9305c0e13642cab4": {
       "source": "未接管",
       "kind": "text",
@@ -6085,7 +5988,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 67,
+          "line": 65,
           "column": 62
         }
       ]
@@ -6493,7 +6396,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 72,
+          "line": 69,
           "column": 40
         }
       ]
@@ -6717,7 +6620,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 112,
+          "line": 90,
           "column": 29
         }
       ]
@@ -6729,12 +6632,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 127,
+          "line": 105,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 133,
+          "line": 111,
           "column": 16
         }
       ]
@@ -7128,20 +7031,6 @@
         }
       ]
     },
-    "a80b53f8848e6d27": {
-      "source": "安装更新失败：{error}",
-      "kind": "template",
-      "placeholders": [
-        "error"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 108,
-          "column": 15
-        }
-      ]
-    },
     "a81f09868b60270c": {
       "source": "从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。",
       "kind": "text",
@@ -7318,7 +7207,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 59,
+          "line": 56,
           "column": 25
         }
       ]
@@ -7332,18 +7221,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 164,
           "column": 136
-        }
-      ]
-    },
-    "ac69f68b7010ec79": {
-      "source": "下载并安装",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 158,
-          "column": 39
         }
       ]
     },
@@ -7414,7 +7291,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 140,
+          "line": 118,
           "column": 17
         }
       ]
@@ -7441,12 +7318,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 82,
+          "line": 79,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 82,
+          "line": 79,
           "column": 125
         }
       ]
@@ -7754,7 +7631,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 85,
+          "line": 82,
           "column": 25
         }
       ]
@@ -9136,7 +9013,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 50,
+          "line": 48,
           "column": 54
         }
       ]
@@ -9523,7 +9400,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 41,
+          "line": 39,
           "column": 29
         }
       ]
@@ -9710,7 +9587,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 38,
+          "line": 36,
           "column": 44
         }
       ]
@@ -10494,7 +10371,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 43,
+          "line": 41,
           "column": 46
         }
       ]
@@ -10688,11 +10565,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 126,
           "column": 19
-        },
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 162,
-          "column": 25
         }
       ]
     },

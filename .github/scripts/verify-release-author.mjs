@@ -1,4 +1,4 @@
-//! Decides whether a tag-push actor may publish a signed desktop GitHub Release.
+//! Decides whether a tag-push actor may publish a desktop GitHub Release.
 
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";

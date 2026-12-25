@@ -19,7 +19,6 @@ jobs:
     outputs:
       should_publish: ${{ steps.release.outputs.should_publish }}
       version: ${{ steps.version.outputs.version }}
-      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,16 +28,6 @@ jobs:
         env:
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: node .github/scripts/verify-release-author.mjs
-
-      - name: Verify updater signing key
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        shell: bash
-        run: |
-          if [[ -z "${TAURI_SIGNING_PRIVATE_KEY}" ]]; then
-            echo "TAURI_SIGNING_PRIVATE_KEY is not configured" >&2
-            exit 1
-          fi
 
       - name: Read and verify app version
         id: version
@@ -59,10 +48,9 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Read the release notes
-        id: notes
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: node .github/scripts/release-notes.mjs "${VERSION}"
+        run: node .github/scripts/release-notes.mjs "${VERSION}" release-notes.md
 
       - name: Check whether this version is already published
         id: release
@@ -77,6 +65,19 @@ jobs:
             echo "should_publish=false" >> "${GITHUB_OUTPUT}"
           else
             echo "should_publish=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Create draft release
+        if: steps.release.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            gh release edit "v${VERSION}" --draft=true --prerelease=false --title "Cursor BYOK v${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "v${VERSION}" --draft --verify-tag --prerelease=false --title "Cursor BYOK v${VERSION}" --notes-file release-notes.md
           fi
 
   publish:
@@ -97,11 +98,11 @@ jobs:
             target: ""
           - platform: macos-aarch64
             os: macos-15
-            args: "--target aarch64-apple-darwin"
+            args: "--target aarch64-apple-darwin --bundles dmg"
             target: aarch64-apple-darwin
           - platform: macos-x86_64
             os: macos-15-intel
-            args: "--target x86_64-apple-darwin"
+            args: "--target x86_64-apple-darwin --bundles dmg"
             target: x86_64-apple-darwin
 
     runs-on: ${{ matrix.os }}
@@ -135,72 +136,62 @@ jobs:
         working-directory: apps/desktop
         run: npm ci
 
-      - uses: tauri-apps/tauri-action@v1
+      - name: Build desktop bundles
+        working-directory: apps/desktop
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ contains(matrix.platform, 'macos') && '-' || '' }}
-        with:
-          projectPath: apps/desktop
-          tagName: v__VERSION__
-          releaseName: Cursor BYOK v__VERSION__
-          releaseBody: ${{ needs.prepare.outputs.notes }}
-          releaseDraft: true
-          prerelease: false
-          uploadUpdaterJson: true
-          args: ${{ matrix.args }}
+        run: npm run tauri:build -- ${{ matrix.args }}
 
-      - name: Package legacy Linux updater asset
-        if: matrix.platform == 'linux-x86_64'
-        shell: bash
+      - name: Upload platform packages
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+        shell: bash
         run: |
-          mkdir -p legacy-update
-          tar -czf "legacy-update/cursor-byok-${VERSION}-linux-amd64.tar.gz" -C target/release cursor-byok-desktop
+          shopt -s nullglob
+          case "${PLATFORM}" in
+            linux-x86_64)
+              packages=(target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/appimage/*.AppImage)
+              ;;
+            windows-x86_64)
+              packages=(target/release/bundle/nsis/*-setup.exe)
+              ;;
+            macos-aarch64|macos-x86_64)
+              packages=("target/${TARGET}/release/bundle/dmg/"*.dmg)
+              ;;
+            *)
+              echo "Unsupported release platform: ${PLATFORM}" >&2
+              exit 1
+              ;;
+          esac
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "No release packages found for ${PLATFORM}" >&2
+            exit 1
+          fi
+          printf 'Uploading release packages:\n%s\n' "${packages[@]}"
+          gh release upload "v${VERSION}" "${packages[@]}" --clobber
 
-      - name: Package and sign legacy Windows updater asset
+      - name: Package Windows portable archive
         if: matrix.platform == 'windows-x86_64'
         shell: pwsh
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          New-Item -ItemType Directory -Force legacy-update | Out-Null
-          $asset = "legacy-update/cursor-byok-$env:VERSION-windows-amd64.zip"
+          New-Item -ItemType Directory -Force portable | Out-Null
+          $asset = "portable/cursor-byok-$env:VERSION-windows-amd64-portable.zip"
           Compress-Archive -LiteralPath target/release/cursor-byok-desktop.exe -DestinationPath $asset
-          Push-Location apps/desktop
-          npm exec tauri signer sign -- "../../$asset"
-          Pop-Location
           $entries = @(tar -tf $asset)
           if ($entries.Count -ne 1 -or [System.IO.Path]::GetFileName($entries[0]) -ne 'cursor-byok-desktop.exe') {
-            throw "Windows updater archive must contain only cursor-byok-desktop.exe"
+            throw "Windows portable archive must contain only cursor-byok-desktop.exe"
           }
-          if (!(Test-Path "$asset.sig")) {
-            throw "Windows updater archive signature was not generated"
-          }
-
-      - name: Package legacy macOS updater asset
-        if: contains(matrix.platform, 'macos')
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p legacy-update
-          archive=$(find "target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app.tar.gz' -print -quit)
-          test -n "${archive}"
-          legacy_platform=macos-arm64
-          if [[ "${{ matrix.platform }}" = "macos-x86_64" ]]; then
-            legacy_platform=macos-amd64
-          fi
-          cp "${archive}" "legacy-update/cursor-byok-${VERSION}-${legacy_platform}.tar.gz"
 
       - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'windows-x86_64'
         with:
-          name: legacy-update-${{ matrix.platform }}
-          path: legacy-update/*
+          name: windows-portable
+          path: portable/*
           if-no-files-found: error
 
   workspace_symbols:
@@ -221,76 +212,19 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: legacy-update-*
-          path: legacy-update
-          merge-multiple: true
+          name: windows-portable
+          path: portable
 
       - uses: actions/download-artifact@v4
         with:
           name: byok-workspace-symbols-vsix
           path: vsix
 
-      - name: Generate legacy update manifest
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          NOTES: ${{ needs.prepare.outputs.notes }}
-        run: |
-          node .github/scripts/generate-legacy-update.mjs \
-            --version "${VERSION}" \
-            --repository "${GITHUB_REPOSITORY}" \
-            --assets-dir legacy-update \
-            --output legacy-update/update.json \
-            --notes "${NOTES}"
-
-      - name: Generate signed Windows portable update manifest
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          asset="cursor-byok-${VERSION}-windows-amd64.zip"
-          test -f "legacy-update/${asset}"
-          test -f "legacy-update/${asset}.sig"
-          node .github/scripts/generate-portable-update.mjs \
-            --version "${VERSION}" \
-            --repository "${GITHUB_REPOSITORY}" \
-            --asset "${asset}" \
-            --signature "legacy-update/${asset}.sig" \
-            --output legacy-update/portable-latest.json
-
-      - name: Normalize Tauri updater download URLs
+      - name: Upload Windows portable package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p tauri-update
-          release_id=$(
-            gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              --jq ".[] | select(.tag_name == \"v${VERSION}\") | .id"
-          )
-          test -n "${release_id}"
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}" > tauri-update/release.json
-          asset_id=$(node -p 'require("./tauri-update/release.json").assets.find(({ name }) => name === "latest.json")?.id ?? ""')
-          test -n "${asset_id}"
-          gh api \
-            -H "Accept: application/octet-stream" \
-            "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" \
-            > tauri-update/latest.json
-          node .github/scripts/normalize-tauri-update.mjs \
-            --manifest tauri-update/latest.json \
-            --release tauri-update/release.json \
-            --repository "${GITHUB_REPOSITORY}" \
-            --version "${VERSION}"
-
-      - name: Upload normalized Tauri updater manifest
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: gh release upload "v${VERSION}" tauri-update/latest.json --clobber
-
-      - name: Upload legacy updater assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: gh release upload "v${VERSION}" legacy-update/* --clobber
+        run: gh release upload "v${VERSION}" portable/* --clobber
 
       - name: Package browser DevTools extension
         env:
@@ -314,12 +248,33 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: gh release upload "v${VERSION}" browser-ext/grok-build-devtools-browser-*.zip browser-ext/grok-build-devtools-browser-*.zip.sha256 --clobber
 
+      - name: Remove forbidden update assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          forbidden='(\.app$|\.app\.tar\.gz$|\.AppImage\.tar\.gz$|\.nsis\.zip$|\.msi\.zip$|\.sig$|^latest\.json$|^update\.json$|^portable-latest\.json$)'
+          assets=$(gh release view "v${VERSION}" --json assets --jq '.assets[].name')
+          while IFS= read -r asset; do
+            [ -z "${asset}" ] && continue
+            if [[ "${asset}" =~ ${forbidden} ]]; then
+              echo "Removing forbidden release asset: ${asset}"
+              gh release delete-asset "v${VERSION}" "${asset}" --yes
+            fi
+          done <<< "${assets}"
+          remaining=$(gh release view "v${VERSION}" --json assets --jq '.assets[].name')
+          if grep -Eq "${forbidden}" <<< "${remaining}"; then
+            echo "Forbidden release assets remain:" >&2
+            grep -E "${forbidden}" <<< "${remaining}" >&2
+            exit 1
+          fi
+
       - name: Publish the completed release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        # tauri-action keeps the body of a draft left by an earlier attempt, so
-        # the notes are written again here.
+        # A rerun may reuse a draft, so refresh its body from the checked notes.
         run: |
           node .github/scripts/release-notes.mjs "${VERSION}" release-notes.md
           gh release edit "v${VERSION}" --draft=false --latest --notes-file release-notes.md

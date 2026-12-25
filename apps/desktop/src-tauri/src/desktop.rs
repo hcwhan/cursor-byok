@@ -257,11 +257,7 @@ pub fn run() -> ExitCode {
     let started_by_autostart = std::env::args_os().any(|arg| arg == AUTOSTART_ARG);
 
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![
-            open_terminal_with_command,
-            crate::update::check_portable_update,
-            crate::update::install_portable_update,
-        ])
+        .invoke_handler(tauri::generate_handler![open_terminal_with_command,])
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
                 let _ = open_main_window(app);
@@ -269,8 +265,6 @@ pub fn run() -> ExitCode {
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             app.handle().plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -340,7 +334,6 @@ pub fn run() -> ExitCode {
             tray::create(app)?;
             #[cfg(target_os = "macos")]
             install_quit_menu(app.handle())?;
-            crate::update::signal_ready_if_requested()?;
             Ok(())
         })
         .build(tauri::generate_context!());

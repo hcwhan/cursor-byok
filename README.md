@@ -32,7 +32,7 @@ API Key 和设置只存在本机。模型流量仍会发往你选择的上游。
 - **Agent 循环：** 工具调用、Skills、MCP、子代理、多轮对话。
 - **本地存储：** SQLite 检查点、启动时清理死血统、单文件设备迁移导出。
 - **管理界面：** 模型编辑、连接测试、用量与缓存、插件与系统设置。
-- **桌面应用：** macOS / Windows / Linux，支持应用内更新，更新通道指向本仓库的 GitHub Releases。
+- **桌面应用：** macOS / Windows / Linux，安装包通过本仓库的 GitHub Releases 发布。
 
 ## 快速开始
 
@@ -195,7 +195,7 @@ make check            # 本地仓库门禁；CI 还运行依赖安全审计
 
 cursor-byok 由 [leookun](https://github.com/leookun) 在 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 创建。该仓库已于 **2026 年 10 月归档**。
 
-**本仓库是后续维护点：** 修复、供应商支持、存储与瘦身、更新签名、GitHub Release 都在 [zkldwxz/cursor-byok](https://github.com/zkldwxz/cursor-byok) 发布。安装包和 `latest.json` / `update.json` 指向这里。
+**本仓库是后续维护点：** 修复、供应商支持、存储与瘦身、安装包发布都在 [zkldwxz/cursor-byok](https://github.com/zkldwxz/cursor-byok) 进行。
 
 原仓库的 MIT 代码仍是基础。致谢原作者和上游贡献者；本仓库在那棵提交树上继续维护。
 
