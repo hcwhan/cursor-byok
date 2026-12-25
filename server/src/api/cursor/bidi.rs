@@ -49,6 +49,13 @@ impl DecodedAppend {
         request.conversation_id.as_deref()
     }
 
+    pub fn is_client_heartbeat(&self) -> bool {
+        matches!(
+            self.message.message.as_ref(),
+            Some(agent::agent_client_message::Message::ClientHeartbeat(_))
+        )
+    }
+
     pub fn is_background_task_completion(&self) -> bool {
         let Some(agent::agent_client_message::Message::RunRequest(request)) =
             self.message.message.as_ref()
@@ -199,10 +206,7 @@ pub async fn append(
     if let Some(parent) = parent {
         handle.set_parent(parent)?;
     }
-    if matches!(
-        request.message.message.as_ref(),
-        Some(agent::agent_client_message::Message::ClientHeartbeat(_))
-    ) {
+    if request.is_client_heartbeat() {
         handle.emit(&events::heartbeat())?;
     }
     handle

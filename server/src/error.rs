@@ -23,6 +23,10 @@ pub enum Error {
     Cancelled,
     #[error("run not found: {0}")]
     RunNotFound(String),
+    #[error("BidiAppend route wait timed out for request {request_id} (seqno {seqno})")]
+    RouteWaitTimeout { request_id: String, seqno: i64 },
+    #[error("Cursor RunSSE did not receive its first BidiAppend for request {0}. Retry or resume the conversation.")]
+    RunSseWaitTimeout(String),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("database migration error: {0}")]
@@ -50,6 +54,9 @@ impl IntoResponse for Error {
                 StatusCode::BAD_REQUEST
             }
             Self::RunNotFound(_) => StatusCode::NOT_FOUND,
+            Self::RouteWaitTimeout { .. } | Self::RunSseWaitTimeout(_) => {
+                StatusCode::GATEWAY_TIMEOUT
+            }
             Self::Provider(_) | Self::ProviderRefusal(_) | Self::Http(_) => StatusCode::BAD_GATEWAY,
             Self::Cancelled => StatusCode::CONFLICT,
             Self::Store(_)
@@ -66,6 +73,7 @@ impl IntoResponse for Error {
             StatusCode::NOT_FOUND => "not_found",
             StatusCode::CONFLICT => "aborted",
             StatusCode::BAD_GATEWAY => "unavailable",
+            StatusCode::GATEWAY_TIMEOUT => "deadline_exceeded",
             _ => "internal",
         };
         (

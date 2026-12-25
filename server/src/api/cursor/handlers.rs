@@ -224,15 +224,13 @@ async fn run_sse_handler(
     body: Bytes,
 ) -> Result<Response<Body>> {
     let request: agent::BidiRequestId = connect::decode_unary(&body)?;
-    let Ok(route) =
-        tokio::time::timeout(route_wait_timeout, registry.wait_route(&request.request_id)).await
-    else {
-        let mut response = Response::new(Body::from(
-            "Cursor RunSSE did not receive its first BidiAppend. Retry or resume the conversation.",
-        ));
-        *response.status_mut() = StatusCode::GATEWAY_TIMEOUT;
-        return Ok(response);
-    };
+    let route =
+        match tokio::time::timeout(route_wait_timeout, registry.wait_route(&request.request_id))
+            .await
+        {
+            Ok(route) => route,
+            Err(_) => return Err(crate::Error::RunSseWaitTimeout(request.request_id)),
+        };
     let trace = registry.trace(&request.request_id);
     trace.resume();
     trace.request(
@@ -250,6 +248,9 @@ async fn run_sse_handler(
                 Request::from_parts(parts, Body::from(body)),
             )
             .await?;
+            registry
+                .mark_upstream_attached(&request.request_id, generation)
+                .await;
             Ok(run_sse::upstream(
                 registry,
                 request.request_id,
@@ -307,34 +308,73 @@ async fn bidi_handler(
         // A tiny follow-up append (such as `ClientHeartbeat` at seqno >= 1) can
         // finish uploading before a large seqno=0 `RunRequest` with screenshots
         // over a remote link; wait for seqno=0 to establish the route instead of
-        // aborting the turn with 400.
-        match tokio::time::timeout(route_wait_timeout, registry.wait_route(&decoded.request_id))
-            .await
+        // aborting the turn with 400. A closed route wakes the waiter so
+        // messages for finished runs do not hold the request for the full wait.
+        match tokio::time::timeout(
+            route_wait_timeout,
+            registry.wait_route_or_closed(&decoded.request_id),
+        )
+        .await
         {
-            Ok(crate::cursor::transport::TransportRoute::Local) => true,
-            Ok(crate::cursor::transport::TransportRoute::Upstream(_)) => false,
-            Err(_) => {
+            Ok(crate::cursor::transport::RouteWait::Local) => true,
+            Ok(crate::cursor::transport::RouteWait::Upstream(_)) => false,
+            Ok(crate::cursor::transport::RouteWait::Closed) => {
                 trace.resume();
+                if decoded.is_client_heartbeat() {
+                    trace.request(
+                        "bidi_request",
+                        body.clone(),
+                        trace_outcome(trace_metadata, true, "closed_heartbeat", None),
+                    );
+                    return Ok(empty_bidi_response());
+                }
+                let error = crate::Error::RunNotFound(decoded.request_id.clone());
                 trace.request(
                     "bidi_request",
                     body.clone(),
-                    trace_outcome(trace_metadata, false, "missing_transport", None),
+                    trace_outcome(
+                        trace_metadata,
+                        false,
+                        "closed_transport",
+                        Some(error.to_string()),
+                    ),
                 );
-                return Err(crate::Error::Protocol(
-                    "first BidiAppend message must select a model".into(),
-                ));
+                return Err(error);
+            }
+            Err(_) => {
+                trace.resume();
+                let error = crate::Error::RouteWaitTimeout {
+                    request_id: decoded.request_id.clone(),
+                    seqno: decoded.seqno,
+                };
+                trace.request(
+                    "bidi_request",
+                    body.clone(),
+                    trace_outcome(
+                        trace_metadata,
+                        false,
+                        "route_wait_timeout",
+                        Some(error.to_string()),
+                    ),
+                );
+                return Err(error);
             }
         }
     } else {
         trace.resume();
+        registry.mark_closed(&decoded.request_id);
+        let error = crate::Error::Protocol("first BidiAppend message must select a model".into());
         trace.request(
             "bidi_request",
             body.clone(),
-            trace_outcome(trace_metadata, false, "missing_transport", None),
+            trace_outcome(
+                trace_metadata,
+                false,
+                "missing_model",
+                Some(error.to_string()),
+            ),
         );
-        return Err(crate::Error::Protocol(
-            "first BidiAppend message must select a model".into(),
-        ));
+        return Err(error);
     };
     if first_model.is_some() {
         trace.begin(
@@ -350,19 +390,41 @@ async fn bidi_handler(
         trace.resume();
     }
     if !local {
-        if first_model.is_some() {
-            registry.mark_upstream(&decoded.request_id).await;
-        }
-        trace.request(
-            "bidi_request",
-            body.clone(),
-            trace_outcome(trace_metadata, true, "upstream", None),
-        );
-        return proxy::forward(
+        let marked_generation = if first_model.is_some() {
+            Some(registry.mark_upstream(&decoded.request_id).await)
+        } else {
+            None
+        };
+        let traced_body = (!trace.is_disabled()).then(|| body.clone());
+        let response = proxy::forward(
             Extension(proxy),
             Request::from_parts(parts, Body::from(body)),
         )
         .await;
+        let (accepted, route_outcome, error) = match &response {
+            Ok(response) if response.status().is_success() => (true, "upstream", None),
+            Ok(response) => (
+                false,
+                "upstream_rejected",
+                Some(format!("upstream returned HTTP {}", response.status())),
+            ),
+            Err(error) => (false, "upstream_error", Some(error.to_string())),
+        };
+        if !accepted {
+            if let Some(generation) = marked_generation {
+                registry
+                    .release_upstream(&decoded.request_id, generation)
+                    .await;
+            }
+        }
+        if let Some(body) = traced_body {
+            trace.request(
+                "bidi_request",
+                body,
+                trace_outcome(trace_metadata, accepted, route_outcome, error),
+            );
+        }
+        return response;
     }
     let parent = match parent_headers(&parts.headers) {
         Ok(parent) => parent,
@@ -416,13 +478,17 @@ async fn bidi_handler(
             return Err(error);
         }
     }
-    let mut response = Response::new(axum::body::Body::empty());
+    Ok(empty_bidi_response())
+}
+
+fn empty_bidi_response() -> Response<Body> {
+    let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::OK;
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/proto"),
     );
-    Ok(response)
+    response
 }
 
 fn trace_outcome(
@@ -790,6 +856,11 @@ mod routing_tests {
         .expect("RunSSE cannot wait forever")
         .unwrap();
         assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("deadline_exceeded"), "{text}");
+        assert!(text.contains("first BidiAppend"), "{text}");
+        assert!(text.contains("first-append-did-not-arrive"), "{text}");
     }
 
     #[tokio::test]
@@ -1013,5 +1084,536 @@ mod routing_tests {
         .expect("seqno=0 without model must not wait")
         .unwrap();
         assert_eq!(bad_response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    async fn wait_for_route_waiter(registry: &TransportRegistry) {
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while registry.route_waiters() == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("route waiter must enter the registry wait");
+    }
+
+    async fn bidi_routing_app(
+        upstream: Router,
+        route_wait_timeout: std::time::Duration,
+    ) -> (
+        Router,
+        TransportRegistry,
+        tokio::task::JoinHandle<()>,
+        tempfile::TempDir,
+    ) {
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let task = tokio::spawn(async move { axum::serve(socket, upstream).await.unwrap() });
+        let (app, registry, temp) =
+            bidi_routing_app_with_url(format!("http://{addr}"), route_wait_timeout).await;
+        (app, registry, task, temp)
+    }
+
+    async fn bidi_routing_app_with_url(
+        upstream_url: String,
+        route_wait_timeout: std::time::Duration,
+    ) -> (Router, TransportRegistry, tempfile::TempDir) {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let proxy = CursorProxy::testing(crate::network::NetworkClients::new(store), upstream_url);
+        let app = router_with_proxy_timeout(
+            registry.clone(),
+            proxy,
+            knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap(),
+            route_wait_timeout,
+        );
+        (app, registry, temp)
+    }
+
+    fn heartbeat_message() -> agent::AgentClientMessage {
+        agent::AgentClientMessage {
+            message: Some(agent::agent_client_message::Message::ClientHeartbeat(
+                agent::ClientHeartbeat {},
+            )),
+        }
+    }
+
+    fn run_request_message(model: &str) -> agent::AgentClientMessage {
+        agent::AgentClientMessage {
+            message: Some(agent::agent_client_message::Message::RunRequest(
+                agent::AgentRunRequest {
+                    conversation_id: Some("conv-routing".into()),
+                    requested_model: Some(agent::RequestedModel {
+                        model_id: model.into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )),
+        }
+    }
+
+    fn bidi_append(
+        request_id: &str,
+        seqno: i64,
+        message: agent::AgentClientMessage,
+    ) -> ai::BidiAppendRequest {
+        ai::BidiAppendRequest {
+            data: String::new(),
+            request_id: Some(ai::BidiRequestId {
+                request_id: request_id.into(),
+            }),
+            append_seqno: seqno,
+            data_binary: message.encode_to_vec(),
+        }
+    }
+
+    async fn post_bidi(app: &Router, append: &ai::BidiAppendRequest) -> Response<Body> {
+        app.clone()
+            .oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .body(Body::from(append.encode_to_vec()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn closed_local_run_heartbeat_is_acknowledged_without_waiting() {
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            Router::new().fallback(|| async { StatusCode::IM_A_TEAPOT }),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "closed-local-heartbeat";
+        let run = post_bidi(
+            &app,
+            &bidi_append(
+                request_id,
+                0,
+                run_request_message("byok-ff8d2b90-0156-41ec-a2e3-06741280209a"),
+            ),
+        )
+        .await;
+        assert_eq!(run.status(), StatusCode::OK);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while registry.local(request_id).await.is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "local transport must close after the unavailable model run fails"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let heartbeat = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            post_bidi(&app, &bidi_append(request_id, 1, heartbeat_message())),
+        )
+        .await
+        .expect("heartbeat for a closed local run must not wait for the route timeout");
+        assert_eq!(heartbeat.status(), StatusCode::OK);
+        assert!(registry.local(request_id).await.is_none());
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn closed_upstream_run_heartbeat_is_acknowledged_without_waiting() {
+        let forwards = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new().fallback({
+            let forwards = forwards.clone();
+            move || {
+                let forwards = forwards.clone();
+                async move {
+                    forwards.fetch_add(1, Ordering::Relaxed);
+                    StatusCode::OK
+                }
+            }
+        });
+        let (app, registry, upstream_task, _temp) =
+            bidi_routing_app(upstream, std::time::Duration::from_secs(5)).await;
+        let request_id = "closed-upstream-heartbeat";
+        let run = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(run.status(), StatusCode::OK);
+        assert!(registry.upstream(request_id).await);
+
+        let sse = app
+            .clone()
+            .oneshot(
+                Request::post("/agent.v1.AgentService/RunSSE")
+                    .body(Body::from(
+                        agent::BidiRequestId {
+                            request_id: request_id.into(),
+                        }
+                        .encode_to_vec(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sse.status(), StatusCode::OK);
+        let _ = to_bytes(sse.into_body(), 1024).await.unwrap();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while registry.upstream(request_id).await {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "upstream route must close when the SSE stream finishes"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+
+        let forwards_before = forwards.load(Ordering::Relaxed);
+        let heartbeat = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            post_bidi(&app, &bidi_append(request_id, 1, heartbeat_message())),
+        )
+        .await
+        .expect("heartbeat for a closed upstream run must not wait for the route timeout");
+        assert_eq!(heartbeat.status(), StatusCode::OK);
+        assert_eq!(
+            forwards.load(Ordering::Relaxed),
+            forwards_before,
+            "closed upstream heartbeat must not be forwarded"
+        );
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn rejected_first_append_wakes_a_waiting_heartbeat() {
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            Router::new().fallback(|| async { StatusCode::OK }),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "rejected-first-append";
+        let waiter = tokio::spawn({
+            let app = app.clone();
+            let append = bidi_append(request_id, 1, heartbeat_message());
+            async move { post_bidi(&app, &append).await }
+        });
+        wait_for_route_waiter(&registry).await;
+
+        let rejected = post_bidi(&app, &bidi_append(request_id, 0, heartbeat_message())).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let response = tokio::time::timeout(std::time::Duration::from_millis(500), waiter)
+            .await
+            .expect("waiting heartbeat must wake when seqno=0 is rejected")
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn route_wait_timeout_reports_deadline_without_model_wording() {
+        let (app, _registry, upstream_task, _temp) = bidi_routing_app(
+            Router::new().fallback(|| async { StatusCode::OK }),
+            std::time::Duration::from_millis(120),
+        )
+        .await;
+        let response = post_bidi(
+            &app,
+            &bidi_append("orphan-heartbeat", 1, heartbeat_message()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("deadline_exceeded"), "{text}");
+        assert!(text.contains("route wait timed out"), "{text}");
+        assert!(!text.contains("select a model"), "{text}");
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn closed_route_rejects_non_heartbeat_with_run_not_found() {
+        let (app, _registry, upstream_task, _temp) = bidi_routing_app(
+            Router::new().fallback(|| async { StatusCode::OK }),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "closed-non-heartbeat";
+        let rejected = post_bidi(&app, &bidi_append(request_id, 0, heartbeat_message())).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let message = agent::AgentClientMessage {
+            message: Some(
+                agent::agent_client_message::Message::ExecClientControlMessage(Default::default()),
+            ),
+        };
+        let response = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            post_bidi(&app, &bidi_append(request_id, 2, message)),
+        )
+        .await
+        .expect("closed non-heartbeat must not wait for the route timeout");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn new_run_for_the_same_request_id_replaces_a_closed_route() {
+        let forwards = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new().fallback({
+            let forwards = forwards.clone();
+            move || {
+                let forwards = forwards.clone();
+                async move {
+                    forwards.fetch_add(1, Ordering::Relaxed);
+                    StatusCode::OK
+                }
+            }
+        });
+        let (app, registry, upstream_task, _temp) =
+            bidi_routing_app(upstream, std::time::Duration::from_secs(5)).await;
+        let request_id = "reused-after-close";
+        let rejected = post_bidi(&app, &bidi_append(request_id, 0, heartbeat_message())).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let run = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(run.status(), StatusCode::OK);
+        assert!(registry.upstream(request_id).await);
+
+        let forwards_before = forwards.load(Ordering::Relaxed);
+        let heartbeat = post_bidi(&app, &bidi_append(request_id, 1, heartbeat_message())).await;
+        assert_eq!(heartbeat.status(), StatusCode::OK);
+        assert_eq!(forwards.load(Ordering::Relaxed), forwards_before + 1);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn reused_request_id_out_of_order_heartbeat_waits_for_new_route() {
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            Router::new().fallback(|| async { StatusCode::OK }),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "reused-out-of-order-heartbeat";
+        let rejected = post_bidi(&app, &bidi_append(request_id, 0, heartbeat_message())).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let sse_waiter = tokio::spawn({
+            let app = app.clone();
+            let body = Body::from(
+                agent::BidiRequestId {
+                    request_id: request_id.into(),
+                }
+                .encode_to_vec(),
+            );
+            async move {
+                app.oneshot(
+                    Request::post("/agent.v1.AgentService/RunSSE")
+                        .body(body)
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        });
+        wait_for_route_waiter(&registry).await;
+
+        let mut heartbeat = tokio::spawn({
+            let app = app.clone();
+            let append = bidi_append(request_id, 1, heartbeat_message());
+            async move { post_bidi(&app, &append).await }
+        });
+        let early =
+            tokio::time::timeout(std::time::Duration::from_millis(150), &mut heartbeat).await;
+        assert!(
+            early.is_err(),
+            "out-of-order heartbeat for a reused request_id must wait for the new route"
+        );
+
+        let run = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(run.status(), StatusCode::OK);
+        assert!(registry.upstream(request_id).await);
+
+        let heartbeat_response = tokio::time::timeout(std::time::Duration::from_secs(1), heartbeat)
+            .await
+            .expect("heartbeat must unblock once the new route arrives")
+            .unwrap();
+        assert_eq!(heartbeat_response.status(), StatusCode::OK);
+
+        let sse = tokio::time::timeout(std::time::Duration::from_secs(1), sse_waiter)
+            .await
+            .expect("RunSSE must attach to the new route")
+            .unwrap();
+        assert_eq!(sse.status(), StatusCode::OK);
+        let _ = to_bytes(sse.into_body(), 1024).await.unwrap();
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn run_sse_keeps_waiting_through_a_closed_route_until_the_new_route_arrives() {
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            Router::new().fallback(|| async { StatusCode::OK }),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "resumed-after-close";
+        let rejected = post_bidi(&app, &bidi_append(request_id, 0, heartbeat_message())).await;
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+
+        let sse_waiter = tokio::spawn({
+            let app = app.clone();
+            let body = Body::from(
+                agent::BidiRequestId {
+                    request_id: request_id.into(),
+                }
+                .encode_to_vec(),
+            );
+            async move {
+                app.oneshot(
+                    Request::post("/agent.v1.AgentService/RunSSE")
+                        .body(body)
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        });
+        wait_for_route_waiter(&registry).await;
+
+        let run = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(run.status(), StatusCode::OK);
+
+        let sse = tokio::time::timeout(std::time::Duration::from_secs(1), sse_waiter)
+            .await
+            .expect("RunSSE must keep waiting through a closed route until the new route arrives")
+            .unwrap();
+        assert_eq!(sse.status(), StatusCode::OK);
+        let _ = to_bytes(sse.into_body(), 1024).await.unwrap();
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn failed_first_upstream_append_releases_route() {
+        let (app, registry, _temp) = bidi_routing_app_with_url(
+            "http://127.0.0.1:1".into(),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "failed-upstream-forward";
+        let response = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        assert!(!registry.upstream(request_id).await);
+
+        let heartbeat = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            post_bidi(&app, &bidi_append(request_id, 1, heartbeat_message())),
+        )
+        .await
+        .expect("heartbeat for a released route must not wait for the route timeout");
+        assert_eq!(heartbeat.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn rejected_first_upstream_append_releases_route() {
+        let upstream = Router::new().fallback(|| async { StatusCode::INTERNAL_SERVER_ERROR });
+        let (app, registry, upstream_task, _temp) =
+            bidi_routing_app(upstream, std::time::Duration::from_secs(5)).await;
+        let request_id = "rejected-upstream-forward";
+        let response = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!registry.upstream(request_id).await);
+
+        let message = agent::AgentClientMessage {
+            message: Some(
+                agent::agent_client_message::Message::ExecClientControlMessage(Default::default()),
+            ),
+        };
+        let response = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            post_bidi(&app, &bidi_append(request_id, 2, message)),
+        )
+        .await
+        .expect("closed route must not wait for the route timeout");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn stale_upstream_release_keeps_newer_generation() {
+        let (_app, registry, _temp) = bidi_routing_app_with_url(
+            "http://127.0.0.1:1".into(),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "stale-upstream-release";
+        let first = registry.mark_upstream(request_id).await;
+        let second = registry.mark_upstream(request_id).await;
+        assert!(second > first);
+
+        assert!(!registry.release_upstream(request_id, first).await);
+        assert!(registry.upstream(request_id).await);
+
+        assert!(registry.release_upstream(request_id, second).await);
+        assert!(!registry.upstream(request_id).await);
+    }
+
+    #[tokio::test]
+    async fn dropping_upstream_sse_before_poll_releases_route() {
+        let (_app, registry, _temp) = bidi_routing_app_with_url(
+            "http://127.0.0.1:1".into(),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let request_id = "unpolled-upstream-sse";
+        let generation = registry.mark_upstream(request_id).await;
+        let response = run_sse::upstream(
+            registry.clone(),
+            request_id.into(),
+            generation,
+            Response::new(Body::empty()),
+            None,
+        )
+        .await;
+        drop(response);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while registry.upstream(request_id).await {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "dropping an unpolled upstream SSE response must release the route"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     }
 }
