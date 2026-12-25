@@ -529,18 +529,6 @@
         }
       ]
     },
-    "0c8409c82677461e": {
-      "source": "安装浏览器插件，Grok Build 接管你的 Chrome/Edge，享受极致的开发体验。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 18,
-          "column": 19
-        }
-      ]
-    },
     "0d2dab3d62eb73d6": {
       "source": "全部统计数据已清理",
       "kind": "text",
@@ -2603,18 +2591,6 @@
         }
       ]
     },
-    "3d52574ce1500561": {
-      "source": "未连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 20,
-          "column": 97
-        }
-      ]
-    },
     "3f024307eca66962": {
       "source": "已导出到 {path}",
       "kind": "template",
@@ -2823,6 +2799,18 @@
         }
       ]
     },
+    "43551022eafe2af3": {
+      "source": "从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 41,
+          "column": 21
+        }
+      ]
+    },
     "43cb41d62de2d179": {
       "source": "代理需要认证",
       "kind": "text",
@@ -3005,11 +2993,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 20,
-          "column": 62
-        },
-        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 173,
           "column": 7
@@ -3043,12 +3026,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 270,
+          "line": 269,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 271,
+          "line": 270,
           "column": 119
         },
         {
@@ -3736,18 +3719,6 @@
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 57,
           "column": 24
-        }
-      ]
-    },
-    "5be0323e8adcaeae": {
-      "source": "已连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 20,
-          "column": 86
         }
       ]
     },
@@ -5305,7 +5276,7 @@
       "refs": [
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 60,
+          "line": 58,
           "column": 30
         },
         {
@@ -6073,18 +6044,6 @@
         }
       ]
     },
-    "9d316f48f835fc2d": {
-      "source": "浏览器 DevTools",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 13,
-          "column": 29
-        }
-      ]
-    },
     "9d5e991e537cec7b": {
       "source": "MCP 地址",
       "kind": "text",
@@ -6760,18 +6719,6 @@
           "file": "features/models/ProviderPage.tsx",
           "line": 104,
           "column": 114
-        }
-      ]
-    },
-    "a81f09868b60270c": {
-      "source": "从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索、浏览器工具。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 42,
-          "column": 21
         }
       ]
     },
@@ -8030,17 +7977,17 @@
       "refs": [
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 38,
+          "line": 37,
           "column": 26
         },
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 41,
+          "line": 40,
           "column": 22
         },
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 45,
+          "line": 44,
           "column": 20
         },
         {
@@ -8497,7 +8444,7 @@
       "refs": [
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 52,
+          "line": 51,
           "column": 26
         }
       ]
@@ -9830,18 +9777,6 @@
           "file": "features/models/FaultPanel.tsx",
           "line": 28,
           "column": 14
-        }
-      ]
-    },
-    "f0eeb536feff2cfa": {
-      "source": "Chrome 扩展",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/BrowserDevToolsCard.tsx",
-          "line": 17,
-          "column": 20
         }
       ]
     },

@@ -1880,7 +1880,7 @@ async fn approved_desktop_command_settles_its_question_then_returns_output_to_th
         ModelEvent::ToolCallArgumentsDelta {
             index: 0,
             delta: json!({
-                "server": "cursor-devtools",
+                "server": "cursor-local-run",
                 "toolName": "local_run",
                 "arguments": {"command": "echo desktop-output"}
             })

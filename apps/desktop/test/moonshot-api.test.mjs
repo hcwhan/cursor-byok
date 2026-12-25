@@ -92,7 +92,6 @@ test("filtered demo calls provide timed phases with or without chunks and a reda
 
 test("demo settings, remote pairing, and model prices match the desktop client", async (t) => {
   demo(t);
-  assert.equal(typeof (await api.browserDevTools()).connected, "boolean");
   assert.equal((await api.setSemanticSearchSettings({ enabled: false })).enabled, false);
   assert.deepEqual((await api.setLocalRunSettings(["demo-host"])).auto_allow_ssh_hosts, ["demo-host"]);
   assert.equal(typeof (await api.remote()).relay.address, "string");

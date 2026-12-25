@@ -6,11 +6,10 @@ use std::{
 
 use tokio::sync::Mutex;
 
-pub(crate) mod browser_bridge;
 pub mod codec;
 pub(crate) mod compat;
-pub(crate) mod devtools;
 pub(crate) mod edit;
+pub(crate) mod local_run;
 pub(crate) mod registry;
 pub mod runtime;
 mod schedule;

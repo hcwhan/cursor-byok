@@ -1244,10 +1244,10 @@ mod tests {
             }),
             ..Default::default()
         };
-        crate::cursor::tools::devtools::inject(&mut context);
+        crate::cursor::tools::local_run::inject(&mut context);
         let original = compile_context(&context, "2026-11-21");
         assert!(original.contains("local_run") && original.contains("Find uses"));
-        // The model must learn where DevTools act (the desktop, not the workspace).
+        // The model must learn that local_run acts on the desktop, not the workspace.
         assert!(original.contains("<server_use_instructions>"));
         let directory = &mut context
             .mcp_meta_tool_options
@@ -1256,7 +1256,7 @@ mod tests {
             .mcp_descriptors;
         directory[0].tools.reverse();
         directory.reverse();
-        crate::cursor::tools::devtools::inject(&mut context);
+        crate::cursor::tools::local_run::inject(&mut context);
         assert_eq!(original, compile_context(&context, "2026-11-21"));
         let directory = &mut context
             .mcp_meta_tool_options

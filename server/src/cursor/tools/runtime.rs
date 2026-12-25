@@ -119,7 +119,7 @@ pub struct SubagentChoice {
 
 impl ExecContext {
     /// Keep the direct function name in model history, but dispatch descriptor-only
-    /// tools via the existing MCP RPC and browser cards.
+    /// tools via the existing MCP RPC and tool cards.
     pub(super) fn route_minimal_mcp(
         &self,
         call: &ToolCall,

@@ -16,7 +16,7 @@ use crate::{
     plugin::{PluginRegistry, PluginRuntime},
     provider::{fault::FaultRegistry, ProviderRouter},
     search::WebCache,
-    store::Store,
+    store::{cleanup_retired_external_state, RetiredExternalCleanup, Store},
     Result,
 };
 
@@ -38,7 +38,12 @@ impl App {
             ));
         }
         let data_dir = crate::config::managed_data_dir()?;
-        let store = open_startup_store(&config.database_url, &data_dir).await?;
+        let store = open_startup_store(
+            &config.database_url,
+            &data_dir,
+            cleanup_retired_external_state,
+        )
+        .await?;
         // Best-effort maintenance: dead checkpoint lineages and aged wire blobs
         // are what make the database grow without bound. Startup alone is not
         // enough — the desktop app stays resident in the tray for weeks — so a
@@ -204,15 +209,22 @@ impl App {
 }
 
 /// Opens the store, removes state of retired features, then recovers interrupted work.
-pub(crate) async fn open_startup_store(database_url: &str, data_dir: &Path) -> Result<Store> {
+pub(crate) async fn open_startup_store(
+    database_url: &str,
+    data_dir: &Path,
+    cleanup_external: RetiredExternalCleanup,
+) -> Result<Store> {
     let store = Store::connect(database_url).await?;
-    let retired_cleanup = store.cleanup_retired_state(data_dir).await;
+    let retired_cleanup = store
+        .cleanup_retired_state(data_dir, cleanup_external)
+        .await;
     if retired_cleanup.changed() {
         tracing::info!(
             settings_removed = retired_cleanup.settings_removed,
             settings_reset = retired_cleanup.settings_reset,
             calls_removed = retired_cleanup.calls_removed,
             files_removed = retired_cleanup.files_removed,
+            external_items_removed = retired_cleanup.external_items_removed,
             "cleaned state from retired features"
         );
     }
@@ -292,6 +304,7 @@ mod tests {
         child
             .env("BYOK_ISOLATED_APP_TEST", "1")
             .env("HOME", dir.path())
+            .env_remove("XDG_CONFIG_HOME")
             .env_remove("CURSOR_CONSOLE_DIR")
             .env_remove("CURSOR_CONSOLE_PROXY")
             .env("CURSOR_CONTROL_ADDR", control_address.to_string())

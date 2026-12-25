@@ -1,15 +1,15 @@
 //! Dispatches Tool calls to their execution adapters.
 use crate::cursor::tools::normalized;
-mod devtools;
 mod edit;
 mod exec;
 mod interaction;
 mod local;
+mod local_run;
 
 #[cfg(test)]
-mod devtools_tests;
+mod local_run_tests;
 
-pub(super) use devtools::is_local_run;
+pub(super) use local_run::is_local_run;
 
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
@@ -55,8 +55,8 @@ pub(super) async fn start(
         return exec::start_dynamic(runtime, call, definition, context).await;
     }
 
-    if devtools::is_local_mcp(call) {
-        return devtools::start(runtime, results, store, call, context).await;
+    if local_run::is_local_run(call) {
+        return local_run::start(runtime, results, store, call, context).await;
     }
     if is_mcp_auth(call) {
         return interaction::start(runtime, call, context).await;
@@ -182,8 +182,8 @@ pub(super) async fn resume_interaction(
     pending: PendingInteraction,
     response: &pb::InteractionResponse,
 ) -> Result<ToolStart> {
-    if devtools::is_local_run(&pending.call) {
-        return devtools::resume(runtime, results, store, pending, response).await;
+    if local_run::is_local_run(&pending.call) {
+        return local_run::resume(runtime, results, store, pending, response).await;
     }
     interaction::resume(results, search, fetch, pending, response).await
 }

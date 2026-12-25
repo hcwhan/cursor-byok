@@ -254,7 +254,7 @@ async fn assert_manual_summary(
         if text.contains("Durable summary"))
     );
     let ProjectedContent::Parts(new_user_parts) = &requests[2].history[2].content else {
-        panic!("the new runtime user must follow the summary and DevTools context")
+        panic!("the new runtime user must follow the summary and request context")
     };
     assert!(
         matches!(new_user_parts.as_slice(), [ContentPart::Text { text }]

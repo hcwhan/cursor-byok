@@ -5,7 +5,7 @@ description: Prepare, authorize, publish, troubleshoot, and verify Cursor BYOK d
 
 # Desktop release
 
-Release through `.github/workflows/release.yml`. The workflow builds ordinary platform installers and publishes them with the Windows portable ZIP, workspace-symbols VSIX, and browser DevTools extension.
+Release through `.github/workflows/release.yml`. The workflow builds ordinary platform installers and publishes them with the Windows portable ZIP and workspace-symbols VSIX.
 
 ## Publication authority
 
@@ -78,5 +78,5 @@ After the author explicitly authorizes publication:
 2. Create the matching tag on that commit, for example `v0.1.0-beta.1`, and push only that tag. This tag push is the publication trigger.
 3. Follow the triggered `Release desktop app` run through completion. Report the run URL and stop on failure; diagnose locally before asking the author to authorize another live attempt.
 4. Verify `v<version>` exists, is published rather than draft, has `prerelease: false`, and is the repository's Latest release.
-5. Verify the Release contains the Windows NSIS installer and portable ZIP, macOS DMGs, Linux packages, the workspace-symbols VSIX, and the browser DevTools extension archive, and contains no `.app`, `.app.tar.gz`, `.AppImage.tar.gz`, `.nsis.zip`, `.msi.zip`, or `.sig` files and no `latest.json`, `update.json`, or `portable-latest.json`.
+5. Verify the Release contains the Windows NSIS installer and portable ZIP, macOS DMGs, Linux packages, and the workspace-symbols VSIX, and contains no `.app`, `.app.tar.gz`, `.AppImage.tar.gz`, `.nsis.zip`, `.msi.zip`, or `.sig` files and no `latest.json`, `update.json`, or `portable-latest.json`.
 6. For a beta, report clearly that it is a test version even though GitHub represents it as a normal Latest Release.

@@ -1,4 +1,4 @@
-//! Runs injected desktop tools and renders their results as native Cursor MCP calls.
+//! Runs the desktop `local_run` tool and renders its result as a native Cursor shell card.
 
 use std::{
     path::PathBuf,
@@ -6,7 +6,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use base64::Engine;
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -15,7 +14,7 @@ use tokio::{
 
 use crate::{
     cursor::tools::{
-        browser_bridge, codec, devtools,
+        codec, local_run,
         runtime::{self, CursorToolRuntime, ExecContext, PendingInteraction, WorkspaceLocation},
         tool_call_result::{self as result, ToolCompletion, ToolResultSender},
     },
@@ -29,13 +28,8 @@ use super::{pb, ToolStart};
 const QUESTION: &str = "byok-desktop-command";
 const ALLOW: &str = "allow-conversation";
 
-pub(super) fn is_local_mcp(call: &ToolCall) -> bool {
-    super::normalized(&call.name) == "callmcptool"
-        && call.arguments.get("server").and_then(Value::as_str) == Some(devtools::SERVER)
-}
-
 pub(in crate::cursor::tools) fn is_local_run(call: &ToolCall) -> bool {
-    devtools::is_local_run_call(call)
+    local_run::is_local_run_call(call)
 }
 
 pub(super) async fn start(
@@ -45,28 +39,11 @@ pub(super) async fn start(
     call: &ToolCall,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    let (name, arguments) = tool_arguments(call)?;
-    if !devtools::has_tool(name) {
-        return Err(Error::Protocol(format!(
-            "Unknown {} tool: {name}",
-            devtools::SERVER
-        )));
-    }
-    if is_local_run(call) {
-        return start_local_run(runtime, store, call, context, arguments, |call, command| {
-            execute(results, call, command, runtime::now_ms());
-        })
-        .await;
-    }
-    let call = call.clone();
-    let sender = results.clone();
-    let (name, arguments) = (name.to_string(), arguments.clone());
-    let started = runtime::now_ms();
-    tokio::spawn(async move {
-        let outcome = browser_bridge::BRIDGE.call(name, arguments).await;
-        send_mcp(&sender, &call, started, outcome);
-    });
-    Ok(ToolStart::pending())
+    let (_, arguments) = tool_arguments(call)?;
+    start_local_run(runtime, store, call, context, arguments, |call, command| {
+        execute(results, call, command, runtime::now_ms());
+    })
+    .await
 }
 
 pub(super) async fn start_local_run(
@@ -269,29 +246,18 @@ fn tool_arguments(call: &ToolCall) -> Result<(&str, &Value)> {
         .arguments
         .get("toolName")
         .and_then(Value::as_str)
-        .ok_or_else(|| Error::Protocol("cursor-devtools requires toolName".into()))?;
+        .ok_or_else(|| Error::Protocol(format!("{} requires toolName", local_run::SERVER)))?;
     let args = call
         .arguments
         .get("arguments")
         .filter(|value| value.is_object())
-        .ok_or_else(|| Error::Protocol("cursor-devtools requires an arguments object".into()))?;
+        .ok_or_else(|| {
+            Error::Protocol(format!(
+                "{} requires an arguments object",
+                local_run::SERVER
+            ))
+        })?;
     Ok((name, args))
-}
-
-fn send_mcp(
-    sender: &ToolResultSender,
-    call: &ToolCall,
-    started: u64,
-    outcome: std::result::Result<Value, String>,
-) {
-    let completion = match outcome {
-        Ok(value) => complete_mcp(call, started, value),
-        Err(error) => result::mcp_failure(call, error),
-    };
-    match completion {
-        Ok(value) => sender.send(value),
-        Err(error) => sender.send_error(error),
-    }
 }
 
 fn complete_local_run(
@@ -331,7 +297,7 @@ fn complete_local_run(
             ..Default::default()
         })
     };
-    let tool = pb::tool_call::Tool::ShellToolCall(devtools::local_run_shell_call(
+    let tool = pb::tool_call::Tool::ShellToolCall(local_run::local_run_shell_call(
         call,
         Some(pb::ShellResult {
             result: Some(shell_result),
@@ -352,13 +318,13 @@ fn complete_local_run(
 }
 
 fn local_run_rejected(call: &ToolCall, reason: String) -> ToolCompletion {
-    let shell = devtools::local_run_shell_call(call, None);
+    let shell = local_run::local_run_shell_call(call, None);
     let (command, working_directory) = shell
         .args
         .as_ref()
         .map(|args| (args.command.clone(), args.working_directory.clone()))
         .unwrap_or_default();
-    let tool = pb::tool_call::Tool::ShellToolCall(devtools::local_run_shell_call(
+    let tool = pb::tool_call::Tool::ShellToolCall(local_run::local_run_shell_call(
         call,
         Some(pb::ShellResult {
             result: Some(pb::shell_result::Result::Rejected(pb::ShellRejected {
@@ -384,13 +350,13 @@ fn local_run_rejected(call: &ToolCall, reason: String) -> ToolCompletion {
 }
 
 fn local_run_error(call: &ToolCall, started: u64, error: String) -> ToolCompletion {
-    let shell = devtools::local_run_shell_call(call, None);
+    let shell = local_run::local_run_shell_call(call, None);
     let (command, working_directory) = shell
         .args
         .as_ref()
         .map(|args| (args.command.clone(), args.working_directory.clone()))
         .unwrap_or_default();
-    let tool = pb::tool_call::Tool::ShellToolCall(devtools::local_run_shell_call(
+    let tool = pb::tool_call::Tool::ShellToolCall(local_run::local_run_shell_call(
         call,
         Some(pb::ShellResult {
             result: Some(pb::shell_result::Result::Failure(pb::ShellFailure {
@@ -428,49 +394,6 @@ fn interleaved_output(stdout: &str, stderr: &str) -> Option<String> {
             format!("{stdout}\n{stderr}")
         }),
     }
-}
-
-fn complete_mcp(call: &ToolCall, started: u64, value: Value) -> Result<ToolCompletion> {
-    use pb::mcp_tool_result_content_item::Content;
-    let (tool, args) = tool_arguments(call)?;
-    let screenshot =
-        tool == "browser_read" && args.get("action").and_then(Value::as_str) == Some("screenshot");
-    let rendered = if screenshot {
-        let image = value.get("png").and_then(Value::as_str).ok_or_else(|| {
-            Error::Protocol("Chrome screenshot reply requires a png string".into())
-        })?;
-        let data = base64::engine::general_purpose::STANDARD
-            .decode(image)
-            .map_err(|error| Error::Protocol(format!("Chrome screenshot base64: {error}")))?;
-        Content::Image(pb::McpImageContent {
-            mime_type: "image/png".into(),
-            data,
-        })
-    } else {
-        Content::Text(pb::McpTextContent {
-            text: serde_json::to_string(&value)?,
-            output_location: None,
-        })
-    };
-    let wire = pb::exec_client_message::Message::McpResult(pb::McpResult {
-        result: Some(pb::mcp_result::Result::Success(pb::McpSuccess {
-            content: vec![pb::McpToolResultContentItem {
-                content: Some(rendered),
-            }],
-            ..Default::default()
-        })),
-    });
-    result::from_exec(
-        runtime::PendingExec {
-            call: call.clone(),
-            context: ExecContext::default(),
-            started_at_ms: started,
-            stdout: String::new(),
-            stderr: String::new(),
-            stage: runtime::ExecStage::Direct,
-        },
-        &wire,
-    )
 }
 
 pub(super) struct LocalCommand {
@@ -576,29 +499,4 @@ async fn tail(mut reader: impl AsyncRead + Unpin) -> std::io::Result<String> {
         }
     }
     Ok(String::from_utf8_lossy(&result).into_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn evaluating_an_object_with_a_png_field_preserves_its_json() {
-        let arguments = json!({"server":devtools::SERVER, "toolName":"browser_read", "arguments":{"action":"evaluate"}});
-        let call = ToolCall {
-            index: 0,
-            call_id: "read".into(),
-            model_call_id: "read".into(),
-            name: "CallMcpTool".into(),
-            arguments_text: arguments.to_string(),
-            arguments,
-            argument_error: None,
-        };
-        let value = json!({"png":"not image data", "count":2});
-        let completed = complete_mcp(&call, 1, value.clone()).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&completed.result().content).unwrap(),
-            value
-        );
-    }
 }

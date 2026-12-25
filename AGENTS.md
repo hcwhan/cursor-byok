@@ -13,6 +13,8 @@
   - 软件更新（更新提示与设置、检查/下载/安装/替换、便携更新、Tauri updater 配置、更新签名及产物）
   - 外部 API（OpenAI/Anthropic 兼容推理入口、独立推理监听、API 密钥设置与 Docker 镜像）
   - 旧版配置导入（旧版 YAML 配置读取、模型预览、导入与入口）
+  - 浏览器 DevTools（浏览器扩展、浏览器工具与桥接、原生消息注册、设置卡片及打包发布）
+  - Ago Lite 浏览器扩展推荐文档
 - 其它删除功能请逐项登记
 
 ## 仓库结构
@@ -20,7 +22,6 @@
 ```text
 .
 ├── apps/                   应用与工作区工具
-│   ├── browser-extension/  Chrome DevTools 桥接
 │   ├── desktop/            React 控制台与 Tauri 桌面壳
 │   ├── mobile/             Tauri 移动端伴侣应用
 │   ├── remote-proxy/       远程工作区 HTTP 代理

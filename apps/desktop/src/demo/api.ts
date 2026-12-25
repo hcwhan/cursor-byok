@@ -261,7 +261,6 @@ export function installDemoApi() {
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
-    "GET /browser-devtools": () => ({connected:true}),
     "GET /plugins/runtime": () => ({state:"ready",version:"demo",target:null,phase:null,downloaded_bytes:0,total_bytes:null,error:null}),
     "GET /plugins": () => [],
     "GET /models": allModels,

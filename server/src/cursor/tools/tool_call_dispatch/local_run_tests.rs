@@ -6,7 +6,7 @@ use super::*;
 use crate::cursor::tools::runtime::CursorToolRuntime;
 
 fn call(tool: &str, arguments: serde_json::Value) -> ToolCall {
-    let arguments = json!({"server":"cursor-devtools", "toolName":tool, "arguments":arguments});
+    let arguments = json!({"server":"cursor-local-run", "toolName":tool, "arguments":arguments});
     ToolCall {
         index: 0,
         call_id: "local-tool-1".into(),
@@ -170,7 +170,7 @@ async fn respond_with_store(
 #[tokio::test]
 async fn local_run_displays_the_exact_command_before_any_execution() {
     let runtime = CursorToolRuntime::default();
-    let cmd = "printf cursor-devtools-approval";
+    let cmd = "printf cursor-local-run-approval";
     let (results, _) = crate::cursor::tools::tool_call_result::tool_result_channel();
     let started = start_call(
         &runtime,
@@ -253,9 +253,9 @@ async fn approved_local_run_renders_as_native_shell_card_with_terminal_output() 
     let runtime = CursorToolRuntime::default();
     let (results, mut receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
     let command = if cfg!(windows) {
-        "Write-Output cursor-devtools-local"
+        "Write-Output cursor-local-run-local"
     } else {
-        "printf cursor-devtools-local"
+        "printf cursor-local-run-local"
     };
     let mcp_call = call("local_run", json!({"command": command}));
     let started = start_call(&runtime, &results, &mcp_call).await;
@@ -290,7 +290,7 @@ async fn approved_local_run_renders_as_native_shell_card_with_terminal_output() 
     assert!(completion
         .result()
         .content
-        .contains("cursor-devtools-local"));
+        .contains("cursor-local-run-local"));
     let Some(pb::tool_call::Tool::ShellToolCall(ref done_shell)) = completion.tool_call().tool
     else {
         panic!("expected native ShellToolCall completion");
@@ -303,7 +303,7 @@ async fn approved_local_run_renders_as_native_shell_card_with_terminal_output() 
         panic!("expected ShellSuccess result");
     };
     assert_eq!(success.exit_code, 0);
-    assert!(success.stdout.contains("cursor-devtools-local"));
+    assert!(success.stdout.contains("cursor-local-run-local"));
 }
 
 async fn stored_store(language: &str) -> crate::store::Store {
@@ -373,54 +373,6 @@ async fn the_approval_question_is_english_without_a_store() {
         ask.args.as_ref().unwrap().title,
         "Allow desktop commands in this chat?"
     );
-}
-
-#[test]
-fn browser_cards_map_onto_native_browser_actions_or_rich_mcp_cards() {
-    let nav = call(
-        "browser_nav",
-        json!({"action": "open", "url": "https://example.com"}),
-    );
-    let card = crate::cursor::tools::codec::render_tool_call(&nav, false).unwrap();
-    let Some(pb::tool_call::Tool::McpToolCall(card)) = card.tool else {
-        panic!("expected browser MCP card")
-    };
-    let args = card.args.unwrap();
-    assert_eq!(card.description.as_deref(), Some("打开网页"));
-    assert_eq!(args.tool_name, "browser_navigate");
-    assert_eq!(args.provider_identifier, "cursor-devtools");
-
-    let list_tabs = call("browser_nav", json!({"action": "list"}));
-    let Some(pb::tool_call::Tool::McpToolCall(tabs_card)) =
-        crate::cursor::tools::codec::render_tool_call(&list_tabs, false)
-            .unwrap()
-            .tool
-    else {
-        panic!("expected browser tabs card")
-    };
-    assert_eq!(tabs_card.args.unwrap().tool_name, "browser_tabs");
-
-    let read_shot = call("browser_read", json!({"action": "screenshot"}));
-    let Some(pb::tool_call::Tool::McpToolCall(shot_card)) =
-        crate::cursor::tools::codec::render_tool_call(&read_shot, false)
-            .unwrap()
-            .tool
-    else {
-        panic!("expected screenshot card")
-    };
-    assert_eq!(shot_card.args.unwrap().tool_name, "browser_take_screenshot");
-
-    let history = call("browser_history", json!({"kind": "page"}));
-    let Some(pb::tool_call::Tool::McpToolCall(history_card)) =
-        crate::cursor::tools::codec::render_tool_call(&history, false)
-            .unwrap()
-            .tool
-    else {
-        panic!("expected history MCP card")
-    };
-    let history_args = history_card.args.unwrap();
-    assert_eq!(history_args.tool_name, "查看浏览记录");
-    assert_eq!(history_args.provider_identifier, "cursor-devtools");
 }
 
 #[tokio::test]
@@ -497,7 +449,7 @@ async fn only_the_bound_allowlisted_ssh_host_dispatches_a_desktop_command_withou
             ..Default::default()
         };
         let mut executed = false;
-        let started = devtools::start_local_run(
+        let started = local_run::start_local_run(
             &runtime,
             Some(&store),
             &call("local_run", args.clone()),

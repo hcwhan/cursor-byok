@@ -4,7 +4,6 @@ mod agent_host;
 pub use agent_host::{
     AgentHostState, AgentHostStatus, LastStop, StopPhase, StopReason, StopResult,
 };
-pub mod browser_host;
 mod ca;
 mod proxy;
 mod settings;

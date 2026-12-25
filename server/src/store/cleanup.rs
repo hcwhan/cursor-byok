@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::ErrorKind,
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
 
@@ -39,6 +39,35 @@ const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const VISION_SETTINGS_KEY: &str = "vision";
 const PORT_SETTINGS_KEY: &str = "network_ports";
 
+/// Native messaging host id registered by the retired browser extension.
+const BROWSER_HOST_NAME: &str = "dev.cursor_byok.browser";
+
+/// Connection files written into the managed data directory by the retired browser bridge.
+const BROWSER_CONNECTION_FILES: &[&str] = &["browser.json", "browser.json.tmp"];
+
+#[cfg(any(not(windows), test))]
+const MACOS_BROWSER_PROFILES: &[&str] = &[
+    "Google/Chrome",
+    "Chromium",
+    "Microsoft Edge",
+    "BraveSoftware/Brave-Browser",
+    "Arc/User Data",
+];
+
+#[cfg(any(not(windows), test))]
+const LINUX_BROWSER_PROFILES: &[&str] = &[
+    "google-chrome",
+    "chromium",
+    "microsoft-edge",
+    "BraveSoftware/Brave-Browser",
+];
+
+#[cfg(windows)]
+const BROWSER_REGISTRY_BROWSERS: &[&str] = &["Google\\Chrome", "Chromium"];
+
+/// Removes retired state outside the database, such as managed files and system registrations.
+pub(crate) type RetiredExternalCleanup = fn(&Path) -> (usize, usize);
+
 type SettingReset = fn(&str) -> serde_json::Result<Option<String>>;
 
 const RETAINED_SETTING_RESETS: &[(&str, SettingReset)] = &[
@@ -53,6 +82,7 @@ pub(crate) struct CleanupReport {
     pub(crate) settings_reset: usize,
     pub(crate) calls_removed: u64,
     pub(crate) files_removed: usize,
+    pub(crate) external_items_removed: usize,
     pub(crate) failures: usize,
 }
 
@@ -62,13 +92,18 @@ impl CleanupReport {
             || self.settings_reset > 0
             || self.calls_removed > 0
             || self.files_removed > 0
+            || self.external_items_removed > 0
     }
 }
 
 impl Store {
     /// Runs every retired-feature cleanup item, isolating failures so the server
     /// can continue starting and retry failed items on the next startup.
-    pub(crate) async fn cleanup_retired_state(&self, data_dir: &Path) -> CleanupReport {
+    pub(crate) async fn cleanup_retired_state(
+        &self,
+        data_dir: &Path,
+        cleanup_external: RetiredExternalCleanup,
+    ) -> CleanupReport {
         let mut report = CleanupReport::default();
         match self.cleanup_retired_settings().await {
             Ok((removed, resets, unreadable)) => {
@@ -92,6 +127,9 @@ impl Store {
             cleanup_retired_files_with(data_dir, |path| fs::remove_dir_all(path));
         report.files_removed = files_removed;
         report.failures += file_failures;
+        let (external_removed, external_failures) = cleanup_external(data_dir);
+        report.external_items_removed = external_removed;
+        report.failures += external_failures;
         report
     }
 
@@ -240,26 +278,161 @@ fn remove_inference_port(raw: &str) -> serde_json::Result<Option<String>> {
     Ok(Some(serde_json::to_string(&value)?))
 }
 
-fn cleanup_retired_files_with<F>(data_dir: &Path, mut remove: F) -> (usize, usize)
+fn cleanup_retired_files_with<F>(data_dir: &Path, remove: F) -> (usize, usize)
 where
     F: FnMut(&Path) -> std::io::Result<()>,
 {
+    let paths = RETIRED_DATA_DIRS
+        .iter()
+        .map(|relative| data_dir.join(*relative));
+    cleanup_paths_with(paths, remove, "cannot remove retired data")
+}
+
+fn cleanup_paths_with(
+    paths: impl IntoIterator<Item = PathBuf>,
+    mut remove: impl FnMut(&Path) -> io::Result<()>,
+    failure_message: &'static str,
+) -> (usize, usize) {
     let mut removed = 0;
     let mut failures = 0;
-    for relative in RETIRED_DATA_DIRS {
-        let path: PathBuf = data_dir.join(relative);
+    for path in paths {
         match remove(&path) {
             Ok(()) => removed += 1,
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => {
                 failures += 1;
+                tracing::warn!(path = %path.display(), %error, "{}", failure_message);
+            }
+        }
+    }
+    (removed, failures)
+}
+
+fn browser_host_data_paths(data_dir: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = BROWSER_CONNECTION_FILES
+        .iter()
+        .map(|file| data_dir.join(*file))
+        .collect();
+    #[cfg(windows)]
+    paths.push(data_dir.join(format!("{BROWSER_HOST_NAME}.json")));
+    paths
+}
+
+#[cfg(any(not(windows), test))]
+fn browser_manifest_paths(config_dir: &Path, profiles: &[&str]) -> Vec<PathBuf> {
+    profiles
+        .iter()
+        .map(|profile| {
+            config_dir
+                .join(*profile)
+                .join("NativeMessagingHosts")
+                .join(format!("{BROWSER_HOST_NAME}.json"))
+        })
+        .collect()
+}
+
+fn cleanup_browser_data_files_with(
+    data_dir: &Path,
+    remove: impl FnMut(&Path) -> io::Result<()>,
+) -> (usize, usize) {
+    cleanup_paths_with(
+        browser_host_data_paths(data_dir),
+        remove,
+        "cannot remove retired browser host file",
+    )
+}
+
+#[cfg(not(windows))]
+fn cleanup_browser_manifest_files_with(
+    config_dir: &Path,
+    profiles: &[&str],
+    remove: impl FnMut(&Path) -> io::Result<()>,
+) -> (usize, usize) {
+    cleanup_paths_with(
+        browser_manifest_paths(config_dir, profiles),
+        remove,
+        "cannot remove retired browser host manifest",
+    )
+}
+
+#[cfg(windows)]
+fn browser_registry_keys() -> Vec<String> {
+    BROWSER_REGISTRY_BROWSERS
+        .iter()
+        .map(|browser| format!("Software\\{browser}\\NativeMessagingHosts\\{BROWSER_HOST_NAME}"))
+        .collect()
+}
+
+#[cfg(windows)]
+fn cleanup_browser_registry_with(
+    mut remove: impl FnMut(&str) -> io::Result<bool>,
+) -> (usize, usize) {
+    let mut removed = 0;
+    let mut failures = 0;
+    for key in browser_registry_keys() {
+        match remove(&key) {
+            Ok(true) => removed += 1,
+            Ok(false) => {}
+            Err(error) => {
+                failures += 1;
                 tracing::warn!(
-                    path = %path.display(),
+                    registry_key = %key,
                     %error,
-                    "cannot remove retired data"
+                    "cannot remove retired browser native messaging registration"
                 );
             }
         }
+    }
+    (removed, failures)
+}
+
+#[cfg(windows)]
+fn remove_browser_registry_key(key: &str) -> io::Result<bool> {
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Registry::{RegDeleteKeyW, RegDeleteTreeW, HKEY_CURRENT_USER};
+
+    let key: Vec<u16> = key.encode_utf16().chain([0]).collect();
+    // SAFETY: the key is NUL-terminated and outlives both calls, which only read it.
+    let status = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
+    match status {
+        ERROR_SUCCESS => {}
+        ERROR_FILE_NOT_FOUND => return Ok(false),
+        status => return Err(io::Error::from_raw_os_error(status as i32)),
+    }
+    let status = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, key.as_ptr()) };
+    match status {
+        ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(true),
+        status => Err(io::Error::from_raw_os_error(status as i32)),
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn cleanup_retired_external_state(data_dir: &Path) -> (usize, usize) {
+    let (mut removed, mut failures) =
+        cleanup_browser_data_files_with(data_dir, |path| fs::remove_file(path));
+    let (registry_removed, registry_failures) =
+        cleanup_browser_registry_with(remove_browser_registry_key);
+    removed += registry_removed;
+    failures += registry_failures;
+    (removed, failures)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn cleanup_retired_external_state(data_dir: &Path) -> (usize, usize) {
+    let (mut removed, mut failures) =
+        cleanup_browser_data_files_with(data_dir, |path| fs::remove_file(path));
+    if let Some(config_dir) = dirs::config_dir() {
+        let profiles = if cfg!(target_os = "macos") {
+            MACOS_BROWSER_PROFILES
+        } else {
+            LINUX_BROWSER_PROFILES
+        };
+        let (manifest_removed, manifest_failures) =
+            cleanup_browser_manifest_files_with(&config_dir, profiles, |path| {
+                fs::remove_file(path)
+            });
+        removed += manifest_removed;
+        failures += manifest_failures;
     }
     (removed, failures)
 }
@@ -482,7 +655,7 @@ mod tests {
         let data_dir = database.path().join("managed");
         seed_data_dir(&data_dir);
 
-        let first = store.cleanup_retired_state(&data_dir).await;
+        let first = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
         assert_eq!(
             first,
             CleanupReport {
@@ -490,6 +663,7 @@ mod tests {
                 settings_reset: 3,
                 calls_removed: 4,
                 files_removed: RETIRED_DATA_DIRS.len(),
+                external_items_removed: 0,
                 failures: 0,
             }
         );
@@ -552,7 +726,7 @@ mod tests {
         assert!(data_dir.join("cache/web/entry").is_file());
         assert!(data_dir.join("rules.md").is_file());
 
-        let second = store.cleanup_retired_state(&data_dir).await;
+        let second = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
         assert_eq!(second, CleanupReport::default());
         assert_eq!(calls_after(&store).await, ["manual-call"]);
     }
@@ -585,7 +759,9 @@ mod tests {
             .unwrap();
         }
         let data_dir = tempfile::tempdir().unwrap();
-        let report = store.cleanup_retired_state(data_dir.path()).await;
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
         assert_eq!(report, CleanupReport::default());
         assert_eq!(
             setting(&store, "commit_settings").await,
@@ -617,7 +793,9 @@ mod tests {
         .await
         .unwrap();
         let data_dir = tempfile::tempdir().unwrap();
-        let report = store.cleanup_retired_state(data_dir.path()).await;
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
         assert_eq!(
             report,
             CleanupReport {
@@ -625,6 +803,7 @@ mod tests {
                 settings_reset: 2,
                 calls_removed: 0,
                 files_removed: 0,
+                external_items_removed: 0,
                 failures: 0,
             }
         );
@@ -660,7 +839,9 @@ mod tests {
         }
         let data_dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(data_dir.path().join("pi-sandbox")).unwrap();
-        let report = store.cleanup_retired_state(data_dir.path()).await;
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
         assert_eq!(report.settings_removed, 2);
         assert_eq!(report.files_removed, 1);
         assert_eq!(report.failures, 3);
@@ -679,7 +860,9 @@ mod tests {
             Some("{not json")
         );
         assert!(!data_dir.path().join("pi-sandbox").exists());
-        let retry = store.cleanup_retired_state(data_dir.path()).await;
+        let retry = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
         assert_eq!(
             retry,
             CleanupReport {
@@ -687,6 +870,7 @@ mod tests {
                 settings_reset: 0,
                 calls_removed: 0,
                 files_removed: 0,
+                external_items_removed: 0,
                 failures: 3,
             }
         );
@@ -796,7 +980,9 @@ mod tests {
                 .unwrap();
         }
         let data_dir = tempfile::tempdir().unwrap();
-        let report = store.cleanup_retired_state(data_dir.path()).await;
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
         assert_eq!(
             report,
             CleanupReport {
@@ -804,6 +990,7 @@ mod tests {
                 settings_reset: 0,
                 calls_removed: 9,
                 files_removed: 0,
+                external_items_removed: 0,
                 failures: 0,
             }
         );
@@ -930,7 +1117,7 @@ mod tests {
         .unwrap();
         seeded.pool().close().await;
 
-        let store = crate::app::open_startup_store(&url, &data_dir)
+        let store = crate::app::open_startup_store(&url, &data_dir, |_| (0, 0))
             .await
             .unwrap();
 
@@ -1023,7 +1210,9 @@ mod tests {
             )
         })
         .collect();
-        let report = store.cleanup_retired_state(data_dir.path()).await;
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
         assert_eq!(report, CleanupReport::default());
         let after: Vec<(String, String)> = sqlx::query(
             "SELECT setting_key, value_json FROM service_settings ORDER BY setting_key",
@@ -1041,5 +1230,176 @@ mod tests {
         .collect();
         assert_eq!(before, after);
         assert!(calls_after(&store).await.is_empty());
+    }
+
+    #[test]
+    fn browser_host_data_files_are_removed_and_failed_items_retry() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let root = data_dir.path();
+        let paths = browser_host_data_paths(root);
+        assert_eq!(paths.len(), if cfg!(windows) { 3 } else { 2 });
+        for path in &paths {
+            fs::write(path, b"browser host state").unwrap();
+        }
+        fs::write(root.join("keep.txt"), b"keep").unwrap();
+        let failed = root.join("browser.json.tmp");
+        let (removed, failures) = cleanup_browser_data_files_with(root, |path| {
+            if path == failed.as_path() {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "injected failure",
+                ));
+            }
+            fs::remove_file(path)
+        });
+        assert_eq!(
+            (removed, failures),
+            (browser_host_data_paths(root).len() - 1, 1)
+        );
+        assert!(failed.is_file());
+        assert!(root.join("keep.txt").is_file());
+        for path in paths
+            .iter()
+            .filter(|path| path.as_path() != failed.as_path())
+        {
+            assert!(!path.exists());
+        }
+
+        let (removed, failures) =
+            cleanup_browser_data_files_with(root, |path| fs::remove_file(path));
+        assert_eq!((removed, failures), (1, 0));
+        assert!(!failed.exists());
+
+        let (removed, failures) =
+            cleanup_browser_data_files_with(root, |path| fs::remove_file(path));
+        assert_eq!((removed, failures), (0, 0));
+    }
+
+    #[test]
+    fn browser_manifest_targets_cover_the_registered_browser_profiles() {
+        let config = Path::new("/profiles");
+        let manifest = |profile: &str| {
+            config
+                .join(profile)
+                .join("NativeMessagingHosts")
+                .join("dev.cursor_byok.browser.json")
+        };
+        let macos: Vec<_> = [
+            "Google/Chrome",
+            "Chromium",
+            "Microsoft Edge",
+            "BraveSoftware/Brave-Browser",
+            "Arc/User Data",
+        ]
+        .iter()
+        .map(|profile| manifest(profile))
+        .collect();
+        assert_eq!(
+            browser_manifest_paths(config, MACOS_BROWSER_PROFILES),
+            macos
+        );
+        let linux: Vec<_> = [
+            "google-chrome",
+            "chromium",
+            "microsoft-edge",
+            "BraveSoftware/Brave-Browser",
+        ]
+        .iter()
+        .map(|profile| manifest(profile))
+        .collect();
+        assert_eq!(
+            browser_manifest_paths(config, LINUX_BROWSER_PROFILES),
+            linux
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn browser_manifest_cleanup_removes_only_the_retired_host_from_existing_profiles() {
+        let config = tempfile::tempdir().unwrap();
+        for profile in LINUX_BROWSER_PROFILES {
+            let directory = config.path().join(profile).join("NativeMessagingHosts");
+            fs::create_dir_all(&directory).unwrap();
+            fs::write(
+                directory.join("dev.cursor_byok.browser.json"),
+                b"retired host",
+            )
+            .unwrap();
+            fs::write(directory.join("other.example.json"), b"keep").unwrap();
+        }
+        let absent = config.path().join("absent-browser");
+        let (removed, failures) =
+            cleanup_browser_manifest_files_with(config.path(), LINUX_BROWSER_PROFILES, |path| {
+                fs::remove_file(path)
+            });
+        assert_eq!((removed, failures), (LINUX_BROWSER_PROFILES.len(), 0));
+        for profile in LINUX_BROWSER_PROFILES {
+            let directory = config.path().join(profile).join("NativeMessagingHosts");
+            assert!(!directory.join("dev.cursor_byok.browser.json").exists());
+            assert!(directory.join("other.example.json").is_file());
+            assert!(directory.is_dir());
+        }
+        assert!(!absent.exists());
+        let (removed, failures) =
+            cleanup_browser_manifest_files_with(config.path(), LINUX_BROWSER_PROFILES, |path| {
+                fs::remove_file(path)
+            });
+        assert_eq!((removed, failures), (0, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_registry_cleanup_removes_only_the_registered_hosts_and_retries_failed_entries() {
+        use std::{cell::RefCell, collections::HashSet};
+
+        let keys = browser_registry_keys();
+        assert_eq!(
+            keys,
+            [
+                "Software\\Google\\Chrome\\NativeMessagingHosts\\dev.cursor_byok.browser"
+                    .to_owned(),
+                "Software\\Chromium\\NativeMessagingHosts\\dev.cursor_byok.browser".to_owned(),
+            ]
+        );
+        let present = RefCell::new(HashSet::from([keys[0].clone(), keys[1].clone()]));
+        let attempted = RefCell::new(Vec::new());
+        let (removed, failures) = cleanup_browser_registry_with(|key| {
+            attempted.borrow_mut().push(key.to_owned());
+            if key == keys[1] {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "injected failure",
+                ));
+            }
+            let mut present = present.borrow_mut();
+            Ok(present.remove(key))
+        });
+        assert_eq!((removed, failures), (1, 1));
+        assert_eq!(*attempted.borrow(), keys);
+
+        let (removed, failures) = cleanup_browser_registry_with(|key| {
+            let mut present = present.borrow_mut();
+            Ok(present.remove(key))
+        });
+        assert_eq!((removed, failures), (1, 0));
+        assert!(present.borrow().is_empty());
+
+        let (removed, failures) = cleanup_browser_registry_with(|key| {
+            let mut present = present.borrow_mut();
+            Ok(present.remove(key))
+        });
+        assert_eq!((removed, failures), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn browser_host_cleanup_counts_are_reported_and_failures_are_isolated() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let data_dir = tempfile::tempdir().unwrap();
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (2, 1))
+            .await;
+        assert_eq!(report.external_items_removed, 2);
+        assert_eq!(report.failures, 1);
+        assert!(report.changed());
     }
 }

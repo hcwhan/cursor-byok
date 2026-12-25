@@ -744,7 +744,6 @@ export const api = {
   setRemoteRelay: (relay: RelaySettings) => put<RemoteStatus>("/remote/relay", relay),
   pairRemote: () => post<PairingLink>("/remote/pairing"),
   removeRemoteDevice: (id: string) => del<void>(`/remote/devices/${encodeURIComponent(id)}`),
-  browserDevTools: (signal?: AbortSignal) => request<{ connected: boolean }>("/browser-devtools", { signal }),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
   openExternalUrl: (url: string) => post<void>("/desktop/open-external-url", { url }),

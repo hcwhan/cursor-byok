@@ -2,10 +2,7 @@
 use std::collections::HashSet;
 
 use crate::{
-    cursor::{
-        protocol::proto::agent::v1 as pb,
-        tools::{devtools, runtime::McpRoutes},
-    },
+    cursor::{protocol::proto::agent::v1 as pb, tools::runtime::McpRoutes},
     Result,
 };
 
@@ -14,7 +11,6 @@ use super::context::{self, McpTools};
 pub(super) fn tools(
     request: &pb::AgentRunRequest,
     context: &mut pb::RequestContext,
-    browser_connected: bool,
 ) -> Result<(McpTools, McpRoutes)> {
     let mut tools = McpTools::new();
     for wire in context::advertised_mcp(request, context).filter(|wire| {
@@ -33,22 +29,11 @@ pub(super) fn tools(
         .take()
         .unwrap_or_default()
         .mcp_descriptors;
-    let browser = browser_connected.then(|| {
-        let mut descriptor = devtools::descriptor();
-        descriptor
-            .tools
-            .retain(|tool| tool.tool_name.starts_with("browser_"));
-        descriptor
-    });
     let mut routes = McpRoutes::new();
-    for server in descriptors
-        .into_iter()
-        .filter(|server| {
-            is_search_server(&server.server_identifier)
-                || from_workspace_extension(&server.server_identifier)
-        })
-        .chain(browser)
-    {
+    for server in descriptors.into_iter().filter(|server| {
+        is_search_server(&server.server_identifier)
+            || from_workspace_extension(&server.server_identifier)
+    }) {
         for tool in &server.tools {
             if tool.tool_name.trim().is_empty() {
                 continue;
@@ -63,10 +48,7 @@ pub(super) fn tools(
             let Some(schema) = context::mcp_input_schema(tool) else {
                 continue;
             };
-            let mut route = context::mcp_route(&server, tool);
-            if server.server_identifier == devtools::SERVER {
-                route.name = tool.tool_name.clone();
-            }
+            let route = context::mcp_route(&server, tool);
             let wire = pb::McpToolDefinition {
                 name: route.name.clone(),
                 provider_identifier: route.provider_identifier.clone(),
@@ -103,32 +85,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn minimal_mode_only_exposes_browser_tools_while_the_extension_is_connected() {
+    fn minimal_mode_ignores_client_announced_desktop_tool_descriptors() {
         let request = pb::AgentRunRequest::default();
-        let descriptor = devtools::descriptor();
-        let expected: HashSet<_> = descriptor
-            .tools
-            .iter()
-            .filter(|tool| tool.tool_name.starts_with("browser_"))
-            .map(|tool| &tool.tool_name)
-            .collect();
+        let descriptor = crate::cursor::tools::local_run::descriptor();
+        assert!(!descriptor.tools.is_empty());
         // Client announcements cannot enable the desktop tools on their own.
-        let context = pb::RequestContext {
+        let mut context = pb::RequestContext {
             mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
                 mcp_descriptors: vec![descriptor.clone()],
                 ..Default::default()
             }),
             ..Default::default()
         };
-        let (offline, routes) = tools(&request, &mut context.clone(), false).unwrap();
-        assert!(offline.is_empty() && routes.is_empty());
-
-        let (online, routes) = tools(&request, &mut context.clone(), true).unwrap();
-        assert!(!expected.is_empty());
-        assert_eq!(online.keys().collect::<HashSet<_>>(), expected);
-        assert_eq!(routes.len(), expected.len());
-        assert!(routes.iter().all(|((server, tool), route)| {
-            server == devtools::SERVER && expected.contains(tool) && &route.name == tool
-        }));
+        let (desktop_tools, routes) = tools(&request, &mut context).unwrap();
+        assert!(desktop_tools.is_empty() && routes.is_empty());
     }
 }

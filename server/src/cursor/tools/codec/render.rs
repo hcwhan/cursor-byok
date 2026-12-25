@@ -266,7 +266,7 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             })),
         });
     }
-    if crate::cursor::tools::devtools::is_local_run_call(call) {
+    if crate::cursor::tools::local_run::is_local_run_call(call) {
         let timestamp = now_ms();
         return Ok(pb::ToolCall {
             hook_additional_contexts: Vec::new(),
@@ -274,7 +274,7 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             started_at_ms: Some(timestamp),
             completed_at_ms: completed.then_some(timestamp),
             tool: Some(pb::tool_call::Tool::ShellToolCall(
-                crate::cursor::tools::devtools::local_run_shell_call(call, None),
+                crate::cursor::tools::local_run::local_run_shell_call(call, None),
             )),
         });
     }
@@ -405,7 +405,7 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             let server = string("server");
             let name = optional("toolName").unwrap_or_default();
             let raw_args = call.arguments.get("arguments").and_then(Value::as_object);
-            let card = crate::cursor::tools::devtools::card_presentation(&server, &name, raw_args);
+            let card = crate::cursor::tools::local_run::card_presentation(&server, &name, raw_args);
             let (display_name, tool_name, args, description) = match card {
                 Some(card) => (
                     card.display_name,

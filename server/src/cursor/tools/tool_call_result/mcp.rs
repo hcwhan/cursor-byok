@@ -24,7 +24,7 @@ pub(crate) fn failure(call: &ToolCall, error: String) -> Result<ToolCompletion> 
         .arguments
         .get("arguments")
         .and_then(serde_json::Value::as_object);
-    let card = crate::cursor::tools::devtools::card_presentation(server, tool_name, raw_args);
+    let card = crate::cursor::tools::local_run::card_presentation(server, tool_name, raw_args);
     let (display_name, rendered_tool_name, arguments, description) = match card {
         Some(card) => (
             card.display_name,

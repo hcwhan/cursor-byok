@@ -1,0 +1,3 @@
+[
+  {"name":"local_run","description":"Runs a command on the user's desktop, including during an SSH session, only after this exact command and working directory are approved in Cursor. Use Shell for commands in the current workspace.","schema":{"type":"object","properties":{"command":{"type":"string"},"cwd":{"type":"string","description":"Absolute desktop directory; defaults to the desktop home."},"timeout":{"type":"integer","minimum":1,"maximum":1800}},"required":["command"]}}
+]

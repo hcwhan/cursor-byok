@@ -25,6 +25,7 @@ pub use maintenance::Compaction;
 pub use vision::VisionSettings;
 
 pub use cas::*;
+pub(crate) use cleanup::{cleanup_retired_external_state, RetiredExternalCleanup};
 pub(crate) use cursor_traces::BufferedCursorTraceChunk;
 pub(crate) use llm_calls::{
     BufferedLlmChunk, ContextUsageAnchor, LlmCallFilter, LlmCallScopeSummary,

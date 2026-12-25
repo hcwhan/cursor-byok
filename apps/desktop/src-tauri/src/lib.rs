@@ -12,8 +12,5 @@ mod window_state;
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 pub fn run() -> std::process::ExitCode {
-    if let Some(exit_code) = cursor_server::local_app::browser_host::run_if_requested() {
-        return exit_code;
-    }
     desktop::run()
 }

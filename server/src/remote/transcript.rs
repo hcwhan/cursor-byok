@@ -529,7 +529,7 @@ fn view(tool: &Tool) -> ToolView {
         ),
         Tool::McpToolCall(call) => {
             let args = call.args.clone().unwrap_or_default();
-            let title = crate::cursor::tools::devtools::card_title(
+            let title = crate::cursor::tools::local_run::card_title(
                 &args.server_identifier,
                 &args.tool_name,
             )

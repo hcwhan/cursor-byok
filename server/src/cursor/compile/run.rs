@@ -12,8 +12,7 @@ use crate::{
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
         tools::{
-            browser_bridge::BRIDGE,
-            devtools,
+            local_run,
             runtime::{ExecContext, McpRoutes, SubagentChoice, SubagentModel, WorkspaceLocation},
         },
     },
@@ -180,9 +179,9 @@ pub(crate) async fn prepare(
         };
     let checkpoint_mode = if minimal_mode { Mode::Minimal } else { mode };
     let (dynamic, mcp_routes) = if minimal_mode {
-        minimal::tools(request, &mut request_context, BRIDGE.connected().await)?
+        minimal::tools(request, &mut request_context)?
     } else {
-        devtools::inject(&mut request_context);
+        local_run::inject(&mut request_context);
         (
             context::dynamic_mcp(request, &request_context)?,
             context::meta_mcp_routes(&request_context),

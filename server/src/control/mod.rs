@@ -1,5 +1,4 @@
 //! Exposes the local control API.
-mod browser_devtools;
 mod calls;
 mod diagnostics;
 mod faults;
@@ -152,7 +151,6 @@ pub fn api_router(service: ControlService) -> Router {
         )
         .route("/__byok-api__/api/llm-calls", get(calls::list))
         .route("/__byok-api__/api/llm-calls/summary", get(calls::summary))
-        .route("/__byok-api__/api/browser-devtools", get(browser_devtools::status))
         .route("/__byok-api__/api/llm-calls/{call_id}", get(calls::detail))
         .route("/__byok-api__/api/llm-calls/{call_id}/diagnostic", get(calls::diagnostic))
         .route("/__byok-api__/api/plugins", get(plugins::list))
@@ -300,7 +298,6 @@ pub fn api_router(service: ControlService) -> Router {
             post(harness::save_workspace_extension_vsix),
         )
         .layer(middleware::from_fn(same_origin))
-        .merge(browser_devtools::extension_router())
         .with_state(service)
 }
 

@@ -6,7 +6,6 @@ check: check-repo
 	cargo test --workspace --all-targets
 	npm --prefix apps/desktop run check
 	npm --prefix apps/workspace-symbols run check
-	npm --prefix apps/browser-extension run check
 
 check-repo:
 	node --test .github/scripts/*.test.mjs

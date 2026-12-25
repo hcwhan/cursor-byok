@@ -53,7 +53,7 @@ export function createCommands(ctx: CommandContext): Command[] {
     ["/calls", t("调用详细"), "calls traces"],
     ["/snapshot", t("态势快照"), "snapshot health"],
     ["/harness/cursor", "Grok Build", "grok build cursor models providers"],
-    ["/agent", t("Agent 设置"), "agent minimal semantic search browser devtools local run"],
+    ["/agent", t("Agent 设置"), "agent minimal semantic search local run"],
     ["/plugins", t("插件配置"), "plugins"],
     ["/settings", t("系统设置"), "settings"],
   ];
