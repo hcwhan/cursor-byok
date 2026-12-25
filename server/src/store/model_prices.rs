@@ -18,8 +18,6 @@ impl Store {
                 c.provider_url,
                 c.model_id,
                 c.last_call_ms,
-                c.magpie,
-                c.acp,
                 COALESCE(m.group_name, '') AS group_name,
                 p.input_per_million,
                 p.output_per_million,
@@ -30,9 +28,7 @@ impl Store {
                 p.source
              FROM (
                 SELECT provider_url, model_id,
-                       MAX(created_at_ms) AS last_call_ms,
-                       MAX(model_hash LIKE 'magpie-%') AS magpie,
-                       MAX(model_hash LIKE 'acp-%') AS acp
+                       MAX(created_at_ms) AS last_call_ms
                  FROM llm_calls
                  GROUP BY provider_url, model_id
              ) c
@@ -55,8 +51,6 @@ impl Store {
                 let provider_url: String = row.try_get("provider_url")?;
                 let model_id: String = row.try_get("model_id")?;
                 let group_name: String = row.try_get("group_name")?;
-                let magpie: bool = row.try_get::<i64, _>("magpie")? != 0;
-                let acp: bool = row.try_get::<i64, _>("acp")? != 0;
                 let currency: Option<String> = row.try_get("currency")?;
                 let price = currency.map(|currency| ModelPrice {
                     input_per_million: row.try_get("input_per_million").unwrap_or(0.0),
@@ -68,7 +62,7 @@ impl Store {
                     source: row.try_get("source").unwrap_or(None),
                 });
                 Ok(ModelPriceEntry {
-                    channel_name: channel_name(&group_name, magpie, acp, &provider_url),
+                    channel_name: channel_name(&group_name, &provider_url),
                     provider_url,
                     model_id,
                     last_call_ms: row.try_get("last_call_ms")?,
@@ -219,17 +213,10 @@ fn check_price(field: &str, value: f64) -> Result<()> {
     Ok(())
 }
 
-/// Channel label for a priced model: configured group name, then the built-in
-/// local channels (Magpie gateway, Antigravity ACP), then the provider host.
-fn channel_name(group_name: &str, magpie: bool, acp: bool, provider_url: &str) -> String {
+/// Channel label for a priced model: configured group name, then the provider host.
+fn channel_name(group_name: &str, provider_url: &str) -> String {
     if !group_name.is_empty() {
         return group_name.into();
-    }
-    if magpie {
-        return "Magpie".into();
-    }
-    if acp {
-        return "Antigravity".into();
     }
     Url::parse(provider_url)
         .ok()
@@ -480,32 +467,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn channel_name_prefers_group_name_then_magpie_then_host() {
+    async fn channel_name_prefers_group_name_then_host() {
         let store = store().await;
-        // A Magpie-routed model keeps model_hash like "magpie-<base64>" and no group_name.
-        store
-            .start_llm_call(&NewLlmCall {
-                call_id: "m".into(),
-                run_id: "run".into(),
-                conversation_id: "conversation".into(),
-                provider_call_index: 0,
-                model_hash: "magpie-AAAA".into(),
-                provider_type: ProviderType::OpenAiChat,
-                provider_url: "http://127.0.0.1:8642/v1/chat/completions".into(),
-                request_type: ProviderType::OpenAiChat,
-                request_url: "http://127.0.0.1:8642/v1/chat/completions".into(),
-                model_id: "gpt-test".into(),
-                display_name: "gpt-test".into(),
-                reasoning_effort: None,
-                fast: false,
-                message_count: 1,
-                tool_count: 0,
-                detailed: false,
-            })
-            .await
-            .unwrap();
+        record_call(
+            &store,
+            "m",
+            "https://api.example.com/v1/chat/completions",
+            "gpt-test",
+        )
+        .await;
         let entries = store.model_price_entries().await.unwrap();
-        assert_eq!(entries[0].channel_name, "Magpie");
+        assert_eq!(entries[0].channel_name, "api.example.com");
 
         // Plugin-style URLs without an http host fall back to the host segment.
         record_call(&store, "p", "plugin://dev.example/codex", "gpt-x").await;

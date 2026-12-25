@@ -159,7 +159,6 @@ async fn respond_with_store(
         results,
         &WebSearch::built_in(),
         &WebFetch::built_in(),
-        None,
         store,
         pending,
         response,

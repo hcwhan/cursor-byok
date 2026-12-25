@@ -140,7 +140,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             .as_path(),
     )
     .unwrap();
-    assert_eq!(assets.mode(Mode::Agent).tools.len(), 20);
+    assert_eq!(assets.mode(Mode::Agent).tools.len(), 19);
     assert_eq!(
         assets
             .mode(Mode::Agent)
@@ -155,7 +155,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "WebSearch",
             "WebFetch",
-            "GenerateImage",
             "EditNotebook",
             "TodoWrite",
             "StrReplace",
@@ -259,9 +258,8 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebFetch",
             "WebSearch",
             "Write",
-            "GenerateImage",
         ],
-        "dc8436e41e9448d45701f10909918675005b03f80c975a5fb38d98dc520cbb1b",
+        "ee6bd808fec0d2c929526f9de09a4c1432a1b7d9775527ef7ab50b5fb0a0a7ea",
     );
     assert_mode(
         &assets,
@@ -273,7 +271,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "WebSearch",
             "WebFetch",
-            "GenerateImage",
             "ReadLints",
             "EditNotebook",
             "TodoWrite",
@@ -287,7 +284,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateCurrentStep",
             "CallMcpTool",
         ],
-        "a7d952f8f1b1675fcac78712cbd48650783122442150e802711b8ba2d2577789",
+        "10d3997c04c18659dbd86e8f13375dea9e5aa9e23f88e6ccf229a2320327c3af",
     );
     assert_mode(
         &assets,
@@ -297,7 +294,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "524e1793cf27a1237e795a89edc332d790073056ae8e43ac47009525584d23f6"
+        "2be1a822f0251ff5ff4c0130867c4a3f66d43197888828161bc90d7ffa9b7426"
     );
     let task = assets
         .mode(Mode::Agent)
@@ -445,32 +442,6 @@ fn dynamic_mcp_tool_cannot_replace_a_mode_tool() {
     assert!(error
         .to_string()
         .contains("dynamic MCP tool conflicts with a mode tool: Read"));
-}
-
-#[test]
-fn image_generation_capability_controls_only_the_generate_image_definition() {
-    let assets = PromptAssets::load(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("prompt/cursor")
-            .as_path(),
-    )
-    .unwrap();
-    let compiler = PromptCompiler::new(assets);
-    let without = compiler
-        .prompt_spec(Mode::Agent, &ModelSpec::new("model"), &[], false)
-        .unwrap();
-    let mut model = ModelSpec::new("model");
-    model.supports_image_generation = true;
-    let with = compiler
-        .prompt_spec(Mode::Agent, &model, &[], false)
-        .unwrap();
-
-    assert!(!without
-        .tools
-        .iter()
-        .any(|tool| tool.name == "GenerateImage"));
-    assert!(with.tools.iter().any(|tool| tool.name == "GenerateImage"));
-    assert_eq!(with.tools.len(), without.tools.len() + 1);
 }
 
 #[test]

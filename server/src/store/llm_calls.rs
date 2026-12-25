@@ -133,7 +133,7 @@ fn call_input_parts(
     let write = cache_write_tokens.unwrap_or(0).max(0) as u64;
     let reported = input_tokens.map(|v| v.max(0) as u64);
     let ctx = context_input_tokens.map(|v| v.max(0) as u64);
-    let total_input = if matches!(request_type, "anthropic" | "acp") {
+    let total_input = if request_type == "anthropic" {
         if let Some(fresh) = reported {
             Some(fresh.saturating_add(read).saturating_add(write))
         } else {
@@ -1338,11 +1338,11 @@ mod tests {
             .unwrap();
 
         for (call_id, model, url, tokens) in [
-            ("proxy", "selected", "acp://test", 900_000),
-            ("native", "selected", "acp://test/agent", 374_000),
-            ("other-model", "other", "acp://test", 800_000),
-            ("sibling", "selected", "acp://test", 0),
-            ("vision:vision", "selected", "acp://test", 12_000),
+            ("proxy", "selected", "https://gateway.test", 900_000),
+            ("native", "selected", "https://gateway.test/agent", 374_000),
+            ("other-model", "other", "https://gateway.test", 800_000),
+            ("sibling", "selected", "https://gateway.test", 0),
+            ("vision:vision", "selected", "https://gateway.test", 12_000),
         ] {
             store
                 .start_llm_call(&NewLlmCall {
@@ -1351,9 +1351,9 @@ mod tests {
                     conversation_id: conversation.to_string(),
                     provider_call_index: 0,
                     model_hash: model.into(),
-                    provider_type: ProviderType::Acp,
+                    provider_type: ProviderType::OpenAiChat,
                     provider_url: url.into(),
-                    request_type: ProviderType::Acp,
+                    request_type: ProviderType::OpenAiChat,
                     request_url: url.into(),
                     model_id: model.into(),
                     display_name: model.into(),
@@ -1383,7 +1383,12 @@ mod tests {
 
         let extended = [message("first"), message("next")];
         let anchor = store
-            .latest_context_usage(conversation.as_str(), "selected", "acp://test", &extended)
+            .latest_context_usage(
+                conversation.as_str(),
+                "selected",
+                "https://gateway.test",
+                &extended,
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -1394,8 +1399,8 @@ mod tests {
             })
         );
         for (url, history) in [
-            ("acp://test", &[message("different branch")][..]),
-            ("acp://another", &extended[..]),
+            ("https://gateway.test", &[message("different branch")][..]),
+            ("https://other.test", &extended[..]),
         ] {
             assert_eq!(
                 store
@@ -1408,11 +1413,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn call_summary_aggregates_beyond_one_page_and_fixes_acp_cache_ratio() {
+    async fn call_summary_aggregates_beyond_one_page_and_keeps_fresh_input_separate() {
         let store = Store::connect("sqlite::memory:").await.unwrap();
         for idx in 0..55i64 {
             let conv = if idx < 40 { "conv-a" } else { "conv-b" };
-            let is_acp = idx % 2 == 0;
+            let is_model_a = idx % 2 == 0;
             let call_id = format!("call-{idx:03}");
             store
                 .start_llm_call(&NewLlmCall {
@@ -1420,26 +1425,13 @@ mod tests {
                     run_id: format!("run-{idx:03}"),
                     conversation_id: conv.into(),
                     provider_call_index: 0,
-                    model_hash: if is_acp { "m-acp" } else { "m-oai" }.into(),
-                    provider_type: if is_acp {
-                        ProviderType::Acp
-                    } else {
-                        ProviderType::OpenAiChat
-                    },
-                    provider_url: if is_acp {
-                        "acp://antigravity"
-                    } else {
-                        "https://api.openai.com"
-                    }
-                    .into(),
-                    request_type: if is_acp {
-                        ProviderType::Acp
-                    } else {
-                        ProviderType::OpenAiChat
-                    },
+                    model_hash: if is_model_a { "m-a" } else { "m-b" }.into(),
+                    provider_type: ProviderType::OpenAiChat,
+                    provider_url: "https://api.openai.com".into(),
+                    request_type: ProviderType::OpenAiChat,
                     request_url: "https://example.invalid".into(),
-                    model_id: if is_acp { "gemini-4-neon" } else { "gpt-6" }.into(),
-                    display_name: if is_acp { "Gemini 4 Neon" } else { "GPT 6" }.into(),
+                    model_id: if is_model_a { "model-a" } else { "model-b" }.into(),
+                    display_name: if is_model_a { "Model A" } else { "Model B" }.into(),
                     reasoning_effort: None,
                     fast: false,
                     message_count: 1,
@@ -1448,25 +1440,13 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            // Simulate historical ACP row where context_input_tokens wrongly held only fresh input.
-            let usage = if is_acp {
-                Usage {
-                    input_tokens: Some(10_000),
-                    context_input_tokens: Some(10_000),
-                    cache_read_tokens: Some(90_000),
-                    cache_write_tokens: Some(0),
-                    output_tokens: Some(500),
-                    ..Default::default()
-                }
-            } else {
-                Usage {
-                    input_tokens: Some(40_000),
-                    context_input_tokens: Some(40_000),
-                    cache_read_tokens: Some(30_000),
-                    cache_write_tokens: None,
-                    output_tokens: Some(200),
-                    ..Default::default()
-                }
+            let usage = Usage {
+                input_tokens: Some(40_000),
+                context_input_tokens: Some(40_000),
+                cache_read_tokens: Some(30_000),
+                cache_write_tokens: None,
+                output_tokens: Some(200),
+                ..Default::default()
             };
             store.record_llm_usage(&call_id, usage).await.unwrap();
             store
@@ -1501,7 +1481,7 @@ mod tests {
             .llm_call_summary(&LlmCallFilter {
                 time: i64::MIN..=i64::MAX,
                 status: "all",
-                model: Some("gemini-4-neon"),
+                model: Some("model-a"),
                 conversation_id: Some("conv-b"),
                 agent: None,
                 error_kind: None,
@@ -1509,11 +1489,11 @@ mod tests {
             })
             .await
             .unwrap();
-        // conv-b has idx 40..55 (15 rows); even indices are 40,42,44,46,48,50,52,54 -> 8 ACP rows.
+        // conv-b has idx 40..55 (15 rows); even indices are 40,42,44,46,48,50,52,54 -> 8 rows of model-a.
         assert_eq!(conv_b.total_calls, 8);
-        assert_eq!(conv_b.cache_read_tokens, 8 * 90_000);
+        assert_eq!(conv_b.cache_read_tokens, 8 * 30_000);
         assert_eq!(conv_b.fresh_input_tokens, 8 * 10_000);
-        assert_eq!(conv_b.total_input_tokens, 8 * 100_000);
+        assert_eq!(conv_b.total_input_tokens, 8 * 40_000);
         // Facets still list both conversations so the user can switch back.
         assert_eq!(conv_b.conversations.len(), 2);
     }

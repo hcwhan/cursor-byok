@@ -931,7 +931,7 @@ impl RunEngine {
                     failure = Some(error.failure);
                 }
             }
-            // A completed ACP stream can still own an MCP waiter on ToolUse.
+            // Cancel any work the finished provider stream left behind before the next cycle.
             cycle_cancellation.cancel();
         }
         if cancellation.is_cancelled() {

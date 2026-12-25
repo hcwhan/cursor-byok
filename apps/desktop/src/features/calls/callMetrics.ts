@@ -7,13 +7,11 @@ export function callTokens(call: Counts) {
   const read = call.cache_read_tokens ?? 0;
   const write = call.cache_write_tokens ?? 0;
   const reported = call.input_tokens;
-  const exclusiveInput = call.request_type === "anthropic" || call.request_type === "acp";
+  const exclusiveInput = call.request_type === "anthropic";
   const ctx = call.usage?.context_input_tokens ?? null;
   let totalInput: number | null;
   if (exclusiveInput) {
-    // Anthropic and ACP report fresh input separately from cache tokens.
-    // Historical ACP rows stored context_input_tokens without cache_read_tokens,
-    // so prefer reported + read + write whenever input_tokens is present.
+    // Anthropic reports fresh input separately from cache tokens.
     totalInput = reported !== null
       ? reported + read + write
       : ctx !== null

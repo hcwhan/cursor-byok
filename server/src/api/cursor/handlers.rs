@@ -903,7 +903,6 @@ mod routing_tests {
         for (idx, model) in [
             "000000abcdeffabc",
             "byok-ff8d2b90-0156-41ec-a2e3-06741280209a",
-            "magpie-Z3JvdXAvd29yaw",
         ]
         .into_iter()
         .enumerate()

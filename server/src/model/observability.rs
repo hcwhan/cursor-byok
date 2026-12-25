@@ -18,8 +18,8 @@ mod usage {
     }
 
     impl Usage {
-        /// The prompt size a model call measured. A zero is no measurement: an
-        /// ACP bridge reports it for a queued sibling tool call, which reaches
+        /// The prompt size a model call measured. A zero is no measurement: a
+        /// provider bridge can report it for a queued sibling tool call, which reaches
         /// BYOK as its own response without any model request behind it.
         pub fn measured_context_tokens(&self) -> Option<u64> {
             self.context_input_tokens.filter(|tokens| *tokens > 0)

@@ -1,5 +1,5 @@
 //! Assembles server dependencies and starts the application services.
-use std::{future::IntoFuture, net::SocketAddr, time::Duration};
+use std::{future::IntoFuture, net::SocketAddr, path::Path, time::Duration};
 
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -14,7 +14,7 @@ use crate::{
     },
     local_app::CursorHarness,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::{acp::AcpPool, fault::FaultRegistry, ProviderRouter},
+    provider::{fault::FaultRegistry, ProviderRouter},
     search::WebCache,
     store::Store,
     Result,
@@ -26,11 +26,6 @@ pub struct App {
     inference: axum::Router,
     registry: TransportRegistry,
     harness: CursorHarness,
-    magpie: crate::provider::magpie::Magpie,
-    acp_pool: std::sync::Arc<AcpPool>,
-    acp_agent: std::sync::Arc<crate::provider::acp::AcpAgentManager>,
-    acp_mcp: crate::provider::acp::AcpMcpServer,
-    pi_pool: std::sync::Arc<crate::provider::pi::PiPool>,
     remote: crate::remote::RemoteControl,
     default_prices: crate::pricing::DefaultPrices,
     store: Store,
@@ -54,15 +49,8 @@ impl App {
                 "the management listener must use a loopback address".into(),
             ));
         }
-        let store = Store::connect(&config.database_url).await?;
-        let (runs, calls) = store.recover_interrupted_runs().await?;
-        if runs != 0 || calls != 0 {
-            tracing::info!(
-                runs,
-                calls,
-                "recovered interrupted work from the previous server"
-            );
-        }
+        let data_dir = crate::config::managed_data_dir()?;
+        let store = open_startup_store(&config.database_url, &data_dir).await?;
         // Best-effort maintenance: dead checkpoint lineages and aged wire blobs
         // are what make the database grow without bound. Startup alone is not
         // enough — the desktop app stays resident in the tray for weeks — so a
@@ -85,27 +73,15 @@ impl App {
             config.app_version.clone(),
         )?;
         let clients = crate::network::NetworkClients::new(store.clone());
-        let acp_pool = std::sync::Arc::new(AcpPool::managed(store.clone(), &config.app_version)?);
-        let acp_agent = std::sync::Arc::new(crate::provider::acp::AcpAgentManager::managed(
-            store.clone(),
-            &config.app_version,
-        )?);
-        let acp_mcp = crate::provider::acp::AcpMcpServer::start(config.app_version.clone()).await?;
-        let data_dir = crate::config::managed_data_dir()?;
-        let (pi_pool, pi_channel) =
-            crate::provider::pi::managed(store.clone(), data_dir.clone()).await?;
         let faults = FaultRegistry::default();
         let provider = std::sync::Arc::new(
             ProviderRouter::new(
                 store.clone(),
                 plugins.clone(),
                 clients.clone(),
-                acp_pool.clone(),
-                Some(acp_mcp.clone()),
                 config.provider_request_timeout,
                 config.provider_stream_idle_timeout,
             )
-            .with_pi(pi_pool.clone())
             .with_faults(faults.clone()),
         );
         let inference = api::byok::router(
@@ -125,10 +101,8 @@ impl App {
             compiler,
             WebCache::managed()?,
             plugins.clone(),
-            crate::config::managed_data_dir()?.join("rules"),
+            data_dir.join("rules"),
             config.app_version.clone(),
-            Some(acp_agent.clone()),
-            Some(acp_mcp.clone()),
         );
         let remote = crate::remote::RemoteControl::new(
             store.clone(),
@@ -139,14 +113,12 @@ impl App {
         let control = control::ControlService::new(
             store.clone(),
             provider,
-            acp_pool.clone(),
             plugin_runtime,
             plugins,
             clients.clone(),
             remote.clone(),
             config.app_version.clone(),
         )?
-        .with_pi(pi_channel)
         .with_faults(faults);
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients, &remote)?.nest(
@@ -167,11 +139,6 @@ impl App {
             inference,
             registry,
             harness,
-            magpie: control.magpie().clone(),
-            acp_pool,
-            acp_agent,
-            acp_mcp,
-            pi_pool,
             remote,
             default_prices: control.default_prices().clone(),
             store,
@@ -255,17 +222,12 @@ impl App {
         tokio::pin!(server);
 
         tokio::select! {
-            () = self.magpie.follow() => unreachable!("catalog follower runs until shutdown"),
             () = self.default_prices.follow() => unreachable!("price follower runs until shutdown"),
             result = &mut server => {
                 self.remote.close().await;
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
-                self.acp_pool.shutdown().await;
-                self.acp_agent.shutdown().await;
-                self.acp_mcp.shutdown();
-                self.pi_pool.shutdown().await;
                 result?;
             },
             () = shutdown.cancelled() => {
@@ -273,10 +235,6 @@ impl App {
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }
-                self.acp_pool.shutdown().await;
-                self.acp_agent.shutdown().await;
-                self.acp_mcp.shutdown();
-                self.pi_pool.shutdown().await;
                 registry.shutdown().await;
                 match tokio::time::timeout(Duration::from_secs(10), &mut server).await {
                     Ok(result) => { result?; }
@@ -286,6 +244,36 @@ impl App {
         }
         Ok(())
     }
+}
+
+/// Opens the store, retires removed provider state, then recovers interrupted work.
+pub(crate) async fn open_startup_store(database_url: &str, data_dir: &Path) -> Result<Store> {
+    let store = Store::connect(database_url).await?;
+    let retired_cleanup = store.cleanup_retired_provider_state(data_dir).await;
+    if retired_cleanup.changed() {
+        tracing::info!(
+            settings_removed = retired_cleanup.settings_removed,
+            settings_reset = retired_cleanup.settings_reset,
+            calls_removed = retired_cleanup.calls_removed,
+            files_removed = retired_cleanup.files_removed,
+            "cleaned state from retired provider channels"
+        );
+    }
+    if retired_cleanup.failures > 0 {
+        tracing::warn!(
+            failures = retired_cleanup.failures,
+            "retired provider cleanup incomplete; failed items remain for the next startup"
+        );
+    }
+    let (runs, calls) = store.recover_interrupted_runs().await?;
+    if runs != 0 || calls != 0 {
+        tracing::info!(
+            runs,
+            calls,
+            "recovered interrupted work from the previous server"
+        );
+    }
+    Ok(store)
 }
 
 async fn bind_service_listener(

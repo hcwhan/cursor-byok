@@ -73,7 +73,6 @@ mod tests {
 
     fn model() -> ModelConfig {
         ModelConfig {
-            gateway_capabilities: None,
             supports_images: true,
             model_hash: "hash".into(),
             sort_order: 3,

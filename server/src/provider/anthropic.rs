@@ -718,7 +718,7 @@ mod tests {
     }
 
     /// A gateway that cannot fit the prompt answers 200 with no content and
-    /// this stop reason (GLM through Magpie does). Read as a truncated answer,
+    /// this stop reason. Read as a truncated answer,
     /// the run failed with nothing to show, Cursor resumed it with the same
     /// prompt, and the conversation was wedged; read as an overflow, the engine
     /// compacts and tries again.

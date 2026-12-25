@@ -152,23 +152,6 @@ pub fn tool_query(id: u32, call: &ToolCall) -> Result<pb::AgentServerMessage> {
                 tool_call_id: call.call_id.clone(),
             })
         }
-        "generateimage" => Query::GenerateImageRequestQuery(pb::GenerateImageRequestQuery {
-            args: Some(pb::GenerateImageArgs {
-                description: string("description")?,
-                file_path: optional_string("filename"),
-                reference_image_paths: call
-                    .arguments
-                    .get("reference_image_paths")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
-                aspect_ratio: optional_string("aspect_ratio"),
-            }),
-            tool_call_id: call.call_id.clone(),
-        }),
         "callmcptool"
             if optional_string("toolName").is_some_and(|tool| normalized(&tool) == "mcpauth") =>
         {

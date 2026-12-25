@@ -1,0 +1,929 @@
+//! Removes persisted settings, call history, and managed files of retired provider channels.
+
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
+
+use serde_json::Value;
+
+use crate::Result;
+
+use super::{now_ms, Store};
+
+/// Setting rows written only by the retired Magpie, Antigravity, and Pi channels.
+const RETIRED_SETTING_KEYS: &[&str] = &["magpie", "acp", "acp_agent_sessions", "pi"];
+
+/// Model hash prefixes issued only by the retired channels.
+const RETIRED_MODEL_PREFIXES: &[&str] = &["magpie-", "acp-", "pi-"];
+
+/// Provider URLs recorded only by the retired channels.
+const RETIRED_PROVIDER_URLS: &[&str] = &["acp://antigravity", "pi://google-ai-ultra"];
+
+/// Managed data subtrees owned only by the retired channels.
+const RETIRED_DATA_DIRS: &[&str] = &[
+    "bin/pi",
+    "pi-agent",
+    "pi-sandbox",
+    "acp-sandbox",
+    "acp-proxy-gemini",
+    "acp-agent-gemini",
+];
+
+const COMMIT_SETTINGS_KEY: &str = "commit_settings";
+const VISION_SETTINGS_KEY: &str = "vision";
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct CleanupReport {
+    pub(crate) settings_removed: u64,
+    pub(crate) settings_reset: usize,
+    pub(crate) calls_removed: u64,
+    pub(crate) files_removed: usize,
+    pub(crate) failures: usize,
+}
+
+impl CleanupReport {
+    pub(crate) fn changed(&self) -> bool {
+        self.settings_removed > 0
+            || self.settings_reset > 0
+            || self.calls_removed > 0
+            || self.files_removed > 0
+    }
+}
+
+impl Store {
+    /// Runs every retired-channel cleanup item, isolating failures so the server
+    /// can continue starting and retry the failed item on the next startup.
+    pub(crate) async fn cleanup_retired_provider_state(&self, data_dir: &Path) -> CleanupReport {
+        let mut report = CleanupReport::default();
+        match self.cleanup_retired_channel_settings().await {
+            Ok((removed, resets, unreadable)) => {
+                report.settings_removed = removed;
+                report.settings_reset = resets;
+                report.failures += unreadable;
+            }
+            Err(error) => {
+                report.failures += 1;
+                tracing::warn!(%error, "retired provider settings cleanup failed");
+            }
+        }
+        match self.cleanup_retired_call_history().await {
+            Ok(removed) => report.calls_removed = removed,
+            Err(error) => {
+                report.failures += 1;
+                tracing::warn!(%error, "retired provider call history cleanup failed");
+            }
+        }
+        let (files_removed, file_failures) =
+            cleanup_retired_files_with(data_dir, |path| fs::remove_dir_all(path));
+        report.files_removed = files_removed;
+        report.failures += file_failures;
+        report
+    }
+
+    async fn cleanup_retired_channel_settings(&self) -> Result<(u64, usize, usize)> {
+        let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        let mut removed = 0;
+        let mut resets = 0;
+        let mut unreadable = 0;
+        for key in RETIRED_SETTING_KEYS {
+            removed += sqlx::query("DELETE FROM service_settings WHERE setting_key = ?")
+                .bind(key)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        }
+        if let Some(raw) = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(COMMIT_SETTINGS_KEY)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            match reset_commit_settings(&raw) {
+                Ok(Some(next)) => {
+                    sqlx::query(
+                        "UPDATE service_settings SET value_json = ?, updated_at_ms = ? WHERE setting_key = ?",
+                    )
+                    .bind(next)
+                    .bind(now_ms())
+                    .bind(COMMIT_SETTINGS_KEY)
+                    .execute(&mut *tx)
+                    .await?;
+                    resets += 1;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    unreadable += 1;
+                    tracing::warn!(%error, "skipping unreadable commit settings during provider cleanup");
+                }
+            }
+        }
+        if let Some(raw) = sqlx::query_scalar::<_, String>(
+            "SELECT value_json FROM service_settings WHERE setting_key = ?",
+        )
+        .bind(VISION_SETTINGS_KEY)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            match reset_vision_settings(&raw) {
+                Ok(Some(next)) => {
+                    sqlx::query(
+                        "UPDATE service_settings SET value_json = ?, updated_at_ms = ? WHERE setting_key = ?",
+                    )
+                    .bind(next)
+                    .bind(now_ms())
+                    .bind(VISION_SETTINGS_KEY)
+                    .execute(&mut *tx)
+                    .await?;
+                    resets += 1;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    unreadable += 1;
+                    tracing::warn!(%error, "skipping unreadable vision settings during provider cleanup");
+                }
+            }
+        }
+        tx.commit().await?;
+        session.committed();
+        Ok((removed, resets, unreadable))
+    }
+
+    async fn cleanup_retired_call_history(&self) -> Result<u64> {
+        let (predicate, args) = retired_call_predicate();
+        let mut session = self.write_session().await?;
+        let mut tx = session.begin().await?;
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let sql = format!(
+                "DELETE FROM {table} WHERE call_id IN (SELECT call_id FROM llm_calls WHERE {predicate})"
+            );
+            let mut delete = sqlx::query(&sql);
+            for arg in &args {
+                delete = delete.bind(arg);
+            }
+            delete.execute(&mut *tx).await?;
+        }
+        let sql = format!("DELETE FROM llm_calls WHERE {predicate}");
+        let mut delete_calls = sqlx::query(&sql);
+        for arg in &args {
+            delete_calls = delete_calls.bind(arg);
+        }
+        let removed = delete_calls.execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        session.committed();
+        Ok(removed)
+    }
+}
+
+fn retired_call_predicate() -> (String, Vec<String>) {
+    let mut clauses = Vec::new();
+    let mut args = Vec::new();
+    for prefix in RETIRED_MODEL_PREFIXES {
+        clauses.push("model_hash LIKE ?");
+        args.push(format!("{prefix}%"));
+    }
+    for url in RETIRED_PROVIDER_URLS {
+        clauses.push("provider_url = ?");
+        args.push((*url).to_owned());
+    }
+    clauses.push("provider_type = 'acp'");
+    clauses.push("request_type = 'acp'");
+    (format!("({})", clauses.join(" OR ")), args)
+}
+
+fn retired_model_id(id: &str) -> bool {
+    RETIRED_MODEL_PREFIXES
+        .iter()
+        .any(|prefix| id.starts_with(prefix))
+}
+
+fn reset_commit_settings(raw: &str) -> serde_json::Result<Option<String>> {
+    let mut value: Value = serde_json::from_str(raw)?;
+    let Some(object) = value.as_object_mut() else {
+        return Ok(None);
+    };
+    let Some(model_id) = object.get("model_id").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    if !retired_model_id(model_id) {
+        return Ok(None);
+    }
+    object.insert("model_id".into(), Value::String(String::new()));
+    if object
+        .get("mode")
+        .is_none_or(|mode| mode.as_str() == Some("model"))
+    {
+        object.insert("mode".into(), Value::String("direct".into()));
+    }
+    Ok(Some(serde_json::to_string(&value)?))
+}
+
+fn reset_vision_settings(raw: &str) -> serde_json::Result<Option<String>> {
+    let value: Value = serde_json::from_str(raw)?;
+    let retired = value.get("mode").and_then(Value::as_str) == Some("model")
+        && value
+            .get("model_id")
+            .and_then(Value::as_str)
+            .is_some_and(retired_model_id);
+    if !retired {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::json!({ "mode": "cursor" }).to_string()))
+}
+
+fn cleanup_retired_files_with<F>(data_dir: &Path, mut remove: F) -> (usize, usize)
+where
+    F: FnMut(&Path) -> std::io::Result<()>,
+{
+    let mut removed = 0;
+    let mut failures = 0;
+    for relative in RETIRED_DATA_DIRS {
+        let path: PathBuf = data_dir.join(relative);
+        match remove(&path) {
+            Ok(()) => removed += 1,
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                failures += 1;
+                tracing::warn!(
+                    path = %path.display(),
+                    %error,
+                    "cannot remove retired provider data"
+                );
+            }
+        }
+    }
+    (removed, failures)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+    use sqlx::Row;
+
+    use super::*;
+    use crate::model::{
+        CanonicalMessage, CheckpointId, ConversationId, NewLlmCall, Origin, ProviderType, Role,
+    };
+
+    fn call(id: &str, model_hash: &str, provider_url: &str) -> NewLlmCall {
+        NewLlmCall {
+            call_id: id.into(),
+            run_id: format!("run-{id}"),
+            conversation_id: "conversation".into(),
+            provider_call_index: 0,
+            model_hash: model_hash.into(),
+            provider_type: ProviderType::OpenAiChat,
+            provider_url: provider_url.into(),
+            request_type: ProviderType::OpenAiChat,
+            request_url: provider_url.into(),
+            model_id: "model".into(),
+            display_name: "Model".into(),
+            reasoning_effort: None,
+            fast: false,
+            message_count: 1,
+            tool_count: 0,
+            detailed: true,
+        }
+    }
+
+    async fn setting(store: &Store, key: &str) -> Option<String> {
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(key)
+            .fetch_optional(store.pool())
+            .await
+            .unwrap()
+    }
+
+    fn seed_data_dir(root: &Path) {
+        for relative in RETIRED_DATA_DIRS {
+            let directory = root.join(relative);
+            fs::create_dir_all(&directory).unwrap();
+            fs::write(directory.join("marker"), b"retired").unwrap();
+        }
+        fs::create_dir_all(root.join("bin/other")).unwrap();
+        fs::write(root.join("bin/other/tool"), b"kept").unwrap();
+        fs::create_dir_all(root.join("cache/web")).unwrap();
+        fs::write(root.join("cache/web/entry"), b"kept").unwrap();
+        fs::write(root.join("rules.md"), b"kept").unwrap();
+    }
+
+    async fn preserved_table_counts(store: &Store) -> Vec<(&'static str, i64)> {
+        let mut counts = Vec::new();
+        for table in [
+            "conversations",
+            "messages",
+            "conversation_checkpoints",
+            "checkpoint_messages",
+            "runs",
+            "tool_rounds",
+            "tool_round_calls",
+            "cursor_run_traces",
+            "cursor_run_trace_artifacts",
+            "blobs",
+            "blob_edges",
+            "image_descriptions",
+            "model_configs",
+            "model_prices",
+        ] {
+            let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+            counts.push((table, count));
+        }
+        counts
+    }
+
+    async fn seed_preserved_history(store: &Store) -> CheckpointId {
+        let conversation = ConversationId::new("preserved-conversation");
+        let message = CanonicalMessage::text("message-1", Role::User, Origin::User, "hello");
+        let checkpoint = store
+            .import_checkpoint(&conversation, &[message])
+            .await
+            .unwrap();
+        store.set_detailed_logging(true).await.unwrap();
+        assert!(store
+            .start_cursor_trace_if_detailed(
+                "trace-preserved",
+                Some(conversation.as_str()),
+                "local_byok",
+                Some("model"),
+            )
+            .await
+            .unwrap());
+        store
+            .append_cursor_trace_request(
+                "trace-preserved",
+                "request",
+                "byok_server",
+                b"request-body",
+                &json!({"artifact": true}),
+            )
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO runs (run_id, conversation_id, cursor_request_id, base_checkpoint_id,
+                head_checkpoint_id, run_kind, status, created_at_ms, updated_at_ms)
+             VALUES ('preserved-run', ?, 'trace-preserved', ?, ?, 'root', 'completed', 1, 2)",
+        )
+        .bind(conversation.as_str())
+        .bind(checkpoint.0)
+        .bind(checkpoint.0)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO tool_rounds (round_id, run_id, base_checkpoint_id, assistant_json,
+                status, version, next_completion_seq, created_at_ms, updated_at_ms)
+             VALUES ('preserved-round', 'preserved-run', ?, '{}', 'completed', 0, 1, 1, 2)",
+        )
+        .bind(checkpoint.0)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO tool_round_calls (round_id, call_index, call_id, model_call_id,
+                name, arguments_json, status)
+             VALUES ('preserved-round', 0, 'call-0', 'model:0', 'Read', '{}', 'completed')",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        checkpoint
+    }
+
+    #[tokio::test]
+    async fn retired_channel_state_is_removed_while_other_data_survives_and_reruns_are_stable() {
+        let (database, store) = crate::store::testing::temp_store().await;
+        for (key, value) in [
+            ("magpie", json!({"port": 3425})),
+            ("acp", json!({"models": []})),
+            ("acp_agent_sessions", json!([])),
+            ("pi", json!({"models": []})),
+            ("semantic_search_enabled", json!(true)),
+            (
+                "commit_settings",
+                json!({"mode": "model", "model_id": "magpie-AAAA", "prompt": "keep me", "prompt_locale": "zh-CN"}),
+            ),
+            ("vision", json!({"mode": "model", "model_id": "acp-BBBB"})),
+        ] {
+            sqlx::query(
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+            )
+            .bind(key)
+            .bind(value.to_string())
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        for record in [
+            call(
+                "magpie-call",
+                "magpie-AAAA",
+                "http://127.0.0.1:3425/v1/chat/completions",
+            ),
+            call("acp-call", "acp-BBBB", "acp://antigravity"),
+            call("pi-call", "pi-CCCC", "pi://google-ai-ultra"),
+            call(
+                "manual-call",
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            ),
+        ] {
+            store.start_llm_call(&record).await.unwrap();
+            store
+                .record_llm_request(
+                    &record.call_id,
+                    &json!({"authorization": "secret"}),
+                    &json!({"messages": ["secret"]}),
+                    true,
+                )
+                .await
+                .unwrap();
+            store
+                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                .await
+                .unwrap();
+        }
+        let preserved_checkpoint = seed_preserved_history(&store).await;
+        let preserved_before = preserved_table_counts(&store).await;
+
+        let data_dir = database.path().join("managed");
+        seed_data_dir(&data_dir);
+
+        let first = store.cleanup_retired_provider_state(&data_dir).await;
+        assert_eq!(
+            first,
+            CleanupReport {
+                settings_removed: 4,
+                settings_reset: 2,
+                calls_removed: 3,
+                files_removed: RETIRED_DATA_DIRS.len(),
+                failures: 0,
+            }
+        );
+
+        for key in RETIRED_SETTING_KEYS {
+            assert_eq!(setting(&store, key).await, None, "{key} survived");
+        }
+        assert_eq!(
+            setting(&store, "semantic_search_enabled").await.as_deref(),
+            Some("true")
+        );
+        let commit: Value =
+            serde_json::from_str(&setting(&store, "commit_settings").await.unwrap()).unwrap();
+        assert_eq!(
+            commit,
+            json!({"mode": "direct", "model_id": "", "prompt": "keep me", "prompt_locale": "zh-CN"})
+        );
+        let vision: Value =
+            serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
+        assert_eq!(vision, json!({"mode": "cursor"}));
+        assert_eq!(
+            setting(&store, "llm_detailed_logging").await.as_deref(),
+            Some("true")
+        );
+        assert_eq!(preserved_table_counts(&store).await, preserved_before);
+        assert_eq!(
+            store
+                .load_checkpoint_messages(preserved_checkpoint)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(store.cursor_trace_exists("trace-preserved").await.unwrap());
+
+        let calls: Vec<String> =
+            sqlx::query_scalar("SELECT call_id FROM llm_calls ORDER BY call_id")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(calls, ["manual-call"]);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, ["manual-call"], "unexpected {table} rows");
+        }
+
+        for relative in RETIRED_DATA_DIRS {
+            assert!(!data_dir.join(relative).exists(), "{relative} survived");
+        }
+        assert!(data_dir.join("bin/other/tool").is_file());
+        assert!(data_dir.join("cache/web/entry").is_file());
+        assert!(data_dir.join("rules.md").is_file());
+
+        let second = store.cleanup_retired_provider_state(&data_dir).await;
+        assert_eq!(second, CleanupReport::default());
+        assert_eq!(calls_after(&store).await, ["manual-call"]);
+    }
+
+    async fn calls_after(store: &Store) -> Vec<String> {
+        sqlx::query_scalar("SELECT call_id FROM llm_calls ORDER BY call_id")
+            .fetch_all(store.pool())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn retained_settings_for_other_models_are_not_rewritten() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let commit = json!({"mode": "model", "model_id": "byok-manual", "prompt": "custom", "prompt_locale": "en-US"});
+        let vision = json!({"mode": "model", "model_id": "mypi-1"});
+        for (key, value) in [
+            ("commit_settings", commit.clone()),
+            ("vision", vision.clone()),
+        ] {
+            sqlx::query(
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+            )
+            .bind(key)
+            .bind(value.to_string())
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        let data_dir = tempfile::tempdir().unwrap();
+        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        assert_eq!(report, CleanupReport::default());
+        assert_eq!(
+            setting(&store, "commit_settings").await,
+            Some(commit.to_string())
+        );
+        assert_eq!(setting(&store, "vision").await, Some(vision.to_string()));
+    }
+
+    #[tokio::test]
+    async fn old_commit_settings_without_a_mode_switch_to_direct_and_preserve_the_prompt() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let old =
+            json!({"model_id": "pi-DDDD", "prompt": "custom prompt", "prompt_locale": "en-US"});
+        sqlx::query(
+            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('commit_settings', ?, 0)",
+        )
+        .bind(old.to_string())
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('vision', '{\"mode\":\"model\",\"model_id\":\"magpie-EEEE\"}', 0)",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        assert_eq!(
+            report,
+            CleanupReport {
+                settings_removed: 0,
+                settings_reset: 2,
+                calls_removed: 0,
+                files_removed: 0,
+                failures: 0,
+            }
+        );
+        assert!(report.changed());
+        let commit: Value =
+            serde_json::from_str(&setting(&store, "commit_settings").await.unwrap()).unwrap();
+        assert_eq!(
+            commit,
+            json!({"mode": "direct", "model_id": "", "prompt": "custom prompt", "prompt_locale": "en-US"})
+        );
+        let vision: Value =
+            serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
+        assert_eq!(vision, json!({"mode": "cursor"}));
+    }
+
+    #[tokio::test]
+    async fn unreadable_retained_settings_do_not_block_other_cleanup_items() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        for key in ["commit_settings", "vision", "magpie"] {
+            sqlx::query(
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, '{not json', 0)",
+            )
+            .bind(key)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        let data_dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(data_dir.path().join("pi-sandbox")).unwrap();
+        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        assert_eq!(report.settings_removed, 1);
+        assert_eq!(report.files_removed, 1);
+        assert_eq!(report.failures, 2);
+        assert_eq!(setting(&store, "magpie").await, None);
+        assert_eq!(
+            setting(&store, "commit_settings").await.as_deref(),
+            Some("{not json")
+        );
+        assert_eq!(
+            setting(&store, "vision").await.as_deref(),
+            Some("{not json")
+        );
+        assert!(!data_dir.path().join("pi-sandbox").exists());
+        let retry = store.cleanup_retired_provider_state(data_dir.path()).await;
+        assert_eq!(
+            retry,
+            CleanupReport {
+                settings_removed: 0,
+                settings_reset: 0,
+                calls_removed: 0,
+                files_removed: 0,
+                failures: 2,
+            }
+        );
+        assert!(!retry.changed());
+    }
+
+    #[tokio::test]
+    async fn call_cleanup_matches_each_retired_source_branch_and_keeps_lookalikes() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let records = [
+            ("url-acp", "manual-url-acp", "acp://antigravity"),
+            ("url-pi", "manual-url-pi", "pi://google-ai-ultra"),
+            ("prefix-magpie", "magpie-ONLY", "https://gateway.test/v1"),
+            ("prefix-acp", "acp-ONLY", "https://gateway.test/v1"),
+            ("prefix-pi", "pi-ONLY", "https://gateway.test/v1"),
+            ("typed-acp", "acp-TYPED", "acp://antigravity"),
+            (
+                "typed-provider-only",
+                "manual-by-provider",
+                "https://gateway.test/v1",
+            ),
+            (
+                "typed-request-only",
+                "manual-by-request",
+                "https://gateway.test/v1",
+            ),
+            ("kept-near-prefix", "xpi-model", "https://gateway.test/v1"),
+            ("kept-word", "pixel-model", "https://gateway.test/v1"),
+            (
+                "kept-near-url",
+                "manual-near-url",
+                "https://gateway.test/acp://antigravity",
+            ),
+        ];
+        for (id, model_hash, provider_url) in records {
+            let record = call(id, model_hash, provider_url);
+            store.start_llm_call(&record).await.unwrap();
+            store
+                .record_llm_request(
+                    &record.call_id,
+                    &json!({"authorization": "secret"}),
+                    &json!({"messages": ["secret"]}),
+                    true,
+                )
+                .await
+                .unwrap();
+            store
+                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "UPDATE llm_calls SET provider_type = 'acp', request_type = 'acp' WHERE call_id = 'typed-acp'",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE llm_calls SET provider_type = 'acp' WHERE call_id = 'typed-provider-only'",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE llm_calls SET request_type = 'acp' WHERE call_id = 'typed-request-only'",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        assert_eq!(
+            report,
+            CleanupReport {
+                settings_removed: 0,
+                settings_reset: 0,
+                calls_removed: 8,
+                files_removed: 0,
+                failures: 0,
+            }
+        );
+        let kept = ["kept-near-prefix", "kept-near-url", "kept-word"];
+        assert_eq!(calls_after(&store).await, kept);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, kept, "unexpected {table} rows");
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_store_removes_retired_running_calls_before_recovering_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("managed");
+        let url = format!("sqlite://{}", dir.path().join("startup.db").display());
+        let seeded = Store::connect(&url).await.unwrap();
+        sqlx::query(
+            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('magpie', '{}', 0)",
+        )
+        .execute(seeded.pool())
+        .await
+        .unwrap();
+        fs::create_dir_all(data_dir.join("pi-sandbox")).unwrap();
+        fs::write(data_dir.join("pi-sandbox").join("marker"), b"retired").unwrap();
+        for (id, model_hash, provider_url) in [
+            (
+                "retired-running",
+                "magpie-OLD",
+                "http://127.0.0.1:3425/v1/chat/completions",
+            ),
+            (
+                "manual-running",
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
+                    model_hash, provider_type, provider_url, request_type, request_url, model_id,
+                    display_name, status, created_at_ms, message_count, tool_count, detailed)
+                 VALUES (?, ?, 'conversation', 0, ?, 'openai-chat', ?, 'openai-chat', ?, 'model',
+                    'Model', 'running', 1, 0, 0, 0)",
+            )
+            .bind(id)
+            .bind(format!("run-{id}"))
+            .bind(model_hash)
+            .bind(provider_url)
+            .bind(provider_url)
+            .execute(seeded.pool())
+            .await
+            .unwrap();
+        }
+        let conversation = ConversationId::new("conversation");
+        let checkpoint = seeded
+            .import_checkpoint(
+                &conversation,
+                &[CanonicalMessage::text(
+                    "msg-1",
+                    Role::User,
+                    Origin::User,
+                    "hello",
+                )],
+            )
+            .await
+            .unwrap();
+        seeded.set_detailed_logging(true).await.unwrap();
+        assert!(seeded
+            .start_cursor_trace_if_detailed(
+                "preserved-trace",
+                Some(conversation.as_str()),
+                "local_byok",
+                Some("model"),
+            )
+            .await
+            .unwrap());
+        sqlx::query("CREATE TABLE update_audit (call_id TEXT NOT NULL, status TEXT NOT NULL)")
+            .execute(seeded.pool())
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TRIGGER audit_call_status AFTER UPDATE OF status ON llm_calls
+             BEGIN INSERT INTO update_audit(call_id, status) VALUES (NEW.call_id, NEW.status); END",
+        )
+        .execute(seeded.pool())
+        .await
+        .unwrap();
+        seeded.pool().close().await;
+
+        let store = crate::app::open_startup_store(&url, &data_dir)
+            .await
+            .unwrap();
+
+        let remaining: Vec<(String, String)> =
+            sqlx::query_as("SELECT call_id, status FROM llm_calls ORDER BY call_id")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            remaining,
+            [("manual-running".to_owned(), "interrupted".to_owned())]
+        );
+        let audit: Vec<(String, String)> =
+            sqlx::query_as("SELECT call_id, status FROM update_audit ORDER BY call_id")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            audit,
+            [("manual-running".to_owned(), "interrupted".to_owned())],
+            "retired running calls must be deleted before recovery updates any status"
+        );
+        let magpie: Option<String> = sqlx::query_scalar(
+            "SELECT value_json FROM service_settings WHERE setting_key = 'magpie'",
+        )
+        .fetch_optional(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(magpie, None);
+        assert!(!data_dir.join("pi-sandbox").exists());
+        assert_eq!(
+            store
+                .load_checkpoint_messages(checkpoint)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(store.cursor_trace_exists("preserved-trace").await.unwrap());
+    }
+
+    #[test]
+    fn one_failed_directory_does_not_block_the_rest_and_the_next_run_retries_it() {
+        let data_dir = tempfile::tempdir().unwrap();
+        seed_data_dir(data_dir.path());
+        let failed = data_dir.path().join("pi-agent");
+        let failures = Arc::new(Mutex::new(Vec::new()));
+        let recorded = failures.clone();
+        let failed_path = failed.clone();
+        let (removed, failure_count) = cleanup_retired_files_with(data_dir.path(), move |path| {
+            if path == failed_path {
+                recorded.lock().unwrap().push(path.to_path_buf());
+                return Err(std::io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "injected failure",
+                ));
+            }
+            fs::remove_dir_all(path)
+        });
+        assert_eq!(removed, RETIRED_DATA_DIRS.len() - 1);
+        assert_eq!(failure_count, 1);
+        assert!(failed.is_dir());
+        assert_eq!(failures.lock().unwrap().len(), 1);
+        assert!(data_dir.path().join("bin/other/tool").is_file());
+
+        let (removed, failure_count) =
+            cleanup_retired_files_with(data_dir.path(), |path| fs::remove_dir_all(path));
+        assert_eq!(removed, 1);
+        assert_eq!(failure_count, 0);
+        assert!(!failed.exists());
+
+        let (removed, failure_count) =
+            cleanup_retired_files_with(data_dir.path(), |path| fs::remove_dir_all(path));
+        assert_eq!((removed, failure_count), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn cleanup_on_a_fresh_install_changes_nothing() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let data_dir = tempfile::tempdir().unwrap();
+        let before: Vec<(String, String)> = sqlx::query(
+            "SELECT setting_key, value_json FROM service_settings ORDER BY setting_key",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<String, _>("setting_key"),
+                row.get::<String, _>("value_json"),
+            )
+        })
+        .collect();
+        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        assert_eq!(report, CleanupReport::default());
+        let after: Vec<(String, String)> = sqlx::query(
+            "SELECT setting_key, value_json FROM service_settings ORDER BY setting_key",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<String, _>("setting_key"),
+                row.get::<String, _>("value_json"),
+            )
+        })
+        .collect();
+        assert_eq!(before, after);
+        assert!(calls_after(&store).await.is_empty());
+    }
+}

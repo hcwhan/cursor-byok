@@ -565,15 +565,11 @@ mod tests {
 
     fn context() -> ExecContext {
         ExecContext {
-            default_subagent_model: "magpie-aW5oZXJpdGVk".into(),
+            default_subagent_model: "byok-inherited".into(),
             subagent_choices: vec![
+                choice("byok-codex-gpt", "codex/gpt-6.2-sol", "GPT 6.2 Sol"),
                 choice(
-                    "magpie-Y29kZXgvZ3B0LTYuMi1zb2w",
-                    "codex/gpt-6.2-sol",
-                    "GPT 6.2 Sol",
-                ),
-                choice(
-                    "magpie-bW95dXUtdWx0cmFmYXN0L2dwdC02LjItc29s",
+                    "byok-moyuu-gpt",
                     "moyuu-ultrafast/gpt-6.2-sol",
                     "GPT 6.2 Sol Ultrafast",
                 ),
@@ -620,10 +616,7 @@ mod tests {
         let prepared = context()
             .prepare_call(&task_call("moyuu-ultrafast/gpt-6.2-sol"))
             .unwrap();
-        assert_eq!(
-            prepared_model(&prepared),
-            "magpie-bW95dXUtdWx0cmFmYXN0L2dwdC02LjItc29s"
-        );
+        assert_eq!(prepared_model(&prepared), "byok-moyuu-gpt");
     }
 
     #[test]
@@ -639,10 +632,7 @@ mod tests {
         let prepared = context()
             .prepare_call(&task_call("MOYUU-ULTRAFAST/GPT-6.2-SOL"))
             .unwrap();
-        assert_eq!(
-            prepared_model(&prepared),
-            "magpie-bW95dXUtdWx0cmFmYXN0L2dwdC02LjItc29s"
-        );
+        assert_eq!(prepared_model(&prepared), "byok-moyuu-gpt");
     }
 
     #[test]
@@ -704,9 +694,9 @@ mod tests {
     #[test]
     fn an_exact_byok_id_stays_unchanged() {
         let prepared = context()
-            .prepare_call(&task_call("magpie-Y29kZXgvZ3B0LTYuMi1zb2w"))
+            .prepare_call(&task_call("byok-codex-gpt"))
             .unwrap();
-        assert_eq!(prepared_model(&prepared), "magpie-Y29kZXgvZ3B0LTYuMi1zb2w");
+        assert_eq!(prepared_model(&prepared), "byok-codex-gpt");
     }
 
     #[test]
@@ -720,18 +710,18 @@ mod tests {
     #[test]
     fn an_inherited_subagent_model_keeps_the_run_default() {
         let prepared = context().prepare_call(&task_call("inherit")).unwrap();
-        assert_eq!(prepared_model(&prepared), "magpie-aW5oZXJpdGVk");
+        assert_eq!(prepared_model(&prepared), "byok-inherited");
         let mut omitted = task_call("inherit");
         omitted.arguments.as_object_mut().unwrap().remove("model");
         let prepared = context().prepare_call(&omitted).unwrap();
-        assert_eq!(prepared_model(&prepared), "magpie-aW5oZXJpdGVk");
+        assert_eq!(prepared_model(&prepared), "byok-inherited");
     }
 
     #[test]
     fn a_subagent_model_override_skips_name_resolution() {
         let mut context = context();
-        context.subagent_model = Some(SubagentModel::Model("magpie-b3ZlcnJpZGU".into()));
+        context.subagent_model = Some(SubagentModel::Model("byok-override".into()));
         let prepared = context.prepare_call(&task_call("My Opus")).unwrap();
-        assert_eq!(prepared_model(&prepared), "magpie-b3ZlcnJpZGU");
+        assert_eq!(prepared_model(&prepared), "byok-override");
     }
 }

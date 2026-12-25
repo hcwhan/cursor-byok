@@ -19,9 +19,7 @@ use crate::{
 use super::runtime::now_ms;
 
 pub(crate) use exec::{edit_failure, from_exec};
-pub(crate) use interaction::{
-    complete_generate_image, complete_web_fetch, complete_web_search, from_interaction,
-};
+pub(crate) use interaction::{complete_web_fetch, complete_web_search, from_interaction};
 pub(crate) use local::{local, subagents_disabled, todo_items};
 pub(crate) use mcp::failure as mcp_failure;
 
@@ -157,29 +155,6 @@ impl ToolResultSender {
 impl ToolResultReceiver {
     pub async fn recv(&mut self) -> Option<Result<ToolCompletion>> {
         self.0.recv().await
-    }
-
-    /// Wraps the stream so every item is also copied into `copy` before it is
-    /// returned: a test can watch what a consumer takes.
-    #[cfg(test)]
-    pub(crate) fn forwarding(
-        mut inner: Self,
-        copy: mpsc::UnboundedSender<Result<ToolCompletion>>,
-    ) -> Self {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            while let Some(item) = inner.0.recv().await {
-                // Only the success side is copyable; errors still reach the
-                // consumer, just not the watcher.
-                if let Ok(completion) = &item {
-                    let _ = copy.send(Ok(completion.clone()));
-                }
-                if sender.send(item).is_err() {
-                    break;
-                }
-            }
-        });
-        Self(receiver)
     }
 }
 

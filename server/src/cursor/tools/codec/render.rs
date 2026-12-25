@@ -228,7 +228,6 @@ pub fn tool_placeholder(name: &str, call_id: &str) -> Result<pb::ToolCall> {
         "askquestion" => Tool::AskQuestionToolCall(pb::AskQuestionToolCall::default()),
         "webfetch" => Tool::WebFetchToolCall(pb::WebFetchToolCall::default()),
         "switchmode" => Tool::SwitchModeToolCall(pb::SwitchModeToolCall::default()),
-        "generateimage" => Tool::GenerateImageToolCall(pb::GenerateImageToolCall::default()),
         "updatecurrentstep" => {
             Tool::CommunicateUpdateToolCall(pb::CommunicateUpdateToolCall::default())
         }
@@ -493,22 +492,6 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
                 target_mode_id: string("target_mode_id"),
                 explanation: optional("explanation"),
                 tool_call_id: call.call_id.clone(),
-            })
-        }
-        Some(pb::tool_call::Tool::GenerateImageToolCall(tool)) => {
-            tool.args = Some(pb::GenerateImageArgs {
-                description: string("description"),
-                file_path: optional("filename"),
-                reference_image_paths: call
-                    .arguments
-                    .get("reference_image_paths")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
-                aspect_ratio: optional("aspect_ratio"),
             })
         }
         Some(pb::tool_call::Tool::CommunicateUpdateToolCall(tool)) => {

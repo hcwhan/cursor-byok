@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     model::ModelInvocation,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::{acp::AcpPool, Provider, ProviderStream},
+    provider::{Provider, ProviderStream},
     store::Store,
 };
 
@@ -34,11 +34,9 @@ pub(super) fn test_service(store: Store) -> ControlService {
         Default::default(),
         Default::default(),
     );
-    let pool = AcpPool::managed(store.clone(), TEST_VERSION).unwrap();
     ControlService::new(
         store,
         Arc::new(NoProvider),
-        Arc::new(pool),
         runtime,
         plugins,
         clients,

@@ -5,15 +5,10 @@ import { api, configuredPluginModels, type Model, type ModelInput } from "../../
 import { CursorCaGate, CursorCaProvider } from "./CursorGates";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
-import { ACP_PROVIDER, MAGPIE_PROVIDER, PI_PROVIDER, manualProviders, mergeOrder, pluginProviders, type ManualProvider } from "./cursorProviders";
+import { manualProviders, mergeOrder, pluginProviders, type ManualProvider } from "./cursorProviders";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
-import { AcpPage, acpGroupName, acpSummary, useAcpCatalog } from "./AcpProvider";
 import { LegacyModelImport } from "./LegacyModelImport";
-import { MagpiePage, magpieGroupName, magpieSummary, useMagpieCatalog } from "./MagpieProvider";
-import { piSession } from "./PiAccess";
-import { PiPage, piGroupName, piSummary, usePiStatus } from "./PiProvider";
-import { piStage } from "./piSession";
 import { ProviderWorkbench } from "./ProviderWorkbench";
 import { ProviderList, protocolLabel } from "./ProviderList";
 import { ProviderPage } from "./ProviderPage";
@@ -48,8 +43,7 @@ export function CursorSettingsPage() {
   const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
   const [batchTesting, setBatchTesting] = useState(false);
-  // The plugin page can link straight to a built-in provider. Keep the open
-  // provider in the URL even when this page is kept alive.
+  // Keep the open provider in the URL even when this page is kept alive.
   const [searchParams, setSearchParams] = useSearchParams();
   const [openKey, setOpenKey] = useState<string | null>(() => searchParams.get("open"));
   const [settingsGroup, setSettingsGroup] = useState<ManualProvider | null>(null);
@@ -69,22 +63,12 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
-  const magpieModels = models.filter(m => m.model_hash.startsWith(`${MAGPIE_PROVIDER}-`));
-  const acpModels = models.filter(m => m.model_hash.startsWith(`${ACP_PROVIDER}-`));
-  const piModels = models.filter(m => m.model_hash.startsWith(`${PI_PROVIDER}-`));
   const providers = [...manualProviders(models), ...pluginProviders(pluginModels)];
-  const opened = openKey === MAGPIE_PROVIDER || openKey === ACP_PROVIDER || openKey === PI_PROVIDER
-    ? openKey
-    : providers.find(provider => provider.key === openKey) ?? null;
-  const openedCustom = opened && typeof opened !== "string" ? opened : null;
-  const magpie = useMagpieCatalog();
-  const acp = useAcpCatalog();
-  const pi = usePiStatus();
-  const piCatalog = pi.status?.catalog;
+  const opened = providers.find(provider => provider.key === openKey) ?? null;
 
   // A provider whose last model was deleted or renamed away is gone: back to the list.
-  // keepAlive keeps this page mounted, so a link from the plugin page must
-  // still switch the open provider when only the query changes.
+  // keepAlive keeps this page mounted, so an external link must still switch
+  // the open provider when only the query changes.
   useEffect(() => {
     const key = searchParams.get("open");
     if (key !== openKey) setOpenKey(key);
@@ -95,9 +79,6 @@ export function CursorSettingsPage() {
   }, [openKey, opened]);
 
   const open = (key: string | null) => {
-    if (key === MAGPIE_PROVIDER) void magpie.reload();
-    if (key === ACP_PROVIDER) void acp.reload();
-    if (key === PI_PROVIDER) void piSession.reload();
     setOpenKey(key);
     setSearchParams(params => {
       if (key === null) params.delete("open");
@@ -304,7 +285,7 @@ export function CursorSettingsPage() {
     }
   };
   const reorderModels = useCallback(async (subset: string[]) => {
-    const all = appStore.getSnapshot().models.filter(model => !model.gateway_capabilities).map(model => model.model_hash);
+    const all = appStore.getSnapshot().models.map(model => model.model_hash);
     if (!await appStore.reorderCursorModels(mergeOrder(all, subset))) {
       message(appStore.getSnapshot().error || t("排序失败"));
     }
@@ -319,63 +300,22 @@ export function CursorSettingsPage() {
     setCaCommand(null);
     setWaitingForCaRefresh(true);
   };
-  const providerView = opened === PI_PROVIDER
-    ? <PiPage
-      pi={pi}
-      models={piModels}
+  const providerView = opened
+    ? <ProviderPage
+      provider={opened}
       busy={cursorBusy}
       testing={testingModelHashes}
       testResults={modelTestResults}
-      batchTesting={batchTesting}
       onTest={(model) => void testModel(model)}
-      onTestAll={toggleTestAll}
+      onEdit={openEdit}
+      onDuplicate={(model) => void duplicateModel(model)}
+      onDelete={setDeleting}
+      onReorder={reorderModels}
     />
-    : opened === MAGPIE_PROVIDER
-    ? <MagpiePage
-      catalog={magpie.catalog}
-      setCatalog={magpie.setCatalog}
-      models={magpieModels}
-      busy={cursorBusy}
-      testing={testingModelHashes}
-      testResults={modelTestResults}
-      batchTesting={batchTesting}
-      onTest={(model) => void testModel(model)}
-      onTestAll={toggleTestAll}
-    />
-    : opened === ACP_PROVIDER
-      ? <AcpPage
-        catalog={acp.catalog}
-        setCatalog={acp.setCatalog}
-        models={acpModels}
-        busy={cursorBusy}
-        testing={testingModelHashes}
-        testResults={modelTestResults}
-        batchTesting={batchTesting}
-        onTest={(model) => void testModel(model)}
-        onTestAll={toggleTestAll}
-      />
-      : openedCustom
-      ? <ProviderPage
-        provider={openedCustom}
-        busy={cursorBusy}
-        testing={testingModelHashes}
-        testResults={modelTestResults}
-        onTest={(model) => void testModel(model)}
-        onEdit={openEdit}
-        onDuplicate={(model) => void duplicateModel(model)}
-        onDelete={setDeleting}
-        onReorder={reorderModels}
-      />
-      : null;
+    : null;
   const providerContent = <div className={styles.page}>
     {providerView ?? <LegacyModelImport>{({ busy: importingLegacyModels, previewing, open: openImport }) => <ProviderList
       providers={providers}
-      magpie={magpie.catalog}
-      magpieHashes={magpieModels.map(model => model.model_hash)}
-      acp={acp.catalog}
-      acpHashes={acpModels.map(model => model.model_hash)}
-      pi={pi}
-      piHashes={piModels.map(model => model.model_hash)}
       testResults={modelTestResults}
       busy={cursorBusy || importingLegacyModels || !caReady}
       previewingImport={previewing}
@@ -384,33 +324,22 @@ export function CursorSettingsPage() {
       onImport={openImport}
     />}</LegacyModelImport>}
   </div>;
-  // Pi installation, authorization, and catalog management work before proxy takeover.
-  const content = opened === PI_PROVIDER ? providerContent
-    : <CursorCaProvider><CursorCaGate busy={cursorBusy} waitingForRefresh={waitingForCaRefresh} onInitialize={() => void initializeCa()} onRefresh={() => void refreshCa()}>
-      {providerContent}
-    </CursorCaGate></CursorCaProvider>;
+  const content = <CursorCaProvider><CursorCaGate busy={cursorBusy} waitingForRefresh={waitingForCaRefresh} onInitialize={() => void initializeCa()} onRefresh={() => void refreshCa()}>
+    {providerContent}
+  </CursorCaGate></CursorCaProvider>;
 
   const editorTestState = editing ? modelTestResults.get(editing.model_hash) : undefined;
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
   const rowHeight = 53;
-  const rowCount = opened === PI_PROVIDER ? piCatalog?.models.length ?? 0
-    : opened === MAGPIE_PROVIDER ? (magpie.catalog?.models.length ?? 0) + 2
-    : opened === ACP_PROVIDER ? (acp.catalog?.models.length ?? 0) + 2
-    : openedCustom?.models.length ?? providers.length + 4;
+  const rowCount = opened?.models.length ?? providers.length + 4;
   const estimatedModelHeight = Math.max(380, rowCount * rowHeight);
-  const title = opened === PI_PROVIDER
-    ? <ProviderTitle icon={<ProviderIcon provider={PI_PROVIDER} size="0.9em" />} name={piGroupName(piCatalog)} detail={piCatalog && piStage(pi.status) === "connected" ? piSummary(piCatalog) : undefined} onBack={() => open(null)} />
-    : opened === MAGPIE_PROVIDER
-    ? <ProviderTitle icon={<ProviderIcon provider={MAGPIE_PROVIDER} size="0.9em" />} name={magpieGroupName(magpie.catalog)} detail={magpie.catalog ? magpieSummary(magpie.catalog) : undefined} onBack={() => open(null)} />
-    : opened === ACP_PROVIDER
-      ? <ProviderTitle icon={<ProviderIcon provider={ACP_PROVIDER} size="0.9em" />} name={acpGroupName(acp.catalog)} detail={acp.catalog ? acpSummary(acp.catalog) : undefined} onBack={() => open(null)} />
-      : openedCustom
-      ? <ProviderTitle icon={<ProviderIcon provider={openedCustom} size="0.9em" />} name={openedCustom.name}
-        detail={[openedCustom.kind === "manual" && openedCustom.host !== openedCustom.name ? openedCustom.host : null, protocolLabel(openedCustom), t("{count} 个模型", { count: openedCustom.models.length })].filter(Boolean).join(" · ")}
-        onBack={() => open(null)} />
-      : "Grok Build";
-  const openedTargets = openedCustom
-    ? openedCustom.kind === "manual" ? openedCustom.models : openedCustom.models.map(model => ({ model_hash: model.id, display_name: model.displayName }))
+  const title = opened
+    ? <ProviderTitle icon={<ProviderIcon provider={opened} size="0.9em" />} name={opened.name}
+      detail={[opened.kind === "manual" && opened.host !== opened.name ? opened.host : null, protocolLabel(opened), t("{count} 个模型", { count: opened.models.length })].filter(Boolean).join(" · ")}
+      onBack={() => open(null)} />
+    : "Grok Build";
+  const openedTargets = opened
+    ? opened.kind === "manual" ? opened.models : opened.models.map(model => ({ model_hash: model.id, display_name: model.displayName }))
     : [];
   const testAllButton = (targets: { model_hash: string; display_name: string }[]) =>
     <button type="button" disabled={cursorBusy || targets.length === 0 || (!batchTesting && testingModelHashes.size > 0)} onClick={() => toggleTestAll(targets)}>{batchTesting ? t("取消全部测试") : t("一键测试")}</button>;
@@ -459,14 +388,14 @@ export function CursorSettingsPage() {
       <div className={providerStyles.segmented}>{testAllButton(testTargets)}</div>
       {addButton(t("添加供应商"), () => openNew())}
     </PageActions>}
-    {openedCustom && <PageActions>
+    {opened && <PageActions>
       <div className={providerStyles.segmented}>
         {testAllButton(openedTargets)}
-        {openedCustom.kind === "manual"
-          ? <button type="button" disabled={cursorBusy} onClick={() => openGroupSettings(openedCustom)}>{t("供应商设置")}</button>
+        {opened.kind === "manual"
+          ? <button type="button" disabled={cursorBusy} onClick={() => openGroupSettings(opened)}>{t("供应商设置")}</button>
           : <button type="button" onClick={() => navigate("/plugins")}>{t("插件设置")}</button>}
       </div>
-      {openedCustom.kind === "manual" && addButton(t("添加模型"), () => openNew(openedCustom))}
+      {opened.kind === "manual" && addButton(t("添加模型"), () => openNew(opened))}
     </PageActions>}
     <PageContent title={title} sections={[{ key: `cursor-settings:${openKey ?? "list"}`, estimatedHeight: estimatedModelHeight, content }]} />
     <ConfirmDialog

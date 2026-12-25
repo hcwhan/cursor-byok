@@ -237,20 +237,10 @@ pub(crate) struct ModelChoices {
 }
 
 pub(crate) fn model_choices(model: &ModelConfig) -> ModelChoices {
-    let gateway = model.gateway_capabilities.as_ref();
-    let contexts = match (gateway, model.context_window_tokens) {
-        (Some(_), Some(tokens)) => vec![(tokens.to_string(), format_token_count(tokens))],
-        _ => context_options(model.context_window_tokens),
-    };
-    let efforts = match gateway {
-        Some(gateway) => gateway
-            .efforts
-            .iter()
-            .map(|id| (id.clone(), effort_display(id)))
-            .collect(),
-        None => every_effort(),
-    };
-    ModelChoices { contexts, efforts }
+    ModelChoices {
+        contexts: context_options(model.context_window_tokens),
+        efforts: every_effort(),
+    }
 }
 
 /// Effort 与上下文档位由宿主统一提供,与内置模型一致;插件不再声明这两项。
@@ -266,19 +256,6 @@ fn every_effort() -> Vec<(String, String)> {
         .into_iter()
         .map(|(id, name)| (id.to_owned(), name.to_owned()))
         .collect()
-}
-
-/// A gateway reports effort ids only; reuse the built-in labels so "none" and
-/// "xhigh" don't show up raw in the picker.
-fn effort_display(id: &str) -> String {
-    EFFORTS
-        .into_iter()
-        .find(|(known, _)| *known == id)
-        .map(|(_, name)| name.to_owned())
-        .unwrap_or_else(|| match id {
-            "none" => "None".into(),
-            other => other.to_owned(),
-        })
 }
 
 fn context_options(context_window_tokens: Option<u64>) -> Vec<(String, String)> {
@@ -500,7 +477,6 @@ const SERVICE_TIERS: [(&str, &str); 3] = [
 const FAST_TOGGLE: [(&str, &str); 2] = [("false", ""), ("true", "Fast")];
 
 fn available_model(model: &ModelConfig) -> AvailableModel {
-    let gateway = model.gateway_capabilities.as_ref();
     let ModelChoices { contexts, efforts } = model_choices(model);
     let efforts = efforts
         .iter()
@@ -527,7 +503,7 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         supports_agent: Some(true),
         degradation_status: Some(0),
         tooltip_data: Some(tooltip.clone()),
-        supports_thinking: Some(gateway.is_none_or(|g| g.thinking)),
+        supports_thinking: Some(true),
         // Cursor can attach images to a text model through the configured reader.
         supports_images: Some(true),
         supports_max_mode: Some(true),
@@ -544,36 +520,10 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         variants,
         legacy_slugs,
         named_model_section_index: Some(1),
-        vendor_name: Some(
-            if model.model_hash.starts_with(crate::provider::acp::PREFIX) {
-                "acp"
-            } else if model.model_hash.starts_with(crate::provider::pi::PREFIX) {
-                "pi"
-            } else if model
-                .model_hash
-                .starts_with(crate::provider::magpie::PREFIX)
-            {
-                "magpie"
-            } else {
-                "cursor"
-            }
-            .into(),
-        ),
+        vendor_name: Some("cursor".into()),
         vendor: Some(AvailableModelVendor {
             id: 6,
-            display_name: if model.model_hash.starts_with(crate::provider::acp::PREFIX) {
-                "Antigravity"
-            } else if model.model_hash.starts_with(crate::provider::pi::PREFIX) {
-                "Pi"
-            } else if model
-                .model_hash
-                .starts_with(crate::provider::magpie::PREFIX)
-            {
-                "Magpie"
-            } else {
-                "Cursor"
-            }
-            .into(),
+            display_name: "Cursor".into(),
         }),
         model_picker_badges: vec![ModelPickerBadge {
             label: model.tooltip_data.clone(),
@@ -862,11 +812,7 @@ fn usable_model(model: &ModelConfig) -> agent::ModelDetails {
         display_model_id: model.model_hash.clone(),
         display_name: model.display_name.clone(),
         display_name_short: model.display_name.clone(),
-        thinking_details: model
-            .gateway_capabilities
-            .as_ref()
-            .is_none_or(|g| g.thinking)
-            .then(agent::ThinkingDetails::default),
+        thinking_details: Some(agent::ThinkingDetails::default()),
         credentials: Some(cli_local_model_credentials()),
         ..Default::default()
     }
@@ -879,7 +825,6 @@ mod tests {
 
     fn model() -> ModelConfig {
         ModelConfig {
-            gateway_capabilities: None,
             supports_images: true,
             model_hash: "local-model-hash".into(),
             sort_order: 0,
@@ -1026,105 +971,6 @@ mod tests {
             .parameter_definitions
             .iter()
             .all(|p| p.id != "service_tier"));
-    }
-
-    #[test]
-    fn gateway_effort_names_use_the_same_labels_as_built_in_models() {
-        let mut configured = model();
-        configured.gateway_capabilities = Some(crate::model::GatewayCapabilities {
-            thinking: true,
-            efforts: vec!["none".into(), "low".into(), "medium".into(), "xhigh".into()],
-        });
-        let listed = available_model(&configured);
-        let efforts = &listed
-            .parameter_definitions
-            .iter()
-            .find(|p| p.id == "reasoning")
-            .unwrap()
-            .parameter_type
-            .as_ref()
-            .unwrap()
-            .enum_parameter
-            .as_ref()
-            .unwrap()
-            .values;
-        assert_eq!(
-            efforts
-                .iter()
-                .map(|v| (v.value.as_str(), v.display_name.as_deref()))
-                .collect::<Vec<_>>(),
-            [
-                ("none", Some("None")),
-                ("low", Some("Low")),
-                ("medium", Some("Medium")),
-                ("xhigh", Some("Extra High")),
-            ]
-        );
-        let none = listed
-            .variants
-            .iter()
-            .find(|v| {
-                v.parameter_values
-                    .iter()
-                    .any(|p| p.id == "reasoning" && p.value == "none")
-            })
-            .expect("the gateway's none effort is a selectable variant");
-        assert!(none.display_name.contains("None</span>"));
-
-        // The gateway's own context is one choice; 1M must read as 1M.
-        configured.context_window_tokens = Some(1_048_576);
-        let listed = available_model(&configured);
-        let contexts = &listed
-            .parameter_definitions
-            .iter()
-            .find(|p| p.id == "context")
-            .unwrap()
-            .parameter_type
-            .as_ref()
-            .unwrap()
-            .enum_parameter
-            .as_ref()
-            .unwrap()
-            .values;
-        assert_eq!(contexts.len(), 1);
-        assert_eq!(contexts[0].value, "1048576");
-        assert_eq!(contexts[0].display_name.as_deref(), Some("1M"));
-    }
-
-    #[test]
-    fn gateway_models_have_a_default_variant_within_advertised_capabilities() {
-        let mut configured = model();
-        configured.context_window_tokens = Some(128000);
-        configured.supports_images = false;
-        configured.gateway_capabilities = Some(crate::model::GatewayCapabilities {
-            thinking: true,
-            efforts: vec!["low".into(), "medium".into()],
-        });
-        let listed = available_model(&configured);
-        assert_eq!(listed.supports_images, Some(true));
-        assert_eq!(
-            listed
-                .variants
-                .iter()
-                .filter(|v| v.is_default_non_max_config == Some(true))
-                .count(),
-            1
-        );
-        assert!(listed.variants.iter().all(|v| v
-            .parameter_values
-            .iter()
-            .all(|p| p.id != "reasoning" || matches!(p.value.as_str(), "low" | "medium"))));
-    }
-
-    #[test]
-    fn text_only_gateway_models_do_not_request_adaptive_thinking_in_cli() {
-        let mut configured = model();
-        configured.supports_images = false;
-        configured.gateway_capabilities = Some(crate::model::GatewayCapabilities {
-            thinking: false,
-            efforts: vec![],
-        });
-        assert!(usable_model(&configured).thinking_details.is_none());
     }
 
     #[test]

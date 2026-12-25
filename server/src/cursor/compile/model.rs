@@ -28,7 +28,6 @@ pub fn requested_model(request: &pb::AgentRunRequest) -> Result<ModelSpec> {
             latency: ModelLatency::Standard,
             max_output_tokens: None,
             context_window_tokens: None,
-            supports_image_generation: false,
             extra_params: serde_json::json!({}),
         }
     } else {
@@ -93,7 +92,6 @@ fn from_requested(
         latency: ModelLatency::Standard,
         max_output_tokens: None,
         context_window_tokens: None,
-        supports_image_generation: false,
         extra_params: serde_json::json!({}),
     };
     let mut explicit_tier = None;

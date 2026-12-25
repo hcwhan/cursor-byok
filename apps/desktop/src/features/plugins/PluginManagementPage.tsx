@@ -14,9 +14,6 @@ import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { formatBytes } from "../../shared/utils/formatBytes";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
-import { AcpEntry } from "./AcpEntry";
-import { MagpieEntry } from "./MagpieEntry";
-import { PiEntry } from "./PiEntry";
 import styles from "./PluginManagementPage.module.scss";
 
 export function PluginManagementPage() {
@@ -61,19 +58,21 @@ export function PluginManagementPage() {
   };
 
   const content = <>
-    <div className={styles.pluginGrid}>
-      <MagpieEntry />
-      <AcpEntry />
-      <PiEntry />
-      {pluginRuntime?.state === "ready" && plugins.map((plugin) => (
-        <PluginCard key={plugin.id} plugin={plugin} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
-      ))}
-    </div>
+    {pluginRuntime?.state === "ready" && plugins.length === 0
+      ? <div className={styles.empty}>
+        <strong>{t("还没有安装插件")}</strong>
+        <span>{t("安装插件后，可以在这里管理账号、资源和模型。")}</span>
+      </div>
+      : <div className={styles.pluginGrid}>
+        {pluginRuntime?.state === "ready" && plugins.map((plugin) => (
+          <PluginCard key={plugin.id} plugin={plugin} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
+        ))}
+      </div>}
     {pluginRuntime?.state !== "ready" && (
       <RuntimeGate status={pluginRuntime} starting={starting} onInitialize={() => void initialize()} />
     )}
   </>;
-  const estimatedHeight = Math.max(320, Math.ceil((plugins.length + 3) / 3) * 180);
+  const estimatedHeight = Math.max(320, Math.ceil(plugins.length / 3) * 180);
 
   return <>
     <PageContent

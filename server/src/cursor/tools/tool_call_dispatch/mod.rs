@@ -14,7 +14,6 @@ pub(super) use devtools::is_local_run;
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
     model::ToolCall,
-    provider::images::ImageGeneration,
     search::{WebFetch, WebSearch},
     store::Store,
     Error, Result,
@@ -100,8 +99,9 @@ pub(super) async fn start(
             },
         ),
         "write" | "strreplace" | "editnotebook" => edit::start(runtime, call, context).await,
-        "askquestion" | "websearch" | "webfetch" | "switchmode" | "createplan"
-        | "generateimage" => interaction::start(runtime, call, context).await,
+        "askquestion" | "websearch" | "webfetch" | "switchmode" | "createplan" => {
+            interaction::start(runtime, call, context).await
+        }
         "todowrite" | "updatecurrentstep" => local::start(call, message_index),
         _ => Ok(unavailable_tool(call)),
     }
@@ -178,7 +178,6 @@ pub(super) async fn resume_interaction(
     results: &ToolResultSender,
     search: &WebSearch,
     fetch: &WebFetch,
-    images: Option<&ImageGeneration>,
     store: Option<&Store>,
     pending: PendingInteraction,
     response: &pb::InteractionResponse,
@@ -186,7 +185,7 @@ pub(super) async fn resume_interaction(
     if devtools::is_local_run(&pending.call) {
         return devtools::resume(runtime, results, store, pending, response).await;
     }
-    interaction::resume(results, search, fetch, images, pending, response).await
+    interaction::resume(results, search, fetch, pending, response).await
 }
 
 fn is_shell_tool(name: &str) -> bool {

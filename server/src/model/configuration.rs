@@ -21,9 +21,6 @@ pub enum ProviderType {
     /// 插件执行的调用;协议细节在插件内部,核心只按统一事件流记录。
     #[serde(rename = "plugin")]
     Plugin,
-    /// 本机 `agy acp` 子进程上的 JSON-RPC 调用,不经 HTTP。
-    #[serde(rename = "acp")]
-    Acp,
 }
 
 impl ProviderType {
@@ -33,7 +30,6 @@ impl ProviderType {
             Self::OpenAiResponses => "openai-responses",
             Self::Anthropic => "anthropic",
             Self::Plugin => "plugin",
-            Self::Acp => "acp",
         }
     }
 }
@@ -53,7 +49,6 @@ impl FromStr for ProviderType {
             "openai-responses" => Ok(Self::OpenAiResponses),
             "anthropic" => Ok(Self::Anthropic),
             "plugin" => Ok(Self::Plugin),
-            "acp" => Ok(Self::Acp),
             _ => Err(Error::Config(format!("unsupported provider type: {value}"))),
         }
     }
@@ -131,16 +126,8 @@ pub struct ModelConfigInput {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct GatewayCapabilities {
-    pub thinking: bool,
-    pub efforts: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
 pub struct ModelConfig {
     pub supports_images: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gateway_capabilities: Option<GatewayCapabilities>,
     pub model_hash: String,
     pub sort_order: i64,
     pub display_name: String,
@@ -177,13 +164,6 @@ fn default_image_support() -> bool {
 
 impl ModelConfig {
     pub fn provider_type(&self) -> ProviderType {
-        // ACP and Pi models look like ordinary configs everywhere else; only the
-        // channel hash marks them for the local RPC/JSON-RPC providers.
-        if self.model_hash.starts_with(crate::provider::acp::PREFIX)
-            || self.model_hash.starts_with(crate::provider::pi::PREFIX)
-        {
-            return ProviderType::Acp;
-        }
         match self.model_type {
             ModelType::Anthropic => ProviderType::Anthropic,
             ModelType::OpenAi if self.openai_endpoint == OPENAI_RESPONSES_ENDPOINT => {
@@ -194,12 +174,6 @@ impl ModelConfig {
     }
 
     pub fn request_url(&self) -> Result<String> {
-        if self.model_hash.starts_with(crate::provider::acp::PREFIX) {
-            return Ok(crate::provider::acp::PROVIDER_URL.into());
-        }
-        if self.model_hash.starts_with(crate::provider::pi::PREFIX) {
-            return Ok(crate::provider::pi::PROVIDER_URL.into());
-        }
         resolve_request_url(
             self.model_type,
             &self.base_url,
@@ -693,8 +667,6 @@ pub struct ModelSpec {
     pub max_output_tokens: Option<u64>,
     pub context_window_tokens: Option<u64>,
     #[serde(default)]
-    pub supports_image_generation: bool,
-    #[serde(default)]
     pub extra_params: serde_json::Value,
 }
 
@@ -707,7 +679,6 @@ impl ModelSpec {
             latency: ModelLatency::Standard,
             max_output_tokens: None,
             context_window_tokens: None,
-            supports_image_generation: false,
             extra_params: serde_json::json!({}),
         }
     }
@@ -778,7 +749,6 @@ mod tests {
         assert_eq!(input.anthropic_thinking_effort.as_deref(), Some("xhigh"));
         let config = ModelConfig {
             supports_images: input.supports_images,
-            gateway_capabilities: None,
             model_hash: "hash".into(),
             sort_order: input.sort_order,
             display_name: input.display_name,

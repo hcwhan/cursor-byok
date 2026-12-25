@@ -44,7 +44,6 @@ struct ClientCache {
     default: Option<reqwest::Client>,
     cursor: Option<reqwest::Client>,
     provider: Option<(Duration, reqwest::Client)>,
-    magpie: Option<(Duration, reqwest::Client)>,
     /// Fingerprint of the proxy configuration the cached clients were built
     /// with, and when the fingerprint was last recomputed.
     fingerprint: Option<(u64, Instant)>,
@@ -112,31 +111,6 @@ impl NetworkClients {
             .timeout(timeout)
             .build()?;
         cache.provider = Some((timeout, client.clone()));
-        Ok(client)
-    }
-
-    pub(crate) async fn model_client(
-        &self,
-        model: &crate::model::ModelConfig,
-        timeout: Duration,
-    ) -> Result<reqwest::Client> {
-        // Only Magpie's models talk to a local gateway that must re-verify on
-        // every call; every other channel (manual, ACP) uses the default client.
-        if !model
-            .model_hash
-            .starts_with(crate::provider::magpie::PREFIX)
-        {
-            return self.provider_client(timeout).await;
-        }
-        let client = {
-            let mut cache = self.cache.write().await;
-            if cache.magpie.as_ref().is_none_or(|(t, _)| *t != timeout) {
-                cache.magpie = Some((timeout, crate::provider::magpie::local_client(timeout)?));
-            }
-            cache.magpie.as_ref().unwrap().1.clone()
-        };
-        // A stopped gateway's port can be reused by an unrelated local service.
-        crate::provider::magpie::verify_gateway(&client, &model.base_url).await?;
         Ok(client)
     }
 

@@ -47,41 +47,12 @@ impl Store {
             .transpose()
     }
 
-    /// Manual models plus the enabled models of every connected built-in
-    /// channel (Magpie, Antigravity), which live in service_settings instead.
+    /// Every configured manual model.
     pub(crate) async fn configured_models(&self) -> Result<Vec<ModelConfig>> {
-        let mut all = self.models().await?;
-        if let Some(catalog) = self.magpie_catalog().await? {
-            all.extend(catalog.configurations());
-        }
-        if let Some(catalog) = self.acp_catalog().await? {
-            all.extend(catalog.configurations());
-        }
-        if let Some(catalog) = self.pi_catalog().await? {
-            all.extend(catalog.configurations());
-        }
-        Ok(all)
+        self.models().await
     }
 
     pub(crate) async fn configured_model(&self, id: &str) -> Result<Option<ModelConfig>> {
-        if id.starts_with(crate::provider::magpie::PREFIX) {
-            return Ok(self
-                .magpie_catalog()
-                .await?
-                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
-        }
-        if id.starts_with(crate::provider::acp::PREFIX) {
-            return Ok(self
-                .acp_catalog()
-                .await?
-                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
-        }
-        if id.starts_with(crate::provider::pi::PREFIX) {
-            return Ok(self
-                .pi_catalog()
-                .await?
-                .and_then(|c| c.configurations().find(|m| m.model_hash == id)));
-        }
         self.model(id).await
     }
 
@@ -357,7 +328,6 @@ async fn model_fingerprints(connection: &mut SqliteConnection) -> Result<HashMap
 
 fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {
     Ok(ModelConfig {
-        gateway_capabilities: None,
         supports_images: row.try_get("supports_images")?,
         model_hash: row.try_get("model_hash")?,
         sort_order: row.try_get("sort_order")?,

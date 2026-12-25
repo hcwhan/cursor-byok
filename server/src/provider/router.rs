@@ -25,10 +25,6 @@ pub struct ProviderRouter {
     store: Store,
     plugins: PluginRegistry,
     clients: crate::network::NetworkClients,
-    acp: Arc<super::acp::AcpPool>,
-    /// The loopback MCP endpoint pooled proxy sessions reach Cursor's tools through.
-    acp_mcp: Option<super::acp::AcpMcpServer>,
-    pi: Option<Arc<super::pi::PiPool>>,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
     faults: FaultRegistry,
@@ -39,8 +35,6 @@ impl ProviderRouter {
         store: Store,
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
-        acp: Arc<super::acp::AcpPool>,
-        acp_mcp: Option<super::acp::AcpMcpServer>,
         request_timeout: Duration,
         stream_idle_timeout: Duration,
     ) -> Self {
@@ -48,9 +42,6 @@ impl ProviderRouter {
             store,
             plugins,
             clients,
-            acp,
-            acp_mcp,
-            pi: None,
             request_timeout,
             stream_idle_timeout,
             faults: FaultRegistry::default(),
@@ -59,11 +50,6 @@ impl ProviderRouter {
 
     pub fn with_faults(mut self, faults: FaultRegistry) -> Self {
         self.faults = faults;
-        self
-    }
-
-    pub(crate) fn with_pi(mut self, pi: Arc<super::pi::PiPool>) -> Self {
-        self.pi = Some(pi);
         self
     }
 }
@@ -77,9 +63,6 @@ impl Provider for ProviderRouter {
         let store = self.store.clone();
         let plugins = self.plugins.clone();
         let clients = self.clients.clone();
-        let acp = self.acp.clone();
-        let acp_mcp = self.acp_mcp.clone();
-        let pi = self.pi.clone();
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
         let faults = self.faults.clone();
@@ -136,18 +119,6 @@ impl Provider for ProviderRouter {
                         rule.substitute(&recorder, &invocation.call_id, &cancellation)
                     }) {
                         stream
-                    } else if model.model_hash.starts_with(super::pi::PREFIX) {
-                        let pool = pi
-                            .ok_or_else(|| Error::Config("Pi provider is not initialized".into()))?;
-                        NormalizedProvider::new(Arc::new(
-                            super::pi::PiProvider::new(pool).with_recorder(Some(recorder.clone())),
-                        ))
-                        .stream(routed, cancellation.clone())
-                    } else if provider_type == ProviderType::Acp {
-                        NormalizedProvider::new(Arc::new(
-                            super::acp::AcpProvider::new(acp, acp_mcp.clone())
-                                .with_recorder(Some(recorder.clone())),
-                        )).stream(routed, cancellation.clone())
                     } else {
                         let config = ProviderConfig {
                             kind: provider_kind(provider_type),
@@ -158,7 +129,7 @@ impl Provider for ProviderRouter {
                             request_timeout,
                             allowed_body_fields: None,
                         };
-                        let client = match clients.model_client(&model, request_timeout).await {
+                        let client = match clients.provider_client(request_timeout).await {
                             Ok(client) => client,
                             Err(error) => {
                                 recorder.failed(&error).await?;
@@ -342,8 +313,6 @@ fn provider_kind(provider_type: ProviderType) -> ProviderKind {
         ProviderType::Anthropic => ProviderKind::Anthropic,
         // 内置模型的 provider_type 只来自 ModelType,不可能是插件。
         ProviderType::Plugin => unreachable!("plugin models never use built-in provider configs"),
-        // acp- 模型在上面的分支里已经由 AcpProvider 接管,不会走到 ProviderConfig。
-        ProviderType::Acp => unreachable!("ACP models never use HTTP provider configs"),
     }
 }
 
@@ -393,15 +362,11 @@ pub(super) fn routed_request_headers(
     model: &crate::model::ModelConfig,
     conversation_id: &str,
 ) -> Result<reqwest::header::HeaderMap> {
-    let mut headers = if model.custom_headers_enabled {
+    Ok(if model.custom_headers_enabled {
         custom_headers(&model.custom_headers, conversation_id)?
     } else {
         reqwest::header::HeaderMap::new()
-    };
-    if model.model_hash.starts_with(super::magpie::PREFIX) {
-        super::magpie::set_session_affinity(&mut headers, conversation_id)?;
-    }
-    Ok(headers)
+    })
 }
 
 pub(crate) fn custom_headers(

@@ -6,7 +6,7 @@
 
 - 本项目 fork 自 https://github.com/zkldwxz/cursor-byok。
 - 当前对齐 commit：`c4d3a67ba60535aa5eb4ed5b8043e06baadb6a83`。
-- 准备删除一批与模型 BYOK 无关的功能。待删除功能列表初始为空，确认一项登记一项。
+- 准备删除一批与模型 BYOK 无关的功能。已确认删除的功能: Magpie 供应商（含 GenerateImage 图像生成）、Antigravity 供应商（ACP 通道、原生 Agent、BYOK ↔ ACP 交接与 MCP 桥）、Google AI Ultra 供应商（Pi 通道、托管安装、隔离登录、RPC 与工具桥）；其它功能逐项确认登记。
 
 ## 仓库结构
 

@@ -19,7 +19,7 @@ use cursor_server::{
     },
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::{acp::AcpPool, fault::FaultRegistry, ModelEvent, Provider, ProviderRouter},
+    provider::{fault::FaultRegistry, ModelEvent, Provider, ProviderRouter},
     remote::RemoteControl,
     store::{ExternalApiSettings, Store},
     Error,
@@ -95,7 +95,6 @@ fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
     let plugins =
         PluginRegistry::managed(store.clone(), plugins_runtime.clone(), VERSION.into()).unwrap();
     let clients = NetworkClients::new(store.clone());
-    let acp = Arc::new(AcpPool::managed(store.clone(), VERSION).unwrap());
     let remote = RemoteControl::new(
         store.clone(),
         plugins.clone(),
@@ -108,8 +107,6 @@ fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
             store.clone(),
             plugins.clone(),
             clients.clone(),
-            acp.clone(),
-            None,
             Duration::from_secs(2),
             Duration::from_millis(30),
         )
@@ -118,7 +115,6 @@ fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
     let control = ControlService::new(
         store.clone(),
         provider.clone(),
-        acp,
         plugins_runtime,
         plugins,
         clients,

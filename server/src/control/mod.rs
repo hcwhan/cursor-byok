@@ -1,16 +1,13 @@
 //! Exposes the local control API.
-mod acp;
 mod browser_devtools;
 mod calls;
 mod diagnostics;
 mod faults;
 mod harness;
-mod magpie;
 mod migration;
 mod model_prices;
 mod models;
 mod overview;
-mod pi;
 mod plugins;
 mod presets;
 mod remote;
@@ -145,19 +142,6 @@ pub fn api_router(service: ControlService) -> Router {
             "/__byok-api__/api/models",
             get(models::list).post(models::create),
         )
-        .route("/__byok-api__/api/providers/magpie",get(magpie::status).post(magpie::connect).delete(magpie::disconnect))
-        .route("/__byok-api__/api/providers/magpie/selection",put(magpie::select))
-        .route("/__byok-api__/api/providers/magpie/customize",put(magpie::customize))
-        .route("/__byok-api__/api/providers/acp",get(acp::status).post(acp::connect).delete(acp::disconnect))
-        .route("/__byok-api__/api/providers/acp/selection",put(acp::select))
-        .route("/__byok-api__/api/providers/acp/customize",put(acp::customize))
-        .route("/__byok-api__/api/providers/pi",get(pi::status).post(pi::connect).delete(pi::disconnect))
-        .route("/__byok-api__/api/providers/pi/install",post(pi::install).delete(pi::cancel_install))
-        .route("/__byok-api__/api/providers/pi/login",post(pi::start_login).delete(pi::cancel_login))
-        .route("/__byok-api__/api/providers/pi/login/callback",post(pi::submit_login_callback))
-        .route("/__byok-api__/api/providers/pi/logout",post(pi::logout))
-        .route("/__byok-api__/api/providers/pi/selection",put(pi::select))
-        .route("/__byok-api__/api/providers/pi/customize",put(pi::customize))
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
         .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
         .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))

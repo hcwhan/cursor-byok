@@ -8,7 +8,6 @@ pub(crate) fn limit_tool_result_text(name: &str, content: &str) -> String {
         return content.to_string();
     };
     let content = match name.trim() {
-        "GenerateImage" => compact_generate_image(content),
         "Shell" => compact_shell(content),
         "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" | "Edit" | "Write" => {
             compact_edit(name, content)
@@ -21,7 +20,7 @@ pub(crate) fn limit_tool_result_text(name: &str, content: &str) -> String {
 
 fn replay_limit(name: &str) -> Option<usize> {
     match name.trim() {
-        "GenerateImage" | "WebSearch" => Some(16 * KIB),
+        "WebSearch" => Some(16 * KIB),
         "Read" => Some(64 * KIB),
         "Shell" => Some(128 * KIB),
         "Grep" | "Glob" | "SemanticSearch" => Some(32 * KIB),
@@ -48,41 +47,6 @@ fn truncate_replay_text(name: &str, content: &str, limit: usize) -> String {
             return format!("{}{notice}", kept.trim_end_matches('\n'));
         }
         shown = kept.len();
-    }
-}
-
-fn compact_generate_image(content: &str) -> Option<String> {
-    let mut value = serde_json::from_str::<Value>(content.trim()).ok()?;
-    if !replace_image_data(&mut value) {
-        return None;
-    }
-    serde_json::to_string(&value).ok()
-}
-
-fn replace_image_data(value: &mut Value) -> bool {
-    match value {
-        Value::Object(object) => {
-            let mut changed = false;
-            for (key, child) in object.iter_mut() {
-                if matches!(key.as_str(), "image_data" | "imageData") {
-                    if let Value::String(data) = child {
-                        if data.starts_with("[base64 image data omitted from replay; bytes=") {
-                            continue;
-                        }
-                        *child = Value::String(format!(
-                            "[base64 image data omitted from replay; bytes={}]",
-                            data.trim().len()
-                        ));
-                        changed = true;
-                        continue;
-                    }
-                }
-                changed |= replace_image_data(child);
-            }
-            changed
-        }
-        Value::Array(items) => items.iter_mut().any(replace_image_data),
-        _ => false,
     }
 }
 

@@ -164,8 +164,8 @@ impl ControlService {
         let mut state = read_state(&mut tx).await?;
         let preset = &state.presets[state.position(id)?];
 
-        // Only model_configs is user-sortable. Managed gateway catalogs retain
-        // their provider-controlled order, as in the existing model sort API.
+        // Only model_configs is user-sortable. Plugin models are not part of
+        // this table and keep their catalog order.
         let current: Vec<String> = sqlx::query_scalar(
             "SELECT model_hash FROM model_configs ORDER BY sort_order, display_name, model_hash",
         )

@@ -4,10 +4,6 @@ import { modelBrand, providerBrand } from "../../shared/utils/modelBrand.ts";
 import { modelProviderName } from "../../shared/utils/modelProvider.ts";
 import type { CursorModelTestState } from "./CursorModelTestResult";
 
-export const MAGPIE_PROVIDER = "magpie";
-export const ACP_PROVIDER = "acp";
-export const PI_PROVIDER = "pi";
-
 export type ManualProvider = {
   kind: "manual";
   key: string;
@@ -28,13 +24,12 @@ export type PluginProvider = {
 
 export type CursorProvider = ManualProvider | PluginProvider;
 
-export type ProviderStatus = "ready" | "failed" | "idle" | "off";
+export type ProviderStatus = "ready" | "failed" | "idle";
 
-/** Manual models grouped by supplier name, in the order their first model appears; Magpie's are listed on their own. */
+/** Manual models grouped by supplier name, in the order their first model appears. */
 export function manualProviders(models: Model[]): ManualProvider[] {
   const providers = new Map<string, ManualProvider>();
   for (const model of models) {
-    if (model.gateway_capabilities) continue;
     const name = modelProviderName(model);
     const provider = providers.get(name);
     if (provider) {

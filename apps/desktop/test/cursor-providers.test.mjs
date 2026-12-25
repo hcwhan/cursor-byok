@@ -22,7 +22,7 @@ test('an API address names its provider by domain, a local port by the tool that
   assert.equal(providerBrand('https://api.deepseek.com/v1'), 'deepseek');
   assert.equal(providerBrand('api.moonshot.cn'), 'moonshot');
   assert.equal(providerBrand('http://127.0.0.1:11434'), 'ollama');
-  assert.equal(providerBrand('http://127.0.0.1:18642'), null);
+  assert.equal(providerBrand('http://127.0.0.1:12345'), null);
   assert.equal(providerBrand('https://relay.example.com'), null);
   assert.equal(providerBrand('https://notopenai.com'), null);
 });
@@ -44,10 +44,9 @@ test('official providers show their brand while retaining their address as the g
   ]);
 });
 
-test('manual models group by supplier in first-appearance order and Magpie models stay out', () => {
+test('manual models group by supplier in first-appearance order', () => {
   const providers = manualProviders([
     model('a', 'https://api.deepseek.com', 'deepseek-chat'),
-    model('m', 'http://127.0.0.1:18642', 'openai/gpt-5', { group_name: 'Magpie', gateway_capabilities: { thinking: true, efforts: [] } }),
     model('b', 'https://relay.example.com', 'claude-opus-4', { type: 'anthropic' }),
     model('c', 'https://api.deepseek.com', 'deepseek-reasoner', { type: 'anthropic' }),
   ]);

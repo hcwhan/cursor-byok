@@ -10,11 +10,10 @@ const RETIRED_IDS: &[&str] = &[
     "dev.cursorbyok.plugins.zcode",
     "dev.cursorbyok.examples.codex-auth",
     "dev.cursorbyok.examples.grok-auth",
-    "dev.cursorbyok.plugins.antigravity-auth",
 ];
 
 /// Directory names the retired plugins used; a missing directory is normal.
-const RETIRED_DIRECTORIES: &[&str] = &["zcode-auth", "codex-auth", "grok-auth", "antigravity-auth"];
+const RETIRED_DIRECTORIES: &[&str] = &["zcode-auth", "codex-auth", "grok-auth"];
 
 pub(super) fn install(installed: &Path) -> Result<()> {
     for name in RETIRED_DIRECTORIES {
@@ -53,10 +52,6 @@ mod tests {
         let manifests = [
             ("codex-auth", "dev.cursorbyok.examples.codex-auth"),
             ("grok-auth", "dev.cursorbyok.examples.grok-auth"),
-            (
-                "antigravity-auth",
-                "dev.cursorbyok.plugins.antigravity-auth",
-            ),
             ("zcode-auth", "dev.cursorbyok.plugins.zcode"),
         ];
         for (directory, id) in manifests {

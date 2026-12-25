@@ -21,7 +21,7 @@ use cursor_server::{
     },
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::{acp::AcpPool, FinishReason, ModelEvent, ProviderRouter},
+    provider::{FinishReason, ModelEvent, ProviderRouter},
     store::ExternalApiSettings,
 };
 use serde_json::{json, Value};
@@ -70,7 +70,6 @@ async fn setup() -> (
     let control = control::ControlService::new(
         store.clone(),
         shared_provider.clone(),
-        Arc::new(AcpPool::managed(store.clone(), "0.1.0").unwrap()),
         runtime,
         plugins.clone(),
         NetworkClients::new(store.clone()),
@@ -224,22 +223,6 @@ async fn minimal_mode_defaults_off_and_survives_reopening_the_database() {
     .await
     .unwrap();
     assert!(reopened.minimal_mode_enabled().await.unwrap());
-}
-
-#[tokio::test]
-async fn magpie_is_an_opt_in_provider_without_changing_manual_models() {
-    let (router, _, store, _directory) = setup().await;
-    let (status, body) = send(
-        router,
-        "GET",
-        "/__byok-api__/api/providers/magpie",
-        None,
-        json!({}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), Value::Null);
-    assert_eq!(store.models().await.unwrap().len(), 1);
 }
 
 async fn send(
@@ -763,8 +746,6 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
         store.clone(),
         plugins.clone(),
         NetworkClients::new(store.clone()),
-        Arc::new(AcpPool::managed(store.clone(), "0.1.0").unwrap()),
-        None,
         Duration::from_secs(10),
         Duration::from_secs(10),
     );

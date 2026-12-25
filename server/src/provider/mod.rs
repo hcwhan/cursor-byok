@@ -24,18 +24,14 @@ macro_rules! http_provider {
     };
 }
 
-pub mod acp;
 mod anthropic;
 mod attempt;
 mod compat;
 mod event;
 pub mod fault;
-pub(crate) mod images;
-pub(crate) mod magpie;
 mod normalize;
 mod openai_chat;
 mod openai_responses;
-pub(crate) mod pi;
 mod recorder;
 mod request_template;
 mod router;
@@ -64,9 +60,6 @@ pub(crate) fn native_usage(
         crate::model::ProviderType::Anthropic => anthropic::anthropic_usage(value),
         crate::model::ProviderType::Plugin => {
             unreachable!("plugin calls have no native HTTP protocol")
-        }
-        crate::model::ProviderType::Acp => {
-            unreachable!("ACP calls have no native HTTP protocol")
         }
     }
 }

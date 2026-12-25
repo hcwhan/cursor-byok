@@ -58,7 +58,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 108,
+          "line": 53,
           "column": 72
         }
       ]
@@ -101,18 +101,6 @@
         }
       ]
     },
-    "02050c3bc05254b3": {
-      "source": "版本过低",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 36,
-          "column": 73
-        }
-      ]
-    },
     "023810003eb4563d": {
       "source": "{count} 个模型",
       "kind": "template",
@@ -122,12 +110,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 409,
-          "column": 149
+          "line": 338,
+          "column": 117
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 57,
+          "line": 29,
           "column": 21
         },
         {
@@ -149,18 +137,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 446,
           "column": 16
-        }
-      ]
-    },
-    "030d4446c3bfda99": {
-      "source": "本机网关",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 71,
-          "column": 14
         }
       ]
     },
@@ -264,32 +240,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 204,
+          "line": 185,
           "column": 27
-        }
-      ]
-    },
-    "055ea8591edc956b": {
-      "source": "演示授权已完成，可以关闭此页面并返回 BYOK。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/PiAuthorization.tsx",
-          "line": 19,
-          "column": 9
-        }
-      ]
-    },
-    "05af231f393e6081": {
-      "source": "正在验证 Pi 运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 123,
-          "column": 17
         }
       ]
     },
@@ -324,7 +276,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 347,
+          "line": 346,
           "column": 21
         }
       ]
@@ -352,30 +304,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 95,
           "column": 64
-        }
-      ]
-    },
-    "0759032719bfdf71": {
-      "source": "登录已失效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 42,
-          "column": 28
-        }
-      ]
-    },
-    "0766586122fac316": {
-      "source": "官方 Pi RPC 通道，支持 Google AI Ultra 登录并将全部工具转发给 BYOK 执行",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PiEntry.tsx",
-          "line": 25,
-          "column": 53
         }
       ]
     },
@@ -419,7 +347,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 532,
+          "line": 461,
           "column": 73
         }
       ]
@@ -458,20 +386,8 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 254,
+          "line": 253,
           "column": 12
-        }
-      ]
-    },
-    "08a85f4ab4bab9ca": {
-      "source": "提交",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 165,
-          "column": 79
         }
       ]
     },
@@ -513,7 +429,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 543,
+          "line": 472,
           "column": 89
         }
       ]
@@ -532,23 +448,6 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 207,
           "column": 45
-        }
-      ]
-    },
-    "0a01eee1cd371a58": {
-      "source": "已登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 43,
-          "column": 26
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 146,
-          "column": 48
         }
       ]
     },
@@ -583,18 +482,6 @@
           "file": "features/models/StaleDaemonPrompt.tsx",
           "line": 18,
           "column": 18
-        }
-      ]
-    },
-    "0bab4cf8a3ac7cbe": {
-      "source": "这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Magpie 恢复默认",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 243,
-          "column": 40
         }
       ]
     },
@@ -714,23 +601,6 @@
         }
       ]
     },
-    "0e207b01bee4ed9a": {
-      "source": "Pi 可执行文件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 114,
-          "column": 29
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 155,
-          "column": 23
-        }
-      ]
-    },
     "0e41f8e3d59ec47b": {
       "source": "存储管理",
       "kind": "text",
@@ -813,23 +683,6 @@
         }
       ]
     },
-    "0e71729a688f4618": {
-      "source": "访问协议",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 273,
-          "column": 23
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 274,
-          "column": 71
-        }
-      ]
-    },
     "0ec1e85b0c3cfa65": {
       "source": "调用详情",
       "kind": "text",
@@ -868,20 +721,6 @@
           "file": "features/models/CursorModelTestResult.tsx",
           "line": 21,
           "column": 95
-        }
-      ]
-    },
-    "10c618d09e95055b": {
-      "source": "网关原生支持：{endpoints}",
-      "kind": "template",
-      "placeholders": [
-        "endpoints"
-      ],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 273,
-          "column": 49
         }
       ]
     },
@@ -933,30 +772,8 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 542,
+          "line": 471,
           "column": 36
-        }
-      ]
-    },
-    "132411ba41da7354": {
-      "source": "推理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 178,
-          "column": 52
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 191,
-          "column": 49
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 91,
-          "column": 50
         }
       ]
     },
@@ -966,19 +783,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 155,
-          "column": 138
-        },
-        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 345,
           "column": 192
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 160,
-          "column": 138
         }
       ]
     },
@@ -1085,11 +892,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 36,
-          "column": 85
-        },
-        {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 76,
           "column": 33
@@ -1132,12 +934,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 469,
-          "column": 52
+          "line": 398,
+          "column": 46
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 485,
+          "line": 414,
           "column": 74
         }
       ]
@@ -1183,6 +985,18 @@
         }
       ]
     },
+    "18165f8865eacc91": {
+      "source": "还没有安装插件",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginManagementPage.tsx",
+          "line": 63,
+          "column": 18
+        }
+      ]
+    },
     "18c6ecf89e518d61": {
       "source": "停止并阻止外部 daemon 运行",
       "kind": "text",
@@ -1190,7 +1004,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 66,
+          "line": 60,
           "column": 50
         }
       ]
@@ -1283,12 +1097,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 498,
+          "line": 427,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 501,
+          "line": 430,
           "column": 42
         }
       ]
@@ -1349,7 +1163,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 180,
+          "line": 179,
           "column": 23
         },
         {
@@ -1395,7 +1209,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 506,
+          "line": 435,
           "column": 52
         }
       ]
@@ -1424,18 +1238,6 @@
         }
       ]
     },
-    "1c29159b63b1c420": {
-      "source": "每个模型自动带出它的思考档位（thought level）",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 133,
-          "column": 52
-        }
-      ]
-    },
     "1c6926877b1bbfb2": {
       "source": "总请求：{tokens}",
       "kind": "template",
@@ -1447,18 +1249,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 51,
           "column": 5
-        }
-      ]
-    },
-    "1c8157a52749c66f": {
-      "source": "留空自动发现；换路径后新开的会话使用新程序",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 233,
-          "column": 45
         }
       ]
     },
@@ -1614,7 +1404,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 491,
+          "line": 420,
           "column": 77
         }
       ]
@@ -1723,7 +1513,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 536,
+          "line": 465,
           "column": 89
         }
       ]
@@ -1847,13 +1637,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 133,
-          "column": 11
-        },
-        {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 331,
+          "line": 330,
           "column": 122
         }
       ]
@@ -1894,23 +1679,6 @@
         }
       ]
     },
-    "252acb6111b166c4": {
-      "source": "独立于手动添加的供应商，互不影响",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 134,
-          "column": 52
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 145,
-          "column": 52
-        }
-      ]
-    },
     "2555d6c7fbb7e070": {
       "source": "可以直接输入模型标识，也可以读取接口返回的模型列表。",
       "kind": "text",
@@ -1920,18 +1688,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 162,
           "column": 42
-        }
-      ]
-    },
-    "262f89304598f9e4": {
-      "source": "演示回调链接与本次登录不匹配",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/pi.ts",
-          "line": 101,
-          "column": 79
         }
       ]
     },
@@ -2113,7 +1869,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 535,
+          "line": 464,
           "column": 186
         }
       ]
@@ -2154,12 +1910,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 475,
+          "line": 404,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 506,
+          "line": 435,
           "column": 76
         },
         {
@@ -2168,13 +1924,8 @@
           "column": 20
         },
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 84,
-          "column": 103
-        },
-        {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 310,
           "column": 70
         },
         {
@@ -2251,18 +2002,6 @@
         }
       ]
     },
-    "2dd5a3a1927dd4af": {
-      "source": "连接 Magpie",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 147,
-          "column": 127
-        }
-      ]
-    },
     "2dfd9ac9fcd54e3f": {
       "source": "已开启代码检索优化，新的对话生效",
       "kind": "text",
@@ -2301,30 +2040,6 @@
         }
       ]
     },
-    "2edae0c224f23c76": {
-      "source": "复制授权链接失败",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 146,
-          "column": 15
-        }
-      ]
-    },
-    "2eec2d92a21a8f60": {
-      "source": "这个渠道下的模型在 Grok Build 里都归到这个组名下；清空或填 Antigravity 恢复默认",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 230,
-          "column": 40
-        }
-      ]
-    },
     "2f280a8120c0db12": {
       "source": "仅用于界面展示，不会改变发送给模型服务的模型名称。",
       "kind": "text",
@@ -2346,7 +2061,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 549,
+          "line": 478,
           "column": 70
         }
       ]
@@ -2399,7 +2114,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 506,
+          "line": 435,
           "column": 99
         },
         {
@@ -2501,18 +2216,6 @@
         }
       ]
     },
-    "316f1f9ac9f80551": {
-      "source": "自动发现 agy / antigravity 可执行文件，无需 API Key",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 132,
-          "column": 52
-        }
-      ]
-    },
     "31aad3057708012a": {
       "source": "服务运行时间",
       "kind": "text",
@@ -2537,20 +2240,6 @@
         }
       ]
     },
-    "3205e0400bc500a1": {
-      "source": "检测到旧版 Pi，需要升级到 {target}",
-      "kind": "template",
-      "placeholders": [
-        "target"
-      ],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 104,
-          "column": 9
-        }
-      ]
-    },
     "3260348163d03b8e": {
       "source": "留空保持不变",
       "kind": "text",
@@ -2563,12 +2252,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 499,
+          "line": 428,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 502,
+          "line": 431,
           "column": 41
         }
       ]
@@ -2594,18 +2283,6 @@
           "file": "features/calls/callDiagnostics.ts",
           "line": 17,
           "column": 29
-        }
-      ]
-    },
-    "32dee593cd21fe02": {
-      "source": "连接并同步模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 120,
-          "column": 51
         }
       ]
     },
@@ -2643,24 +2320,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 35,
-          "column": 55
-        },
-        {
           "file": "features/models/ProviderList.tsx",
-          "line": 101,
+          "line": 46,
           "column": 117
-        },
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 34,
-          "column": 21
-        },
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 33,
-          "column": 21
         },
         {
           "file": "features/settings/SettingsPage.tsx",
@@ -2681,18 +2343,6 @@
         }
       ]
     },
-    "351b5083c1c1cc91": {
-      "source": "同意演示授权",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/PiAuthorization.tsx",
-          "line": 21,
-          "column": 101
-        }
-      ]
-    },
     "354b28c853334568": {
       "source": "原文",
       "kind": "text",
@@ -2702,30 +2352,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 173,
           "column": 27
-        }
-      ]
-    },
-    "3568ce40427de660": {
-      "source": "原生 Agent",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 38,
-          "column": 192
-        }
-      ]
-    },
-    "35b238935401fa06": {
-      "source": "请先安装 Pi",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/pi.ts",
-          "line": 95,
-          "column": 50
         }
       ]
     },
@@ -2777,7 +2403,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 534,
+          "line": 463,
           "column": 137
         }
       ]
@@ -2791,18 +2417,6 @@
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 82,
           "column": 9
-        }
-      ]
-    },
-    "374930f1453fcd3e": {
-      "source": "暂不支持",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 39,
-          "column": 32
         }
       ]
     },
@@ -2847,7 +2461,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 279,
+          "line": 278,
           "column": 32
         }
       ]
@@ -2983,16 +2597,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 165,
-          "column": 74
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 178,
-          "column": 78
-        },
-        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 381,
           "column": 106
@@ -3030,18 +2634,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 303,
           "column": 39
-        }
-      ]
-    },
-    "3ab8cc15939f3b5c": {
-      "source": "退出登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 149,
-          "column": 92
         }
       ]
     },
@@ -3138,21 +2730,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "demo/pi.ts",
-          "line": 124,
-          "column": 33
-        },
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 36,
-          "column": 23
-        },
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 35,
-          "column": 23
-        },
-        {
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 20,
           "column": 97
@@ -3222,24 +2799,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 155,
-          "column": 124
-        },
-        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 345,
           "column": 178
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 160,
-          "column": 124
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 73,
-          "column": 29
         }
       ]
     },
@@ -3255,7 +2817,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 490,
+          "line": 419,
           "column": 80
         },
         {
@@ -3280,7 +2842,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 310,
           "column": 80
         },
         {
@@ -3307,20 +2869,8 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 127,
+          "line": 126,
           "column": 68
-        }
-      ]
-    },
-    "40855d608fc0c5c3": {
-      "source": "未连接 · 自动发现本机 agy 代理，无需 API Key",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 49,
-          "column": 9
         }
       ]
     },
@@ -3394,18 +2944,6 @@
         }
       ]
     },
-    "438b9ea1d14a94d7": {
-      "source": "请在浏览器完成授权。如果没有自动返回，请粘贴完整的回调链接。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 150,
-          "column": 12
-        }
-      ]
-    },
     "43cb41d62de2d179": {
       "source": "代理需要认证",
       "kind": "text",
@@ -3465,7 +3003,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 213,
+          "line": 194,
           "column": 27
         }
       ]
@@ -3640,12 +3178,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 331,
+          "line": 272,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 332,
+          "line": 273,
           "column": 119
         },
         {
@@ -3667,7 +3205,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 535,
+          "line": 464,
           "column": 34
         }
       ]
@@ -3678,24 +3216,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 185,
-          "column": 94
-        },
-        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 485,
+          "line": 414,
           "column": 703
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 198,
-          "column": 100
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 101,
-          "column": 36
         },
         {
           "file": "features/models/ProviderPage.tsx",
@@ -3726,41 +3249,6 @@
         }
       ]
     },
-    "4a059f84917ba989": {
-      "source": "已启用 {enabled} / {total} 个模型",
-      "kind": "template",
-      "placeholders": [
-        "enabled",
-        "total"
-      ],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 38,
-          "column": 44
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 47,
-          "column": 34
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 30,
-          "column": 3
-        },
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 42,
-          "column": 9
-        },
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 41,
-          "column": 9
-        }
-      ]
-    },
     "4a861200ad513a3c": {
       "source": "初始化插件运行时",
       "kind": "text",
@@ -3768,7 +3256,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 310,
+          "line": 309,
           "column": 12
         }
       ]
@@ -3809,25 +3297,8 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 127,
+          "line": 126,
           "column": 46
-        }
-      ]
-    },
-    "4ad4d63474ae00c4": {
-      "source": "正在读取状态…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 40,
-          "column": 7
-        },
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 46,
-          "column": 7
         }
       ]
     },
@@ -3876,28 +3347,6 @@
           "file": "shared/ui/CommandPalette.tsx",
           "line": 142,
           "column": 58
-        }
-      ]
-    },
-    "4b5e0ae1288a9695": {
-      "source": "没有匹配的模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 161,
-          "column": 73
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 166,
-          "column": 71
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 80,
-          "column": 46
         }
       ]
     },
@@ -4092,7 +3541,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 250,
+          "line": 231,
           "column": 13
         }
       ]
@@ -4133,25 +3582,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 426,
+          "line": 355,
           "column": 70
         },
         {
           "file": "shell/AppLayout.tsx",
           "line": 67,
           "column": 51
-        }
-      ]
-    },
-    "531c764f9b4eea01": {
-      "source": "取消登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 91,
-          "column": 101
         }
       ]
     },
@@ -4222,20 +3659,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 309,
+          "line": 290,
           "column": 47
-        }
-      ]
-    },
-    "54e7860afcecede1": {
-      "source": "正在读取 Antigravity 状态…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 123,
-          "column": 80
         }
       ]
     },
@@ -4304,7 +3729,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 417,
+          "line": 346,
           "column": 102
         }
       ]
@@ -4326,7 +3751,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 535,
+          "line": 464,
           "column": 83
         }
       ]
@@ -4399,18 +3824,6 @@
         }
       ]
     },
-    "596a28d91f825cd8": {
-      "source": "连接本机 Magpie 网关",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 140,
-          "column": 18
-        }
-      ]
-    },
     "59d4c2b746016001": {
       "source": "空闲后补热",
       "kind": "text",
@@ -4449,23 +3862,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 300,
           "column": 21
-        }
-      ]
-    },
-    "5a9a055dfc17b2bc": {
-      "source": "留空恢复原本的名称",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 258,
-          "column": 40
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 168,
-          "column": 40
         }
       ]
     },
@@ -4513,26 +3909,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 44,
-          "column": 30
-        },
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 92,
-          "column": 19
-        },
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 37,
-          "column": 38
-        },
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 36,
-          "column": 38
-        },
-        {
           "file": "features/settings/BrowserDevToolsCard.tsx",
           "line": 20,
           "column": 86
@@ -4563,7 +3939,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 303,
+          "line": 302,
           "column": 7
         }
       ]
@@ -4575,7 +3951,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 97,
+          "line": 42,
           "column": 113
         }
       ]
@@ -4618,18 +3994,6 @@
           "file": "features/calls/callDiagnostics.ts",
           "line": 11,
           "column": 31
-        }
-      ]
-    },
-    "5eaf2ea2031cf5a8": {
-      "source": "此页面仅模拟授权，不会访问 Google 或要求填写账号。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/PiAuthorization.tsx",
-          "line": 20,
-          "column": 9
         }
       ]
     },
@@ -4756,18 +4120,6 @@
         }
       ]
     },
-    "6130d8b864f4eca7": {
-      "source": "本机 ACP",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 80,
-          "column": 14
-        }
-      ]
-    },
     "6135d4159e892541": {
       "source": "移除",
       "kind": "text",
@@ -4850,18 +4202,6 @@
         }
       ]
     },
-    "63895b23443633c2": {
-      "source": "登录 Google AI Ultra",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 88,
-          "column": 44
-        }
-      ]
-    },
     "63c73c4730f4473e": {
       "source": "应用",
       "kind": "text",
@@ -4917,7 +4257,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 881,
+          "line": 749,
           "column": 43
         }
       ]
@@ -4989,18 +4329,6 @@
         }
       ]
     },
-    "65b8f19f497f8624": {
-      "source": "请先登录 Google AI Ultra",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/pi.ts",
-          "line": 116,
-          "column": 47
-        }
-      ]
-    },
     "65df897153c47588": {
       "source": "按币种独立统计",
       "kind": "text",
@@ -5010,18 +4338,6 @@
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 73,
           "column": 21
-        }
-      ]
-    },
-    "662c63f064b5cdb4": {
-      "source": "跟随网关",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 40,
-          "column": 23
         }
       ]
     },
@@ -5150,20 +4466,8 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 101,
+          "line": 46,
           "column": 129
-        }
-      ]
-    },
-    "68c551e9456a9875": {
-      "source": "无法打开授权网页，请复制链接后在浏览器打开",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 66,
-          "column": 13
         }
       ]
     },
@@ -5242,38 +4546,11 @@
         }
       ]
     },
-    "6aa27f14bff16faa": {
-      "source": "读取失败",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 35,
-          "column": 43
-        }
-      ]
-    },
     "6aa8f49cc992dfd7": {
       "source": "测试",
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 185,
-          "column": 106
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 198,
-          "column": 112
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 101,
-          "column": 48
-        },
         {
           "file": "features/models/ProviderPage.tsx",
           "line": 41,
@@ -5426,6 +4703,18 @@
         }
       ]
     },
+    "7091c08151a2a37e": {
+      "source": "安装插件后，可以在这里管理账号、资源和模型。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginManagementPage.tsx",
+          "line": 64,
+          "column": 16
+        }
+      ]
+    },
     "70d6ac580a3c62b2": {
       "source": "首字节",
       "kind": "text",
@@ -5531,12 +4820,12 @@
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 258,
+          "line": 257,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 265,
+          "line": 264,
           "column": 25
         }
       ]
@@ -5565,18 +4854,6 @@
         }
       ]
     },
-    "747437af3ee2537c": {
-      "source": "在本地工作区使用 agy 官方 ACP 会话与原生工具（同官方 CLI，防封号）；外部 OpenAI/Anthropic API 与 SSH 远端工作区自动走兼容模式",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 236,
-          "column": 47
-        }
-      ]
-    },
     "74bc3c2debc8aac7": {
       "source": "登录系统后自动启动 Grok BYOK。",
       "kind": "text",
@@ -5586,18 +4863,6 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 116,
           "column": 17
-        }
-      ]
-    },
-    "7529641dcf3cc104": {
-      "source": "Grok Build 的 GenerateImage 工具用它出图；清空关闭生图",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 246,
-          "column": 42
         }
       ]
     },
@@ -5644,20 +4909,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 474,
+          "line": 403,
           "column": 14
-        }
-      ]
-    },
-    "76f19610385b7577": {
-      "source": "已复制授权链接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 144,
-          "column": 15
         }
       ]
     },
@@ -5673,7 +4926,7 @@
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 127,
+          "line": 72,
           "column": 41
         }
       ]
@@ -5757,7 +5010,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 877,
+          "line": 745,
           "column": 43
         }
       ]
@@ -5853,7 +5106,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 346,
+          "line": 345,
           "column": 31
         }
       ]
@@ -5911,7 +5164,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 530,
+          "line": 459,
           "column": 67
         }
       ]
@@ -6028,28 +5281,6 @@
         }
       ]
     },
-    "7fdbb049d2f6518e": {
-      "source": "自动发现",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 33,
-          "column": 24
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 115,
-          "column": 57
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 156,
-          "column": 44
-        }
-      ]
-    },
     "7fe8603c084eb991": {
       "source": "费用",
       "kind": "text",
@@ -6099,7 +5330,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 153,
+          "line": 152,
           "column": 7
         }
       ]
@@ -6111,7 +5342,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 495,
+          "line": 424,
           "column": 45
         }
       ]
@@ -6123,7 +5354,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 778,
+          "line": 667,
           "column": 21
         }
       ]
@@ -6140,18 +5371,6 @@
         }
       ]
     },
-    "81c389691c8831c7": {
-      "source": "未连接 · 自动发现本机网关，无需 API Key",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 43,
-          "column": 9
-        }
-      ]
-    },
     "8213941f12320ce1": {
       "source": "当前操作系统或 CPU 架构暂不受支持",
       "kind": "text",
@@ -6159,7 +5378,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 120,
+          "line": 119,
           "column": 25
         }
       ]
@@ -6181,18 +5400,6 @@
         }
       ]
     },
-    "8261575934e490b3": {
-      "source": "升级 Pi",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 81,
-          "column": 56
-        }
-      ]
-    },
     "826cb162a1466c1e": {
       "source": "关闭后将移除 Grok Build 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？",
       "kind": "text",
@@ -6200,7 +5407,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 483,
+          "line": 412,
           "column": 11
         }
       ]
@@ -6227,18 +5434,6 @@
         }
       ]
     },
-    "83b69cce0020a422": {
-      "source": "在这台电脑上安装并登录 Antigravity CLI（agy），BYOK 会通过它的 ACP 通道同步可用模型。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 130,
-          "column": 16
-        }
-      ]
-    },
     "83c4efccd9a6bf69": {
       "source": "连通性测试已取消：成功 {successful}，失败 {failed}",
       "kind": "template",
@@ -6249,7 +5444,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 248,
+          "line": 229,
           "column": 11
         }
       ]
@@ -6263,13 +5458,8 @@
       ],
       "refs": [
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 132,
-          "column": 11
-        },
-        {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 331,
+          "line": 330,
           "column": 20
         }
       ]
@@ -6438,18 +5628,6 @@
         }
       ]
     },
-    "8642670c5d211d15": {
-      "source": "Google AI Ultra 演示授权",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/PiAuthorization.tsx",
-          "line": 17,
-          "column": 14
-        }
-      ]
-    },
     "864597982c308d72": {
       "source": "已开启静默启动",
       "kind": "text",
@@ -6474,44 +5652,15 @@
         }
       ]
     },
-    "869e54147378a129": {
-      "source": "连接 Antigravity",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 139,
-          "column": 153
-        }
-      ]
-    },
     "86de7c4ee8fa7689": {
       "source": "同步模型",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/PiProvider.tsx",
-          "line": 70,
-          "column": 95
-        },
-        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 348,
           "column": 33
-        }
-      ]
-    },
-    "8778e0068d5baae4": {
-      "source": "连接本机 Antigravity",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 129,
-          "column": 18
         }
       ]
     },
@@ -6523,18 +5672,6 @@
         {
           "file": "shared/ui/StatCard.tsx",
           "line": 24,
-          "column": 19
-        }
-      ]
-    },
-    "87a8a0c3a5e51043": {
-      "source": "已连接本机 Magpie",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 74,
           "column": 19
         }
       ]
@@ -6563,7 +5700,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 343,
+          "line": 342,
           "column": 32
         }
       ]
@@ -6761,18 +5898,6 @@
         }
       ]
     },
-    "8d7d0766deefbcb1": {
-      "source": "启动时和每 10 分钟同步一次模型目录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 144,
-          "column": 52
-        }
-      ]
-    },
     "8da97ddda990e7c4": {
       "source": "开启",
       "kind": "text",
@@ -6847,20 +5972,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 550,
+          "line": 479,
           "column": 87
-        }
-      ]
-    },
-    "9196835e388d2550": {
-      "source": "测试全部",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 73,
-          "column": 43
         }
       ]
     },
@@ -6900,7 +6013,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 267,
+          "line": 266,
           "column": 18
         }
       ]
@@ -6946,35 +6059,6 @@
         }
       ]
     },
-    "925013fc4db9dca8": {
-      "source": "agy 可执行文件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 136,
-          "column": 27
-        },
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 233,
-          "column": 23
-        }
-      ]
-    },
-    "926c87e14ae4987b": {
-      "source": "登录中",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 41,
-          "column": 31
-        }
-      ]
-    },
     "92e26b27d5ea8f0e": {
       "source": "检查更新失败：{error}",
       "kind": "template",
@@ -6996,7 +6080,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 426,
+          "line": 355,
           "column": 81
         },
         {
@@ -7025,7 +6109,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 345,
+          "line": 344,
           "column": 31
         }
       ]
@@ -7037,7 +6121,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 506,
+          "line": 435,
           "column": 250
         }
       ]
@@ -7054,18 +6138,6 @@
         }
       ]
     },
-    "9563a41fe17a8824": {
-      "source": "网关会为不在原生协议里的请求做转换",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 273,
-          "column": 98
-        }
-      ]
-    },
     "95653d7d1f736d5c": {
       "source": "尚无响应分块",
       "kind": "text",
@@ -7075,18 +6147,6 @@
           "file": "features/calls/CallFlamePanel.tsx",
           "line": 155,
           "column": 24
-        }
-      ]
-    },
-    "957244cdb9f232ab": {
-      "source": "重新登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 148,
-          "column": 89
         }
       ]
     },
@@ -7120,36 +6180,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 53,
-          "column": 50
-        },
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 52,
-          "column": 50
-        },
-        {
-          "file": "features/plugins/PiEntry.tsx",
-          "line": 23,
-          "column": 48
-        },
-        {
           "file": "features/plugins/WorkspaceSearchEntry.tsx",
           "line": 94,
           "column": 50
-        }
-      ]
-    },
-    "95e7cb05df4c3db5": {
-      "source": "正在下载 Pi",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 120,
-          "column": 18
         }
       ]
     },
@@ -7328,18 +6361,6 @@
         }
       ]
     },
-    "9ae1b2de4885d945": {
-      "source": "留空自动发现；只有安装位置不标准时才需要填写完整路径",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 136,
-          "column": 49
-        }
-      ]
-    },
     "9b06a4cfe4e8e555": {
       "source": "已关闭极简模式",
       "kind": "text",
@@ -7357,11 +6378,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 152,
-          "column": 73
-        },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 215,
@@ -7388,18 +6404,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 173,
           "column": 58
-        }
-      ]
-    },
-    "9ce29f06e3f26979": {
-      "source": "已连接本机 Antigravity",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 83,
-          "column": 19
         }
       ]
     },
@@ -7451,21 +6455,6 @@
         }
       ]
     },
-    "9d7ee44d0c9359e8": {
-      "source": "检测到旧版 Pi {current}，需要升级到 {target}",
-      "kind": "template",
-      "placeholders": [
-        "current",
-        "target"
-      ],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 103,
-          "column": 9
-        }
-      ]
-    },
     "9db205c6055bacc4": {
       "source": "插件运行时初始化失败",
       "kind": "text",
@@ -7473,12 +6462,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 113,
+          "line": 112,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 305,
+          "line": 304,
           "column": 9
         }
       ]
@@ -7542,7 +6531,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 93,
+          "line": 92,
           "column": 11
         }
       ]
@@ -7554,7 +6543,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 344,
+          "line": 343,
           "column": 30
         }
       ]
@@ -7580,7 +6569,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 182,
+          "line": 181,
           "column": 17
         },
         {
@@ -7680,7 +6669,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 259,
+          "line": 240,
           "column": 22
         }
       ]
@@ -7694,18 +6683,6 @@
           "file": "features/calls/CallFiltersDialog.tsx",
           "line": 60,
           "column": 41
-        }
-      ]
-    },
-    "a12e22d5e8cd17e9": {
-      "source": "正在安装 Pi",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 122,
-          "column": 17
         }
       ]
     },
@@ -7730,18 +6707,6 @@
           "file": "features/settings/RemoteControlCard.tsx",
           "line": 132,
           "column": 25
-        }
-      ]
-    },
-    "a17093bdef543655": {
-      "source": "复制授权链接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 153,
-          "column": 60
         }
       ]
     },
@@ -7786,30 +6751,6 @@
         }
       ]
     },
-    "a24fefb0f9fe37bb": {
-      "source": "演示回调链接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/PiAuthorization.tsx",
-          "line": 22,
-          "column": 23
-        }
-      ]
-    },
-    "a29c3378afcd888d": {
-      "source": "兼容模式",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 38,
-          "column": 208
-        }
-      ]
-    },
     "a3030bf8f16dc63c": {
       "source": "保存",
       "kind": "text",
@@ -7817,12 +6758,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 485,
+          "line": 414,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 493,
+          "line": 422,
           "column": 194
         },
         {
@@ -7879,28 +6820,6 @@
           "file": "shared/ui/Modal.tsx",
           "line": 44,
           "column": 242
-        }
-      ]
-    },
-    "a33f3804768e68ee": {
-      "source": "断开连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 158,
-          "column": 82
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 163,
-          "column": 82
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 75,
-          "column": 98
         }
       ]
     },
@@ -7968,12 +6887,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 302,
+          "line": 250,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 305,
+          "line": 253,
           "column": 77
         },
         {
@@ -8040,7 +6959,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 187,
+          "line": 168,
           "column": 15
         }
       ]
@@ -8098,12 +7017,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 466,
-          "column": 106
+          "line": 395,
+          "column": 100
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 493,
+          "line": 422,
           "column": 49
         }
       ]
@@ -8117,7 +7036,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 94,
+          "line": 93,
           "column": 11
         }
       ]
@@ -8129,7 +7048,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 485,
+          "line": 414,
           "column": 715
         }
       ]
@@ -8235,18 +7154,6 @@
         }
       ]
     },
-    "a8581cc00ff3c62e": {
-      "source": "安装失败",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 38,
-          "column": 27
-        }
-      ]
-    },
     "a87ee639f34b4091": {
       "source": "筛选代理",
       "kind": "text",
@@ -8265,24 +7172,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 258,
-          "column": 23
-        },
-        {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 163,
           "column": 25
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 270,
-          "column": 23
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 168,
-          "column": 23
         }
       ]
     },
@@ -8341,7 +7233,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 64,
+          "line": 58,
           "column": 43
         }
       ]
@@ -8396,16 +7288,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 165,
-          "column": 63
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 178,
-          "column": 67
-        },
-        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 382,
           "column": 107
@@ -8426,18 +7308,6 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 33,
           "column": 6
-        }
-      ]
-    },
-    "abe490445708fb0f": {
-      "source": "先在这台电脑上启动 Magpie，BYOK 会自动找到它并同步可用的对话模型。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 141,
-          "column": 16
         }
       ]
     },
@@ -8522,18 +7392,6 @@
           "file": "features/models/PresetsPanel.tsx",
           "line": 158,
           "column": 26
-        }
-      ]
-    },
-    "ae6b345e7ca2e5aa": {
-      "source": "留空恢复网关原本的名称",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 270,
-          "column": 40
         }
       ]
     },
@@ -8660,7 +7518,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 467,
+          "line": 396,
           "column": 73
         }
       ]
@@ -8677,18 +7535,6 @@
         }
       ]
     },
-    "b224d33346ee4ed6": {
-      "source": "默认生图模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 246,
-          "column": 23
-        }
-      ]
-    },
     "b25388b4b39433bc": {
       "source": "添加自定义供应商",
       "kind": "text",
@@ -8696,7 +7542,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 97,
+          "line": 42,
           "column": 97
         }
       ]
@@ -8708,12 +7554,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 118,
+          "line": 117,
           "column": 23
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 334,
+          "line": 333,
           "column": 86
         }
       ]
@@ -8754,18 +7600,6 @@
         }
       ]
     },
-    "b3375eeab7875000": {
-      "source": "未检测到本机 Magpie 网关，启动后自动连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 40,
-          "column": 9
-        }
-      ]
-    },
     "b47e996ce4665762": {
       "source": "没有找到 cloudflared，只能用 App 连接。要用浏览器请先安装。macOS：brew install cloudflared",
       "kind": "text",
@@ -8797,7 +7631,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 116,
+          "line": 115,
           "column": 11
         }
       ]
@@ -9001,28 +7835,11 @@
         }
       ]
     },
-    "b86f888a37239d10": {
-      "source": "留空则优先使用内置托管版，再自动发现本机 Pi",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 33,
-          "column": 26
-        }
-      ]
-    },
     "b8784c8dd5636ff2": {
       "source": "重试",
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 109,
-          "column": 107
-        },
         {
           "file": "shared/ui/ResourceState.tsx",
           "line": 6,
@@ -9037,7 +7854,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 490,
+          "line": 419,
           "column": 103
         }
       ]
@@ -9051,18 +7868,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 69,
           "column": 6
-        }
-      ]
-    },
-    "b9a499c255f9deac": {
-      "source": "本机 ACP 代理，无需 API Key；自动发现 agy 并同步模型目录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 55,
-          "column": 55
         }
       ]
     },
@@ -9141,25 +7946,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 251,
+          "line": 232,
           "column": 13
-        }
-      ]
-    },
-    "bb23834f312534a0": {
-      "source": "同步目录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 156,
-          "column": 106
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 161,
-          "column": 79
         }
       ]
     },
@@ -9187,28 +7975,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 336,
           "column": 40
-        }
-      ]
-    },
-    "bc407d20b65a706b": {
-      "source": "渠道名称",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 230,
-          "column": 23
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 243,
-          "column": 23
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 152,
-          "column": 23
         }
       ]
     },
@@ -9243,7 +8009,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 127,
+          "line": 126,
           "column": 83
         }
       ]
@@ -9330,7 +8096,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 311,
+          "line": 310,
           "column": 45
         }
       ]
@@ -9388,18 +8154,6 @@
         }
       ]
     },
-    "c1985760bffe3c65": {
-      "source": "连接模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PiEntry.tsx",
-          "line": 35,
-          "column": 48
-        }
-      ]
-    },
     "c19d4b2bd8f39f22": {
       "source": "迁移文件无法读取，可能已损坏",
       "kind": "text",
@@ -9438,18 +8192,6 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 22,
           "column": 159
-        }
-      ]
-    },
-    "c1f65837307903eb": {
-      "source": "未登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 40,
-          "column": 31
         }
       ]
     },
@@ -9535,18 +8277,6 @@
         }
       ]
     },
-    "c4e59808035ef52b": {
-      "source": "Google AI Ultra 账号",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 145,
-          "column": 16
-        }
-      ]
-    },
     "c5090637ff56ae34": {
       "source": "缓存输入占比",
       "kind": "text",
@@ -9566,7 +8296,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 115,
+          "line": 114,
           "column": 11
         }
       ]
@@ -9691,7 +8421,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 485,
+          "line": 414,
           "column": 62
         }
       ]
@@ -9888,7 +8618,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 121,
+          "line": 120,
           "column": 9
         }
       ]
@@ -9900,20 +8630,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 495,
+          "line": 424,
           "column": 27
-        }
-      ]
-    },
-    "cc4cc95db0aabae9": {
-      "source": "未检测到本机 Antigravity CLI，安装登录后自动连接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 41,
-          "column": 9
         }
       ]
     },
@@ -10105,28 +8823,6 @@
         }
       ]
     },
-    "d24c10d37db0feea": {
-      "source": "图片",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 178,
-          "column": 97
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 191,
-          "column": 114
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 91,
-          "column": 95
-        }
-      ]
-    },
     "d268176507c51026": {
       "source": "调用 ID、会话、模型或错误信息",
       "kind": "text",
@@ -10136,18 +8832,6 @@
           "file": "features/calls/CallFiltersDialog.tsx",
           "line": 45,
           "column": 47
-        }
-      ]
-    },
-    "d2909f1647e7c891": {
-      "source": "其他",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 176,
-          "column": 50
         }
       ]
     },
@@ -10187,7 +8871,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 211,
+          "line": 210,
           "column": 20
         }
       ]
@@ -10204,7 +8888,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 498,
+          "line": 427,
           "column": 27
         }
       ]
@@ -10242,56 +8926,14 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 139,
-          "column": 141
-        },
-        {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 485,
+          "line": 414,
           "column": 675
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 147,
-          "column": 115
-        },
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 81,
-          "column": 34
-        },
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 88,
-          "column": 32
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 120,
-          "column": 39
-        },
-        {
-          "file": "features/plugins/PiEntry.tsx",
-          "line": 35,
-          "column": 36
         },
         {
           "file": "shared/ui/Modal.tsx",
           "line": 103,
           "column": 153
-        }
-      ]
-    },
-    "d40624fbaced0896": {
-      "source": "正在验证 Pi 下载文件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 121,
-          "column": 16
         }
       ]
     },
@@ -10422,7 +9064,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 335,
+          "line": 334,
           "column": 44
         }
       ]
@@ -10471,28 +9113,13 @@
       ],
       "refs": [
         {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 180,
-          "column": 52
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 193,
-          "column": 58
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 93,
-          "column": 81
-        },
-        {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 241,
+          "line": 240,
           "column": 36
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 245,
+          "line": 244,
           "column": 24
         },
         {
@@ -10540,43 +9167,6 @@
         }
       ]
     },
-    "d9c7a110575a76f6": {
-      "source": "搜索模型名称或 ID",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 152,
-          "column": 43
-        },
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 152,
-          "column": 72
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 157,
-          "column": 43
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 157,
-          "column": 72
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 67,
-          "column": 45
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 67,
-          "column": 74
-        }
-      ]
-    },
     "d9dc6cb2d139cee2": {
       "source": "已安装 v{version}",
       "kind": "template",
@@ -10620,18 +9210,6 @@
         }
       ]
     },
-    "da2bc5a0bd582d04": {
-      "source": "本机网关，无需 API Key；自动发现并每 10 分钟同步模型目录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 54,
-          "column": 55
-        }
-      ]
-    },
     "da521d1c1cbd36af": {
       "source": "需要授权安装证书",
       "kind": "text",
@@ -10639,7 +9217,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 491,
+          "line": 420,
           "column": 47
         }
       ]
@@ -10743,23 +9321,6 @@
         }
       ]
     },
-    "dc9c9cecab9e7d07": {
-      "source": "原生 Agent 模式",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 236,
-          "column": 23
-        },
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 237,
-          "column": 22
-        }
-      ]
-    },
     "dcf18d1a16fb30ed": {
       "source": "开启接管 Grok Build",
       "kind": "text",
@@ -10767,7 +9328,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 64,
+          "line": 58,
           "column": 66
         }
       ]
@@ -10805,18 +9366,6 @@
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 71,
           "column": 20
-        }
-      ]
-    },
-    "dd7590a0a38a69fd": {
-      "source": "本机 Pi RPC",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 89,
-          "column": 14
         }
       ]
     },
@@ -10897,7 +9446,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 152,
+          "line": 151,
           "column": 7
         }
       ]
@@ -10962,48 +9511,11 @@
         }
       ]
     },
-    "df31805bd8f6fa23": {
-      "source": "管理模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/AcpEntry.tsx",
-          "line": 62,
-          "column": 73
-        },
-        {
-          "file": "features/plugins/MagpieEntry.tsx",
-          "line": 61,
-          "column": 76
-        },
-        {
-          "file": "features/plugins/PiEntry.tsx",
-          "line": 37,
-          "column": 144
-        }
-      ]
-    },
     "df3d58c7d84b85f2": {
       "source": "设置",
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 157,
-          "column": 82
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 162,
-          "column": 82
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 71,
-          "column": 88
-        },
         {
           "file": "features/settings/SettingsPage.tsx",
           "line": 434,
@@ -11121,28 +9633,6 @@
           "file": "features/home/charts/ContributionCalendarChart.tsx",
           "line": 252,
           "column": 50
-        }
-      ]
-    },
-    "e178742c587c2947": {
-      "source": "渠道设置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 229,
-          "column": 36
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 242,
-          "column": 36
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 142,
-          "column": 29
         }
       ]
     },
@@ -11290,30 +9780,6 @@
         }
       ]
     },
-    "e50a8f584c7c61f8": {
-      "source": "手动粘贴回调链接",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 162,
-          "column": 25
-        }
-      ]
-    },
-    "e526e2f85962d9e4": {
-      "source": "如果没有自动返回，请复制此链接并粘贴到 BYOK。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/PiAuthorization.tsx",
-          "line": 22,
-          "column": 42
-        }
-      ]
-    },
     "e560e273e74c80f9": {
       "source": "总令牌走势",
       "kind": "text",
@@ -11396,18 +9862,6 @@
         }
       ]
     },
-    "e5d89ed4e84b853d": {
-      "source": "自动发现本机端口，无需填写 API Key",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 143,
-          "column": 52
-        }
-      ]
-    },
     "e65a82d5a96a7d88": {
       "source": "需要重新加载 Cursor 后生效",
       "kind": "text",
@@ -11415,7 +9869,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 449,
+          "line": 378,
           "column": 62
         }
       ]
@@ -11434,45 +9888,6 @@
           "file": "features/calls/CallFlamePanel.tsx",
           "line": 147,
           "column": 33
-        }
-      ]
-    },
-    "e6b58f5fe9e78051": {
-      "source": "编辑 {model}",
-      "kind": "template",
-      "placeholders": [
-        "model"
-      ],
-      "refs": [
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 182,
-          "column": 79
-        },
-        {
-          "file": "features/models/AcpProvider.tsx",
-          "line": 253,
-          "column": 12
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 195,
-          "column": 85
-        },
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 265,
-          "column": 12
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 96,
-          "column": 101
-        },
-        {
-          "file": "features/models/PiProvider.tsx",
-          "line": 164,
-          "column": 29
         }
       ]
     },
@@ -11543,7 +9958,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 19,
+          "line": 13,
           "column": 42
         }
       ]
@@ -11584,7 +9999,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 66,
+          "line": 60,
           "column": 75
         }
       ]
@@ -11699,7 +10114,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 273,
+          "line": 272,
           "column": 20
         }
       ]
@@ -11762,7 +10177,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 490,
+          "line": 419,
           "column": 53
         }
       ]
@@ -11802,18 +10217,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 508,
           "column": 84
-        }
-      ]
-    },
-    "ef0351d82a0c8ffb": {
-      "source": "安装 Pi",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 81,
-          "column": 69
         }
       ]
     },
@@ -11936,12 +10339,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 441,
+          "line": 370,
           "column": 48
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 446,
+          "line": 375,
           "column": 22
         }
       ]
@@ -12052,7 +10455,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 201,
+          "line": 200,
           "column": 32
         },
         {
@@ -12081,7 +10484,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 80,
+          "line": 79,
           "column": 14
         },
         {
@@ -12153,7 +10556,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 98,
+          "line": 43,
           "column": 42
         }
       ]
@@ -12165,7 +10568,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 150,
+          "line": 149,
           "column": 7
         },
         {
@@ -12213,18 +10616,6 @@
         }
       ]
     },
-    "f9d5b2b63e5a4771": {
-      "source": "安装中",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 37,
-          "column": 33
-        }
-      ]
-    },
     "fa39473bff10e7cb": {
       "source": "输入 SSH 主机别名，例如 linux-server",
       "kind": "text",
@@ -12237,18 +10628,6 @@
         }
       ]
     },
-    "faa01844d2310ad9": {
-      "source": "正在检查 Pi 运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PiAccess.tsx",
-          "line": 119,
-          "column": 15
-        }
-      ]
-    },
     "fac2a67ad87807c4": {
       "source": "确定",
       "kind": "text",
@@ -12256,7 +10635,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 97,
+          "line": 96,
           "column": 20
         },
         {
@@ -12272,13 +10651,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/PiAccess.tsx",
-          "line": 128,
-          "column": 74
-        },
-        {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 320,
+          "line": 319,
           "column": 23
         }
       ]
@@ -12312,7 +10686,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 127,
+          "line": 126,
           "column": 19
         },
         {
@@ -12365,12 +10739,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 111,
+          "line": 110,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 342,
+          "line": 341,
           "column": 29
         }
       ]
@@ -12397,7 +10771,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 476,
+          "line": 405,
           "column": 21
         }
       ]
@@ -12409,12 +10783,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 460,
+          "line": 389,
           "column": 18
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 102,
+          "line": 47,
           "column": 127
         }
       ]
@@ -12486,7 +10860,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 201,
+          "line": 200,
           "column": 45
         },
         {
@@ -12517,18 +10891,6 @@
           "file": "shared/ui/ModelSelect.tsx",
           "line": 199,
           "column": 49
-        }
-      ]
-    },
-    "fe810b3c74747061": {
-      "source": "正在读取 Magpie 状态…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/MagpieProvider.tsx",
-          "line": 134,
-          "column": 80
         }
       ]
     },

@@ -30,9 +30,6 @@ use crate::{
 
 #[derive(Clone)]
 pub struct ControlService {
-    pub(super) magpie: crate::provider::magpie::Magpie,
-    pub(super) antigravity: crate::provider::acp::Antigravity,
-    pub(super) pi: Arc<crate::provider::pi::PiChannel>,
     pub(super) remote: crate::remote::RemoteControl,
     pub(super) default_prices: crate::pricing::DefaultPrices,
     pub(super) store: Store,
@@ -163,19 +160,14 @@ impl ControlService {
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
-        acp_pool: Arc<crate::provider::acp::AcpPool>,
         plugin_runtime: PluginRuntime,
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
         remote: crate::remote::RemoteControl,
         app_version: String,
     ) -> Result<Self> {
-        let data_dir = crate::config::managed_data_dir()?;
         Ok(Self {
             cursor_harness: CursorHarness::new(store.clone(), app_version.clone())?,
-            magpie: crate::provider::magpie::Magpie::managed(store.clone())?,
-            antigravity: crate::provider::acp::Antigravity::new(store.clone(), acp_pool),
-            pi: crate::provider::pi::standalone_channel(store.clone(), data_dir),
             remote,
             default_prices: crate::pricing::DefaultPrices::new(store.clone()),
             store,
@@ -193,15 +185,6 @@ impl ControlService {
     pub fn with_faults(mut self, faults: crate::provider::fault::FaultRegistry) -> Self {
         self.faults = faults;
         self
-    }
-
-    pub(crate) fn with_pi(mut self, pi: Arc<crate::provider::pi::PiChannel>) -> Self {
-        self.pi = pi;
-        self
-    }
-
-    pub(crate) fn magpie(&self) -> &crate::provider::magpie::Magpie {
-        &self.magpie
     }
 
     pub(crate) fn remote(&self) -> &crate::remote::RemoteControl {
@@ -1040,11 +1023,6 @@ async fn discover_models_from_endpoint(
         ProviderType::Plugin => {
             return Err(Error::Config(
                 "plugin providers discover models through their plugin".into(),
-            ))
-        }
-        ProviderType::Acp => {
-            return Err(Error::Config(
-                "Antigravity models sync through the acp provider endpoint".into(),
             ))
         }
     };

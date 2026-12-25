@@ -29,7 +29,6 @@ API Key 和设置只存在本机。模型流量仍会发往你选择的上游。
 
 - **自定义模型通道：** 每个模型独立配置地址、凭据、模型 ID、Header 和额外参数。
 - **多种协议：** OpenAI Responses、OpenAI Chat Completions、Anthropic Messages。
-- **Magpie 供应商：** 一次连接本机网关，自动同步对话模型和路由组。
 - **Agent 循环：** 工具调用、Skills、MCP、子代理、多轮对话。
 - **本地存储：** SQLite 检查点、启动时清理死血统、单文件设备迁移导出。
 - **管理界面：** 模型编辑、连接测试、用量与缓存、插件与系统设置。
@@ -95,8 +94,6 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:26511:/home/dev/.grok/agent-hos
 
 如果模型和账号已获上游 Ultrafast 权限，选择 **OpenAI → Responses**，启用额外 JSON 参数并加入 `"service_tier": "ultrafast"`。该模型默认请求 Ultrafast，Cursor 的 **Speed** 菜单可显式切回 Standard 或 Fast。客户端未显式选档时使用这条模型配置。选择档位后 BYOK 会发送 `default`、`priority` 或 `ultrafast`，实际档位以 Responses 的 `service_tier` 回执为准。
 
-在本机启动 Magpie，然后打开 **Cursor → Magpie → 连接 Magpie**，选择启用的模型。应用自动发现网关端口，启动时和每 10 分钟同步一次；手动供应商不受影响。
-
 ## 网页搜索服务
 
 内置网页搜索会把查询发送给 [Exa 官方 MCP 服务](https://github.com/exa-labs/exa-mcp-server)，无需账号，查询里勿携带私有工作区内容。匿名访问有限流，额度用完时工具会直接说明，没有其他内置搜索源。Exa 的客户端开源，托管搜索后端不开源。
@@ -114,7 +111,7 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:26511:/home/dev/.grok/agent-hos
 - **SemanticSearch 是内置工具**，各模式都有。新一轮对话开始时，它在代码所在的机器（本机或 SSH 远端）并行准备索引。首次使用会下载并校验程序和模型，之后只重建有变动的文件。索引还在准备或准备失败时，Agent 可以直接用编辑器原生的 Grep（ripgrep）和 Glob。macOS 和 Linux 支持语义索引，Windows 的内置搜索走 Grep。
 - **文本、文件名和读文件**由 Cursor 在工作区执行 Grep / Glob / Read。**按函数名或描述定位代码**使用自研 Rust 索引 `byok-semantic`，**定义、实现和引用**使用当前 Cursor 窗口已加载的语言扩展。两项服务由 [BYOK Workspace Symbols](apps/workspace-symbols/README.md) 为每个受信任的工作区根目录单独注册。
 - [BYOK Workspace Symbols](apps/workspace-symbols/README.md) 的 VSIX 已内置全部平台的 `byok-semantic` 二进制，无需 `cargo install`。开启接管后，桌面 BYOK 的 Cursor 页会提示安装或更新扩展，一键完成（也可以把 VSIX 另存到下载目录手动安装）；安装后重载 Cursor 窗口生效，再在 MCP 设置中启用对应目录的 `semantic-…` 和 `symbols-…`。`byok-semantic` 在工作区主机运行本地嵌入和索引；`symbols-…` 直接使用该窗口的语言服务，无需额外安装。SSH 远端：先在本地装好，再在 Cursor 扩展视图对它点 **Install in SSH: …** 把同一个 VSIX 装到远端，远端会自动选中对应平台的二进制。
-- **BYOK 和 Magpie 留在桌面机器**。开启接管后，桌面静默启动也会恢复本地代理。SSH 窗口运行 **BYOK: Check Remote Inference Route** 查看该窗口的有效配置；它只报告设置，不证明网络已连通。若为 `auto` / `never`，在 **Remote Settings** 将 `cursorAgentHost.remoteInferenceRoute` 设为 `always`，再用 **Developer: Reload Window** 重载该 SSH 窗口。Cursor 3.31.15 只在 Agent Host 启动时读取此值，私有推理远端会忽略 `always`。不要把远端 `localhost` 填作桌面 Magpie 地址。
+- **BYOK 留在桌面机器**。开启接管后，桌面静默启动也会恢复本地代理。SSH 窗口运行 **BYOK: Check Remote Inference Route** 查看该窗口的有效配置；它只报告设置，不证明网络已连通。若为 `auto` / `never`，在 **Remote Settings** 将 `cursorAgentHost.remoteInferenceRoute` 设为 `always`，再用 **Developer: Reload Window** 重载该 SSH 窗口。Cursor 3.31.15 只在 Agent Host 启动时读取此值，私有推理远端会忽略 `always`。不要把远端 `localhost` 填作桌面推理代理地址。
 
 ### SSH 长对话、内存和磁盘
 

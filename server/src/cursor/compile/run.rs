@@ -66,9 +66,6 @@ pub(crate) struct PrepareDependencies<'a> {
 
 pub(crate) fn is_local_config_model_id(id: &str) -> bool {
     crate::model::is_manual_model_id(id)
-        || id.starts_with(crate::provider::magpie::PREFIX)
-        || id.starts_with(crate::provider::acp::PREFIX)
-        || id.starts_with(crate::provider::pi::PREFIX)
 }
 
 pub(crate) async fn prepare(
@@ -95,12 +92,6 @@ pub(crate) async fn prepare(
             model.model_id
         )));
     }
-    // The tool only shows where it can run: with the channel's image model configured.
-    model.supports_image_generation = store
-        .magpie_catalog()
-        .await?
-        .and_then(|catalog| catalog.image_model)
-        .is_some();
     checkpoint
         .import_prefetched(&request.pre_fetched_blobs)
         .await?;
@@ -688,8 +679,8 @@ pub(super) fn mode_from_proto(mode: i32) -> Result<Mode> {
     }
 }
 
-/// Every configured model a Task `model` argument can resolve to: manual and
-/// magpie models from the store plus plugin models. The upstream model never
+/// Every configured model a Task `model` argument can resolve to: manual
+/// models from the store plus plugin models. The upstream model never
 /// sees the BYOK ids the subagent Run needs, so it names these by display name
 /// or model id and `prepare_call` resolves back to `id`.
 async fn subagent_choices(

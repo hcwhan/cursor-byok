@@ -6,116 +6,6 @@ export type * from "./moonshot";
 
 export type ModelType = "openai" | "anthropic";
 
-export type MagpieProtocol = "anthropic" | "openai_chat" | "openai_responses";
-
-export interface MagpieCatalog {
-  port: number;
-  models: {
-    id: string;
-    magpie_label?: string | null;
-    display_name?: string | null;
-    context_window?: number | null;
-    reasoning?: boolean;
-    modalities?: { input: string[] } | null;
-    native_endpoints?: string[];
-  }[];
-  disabled: string[];
-  /** Display overrides by gateway model id. */
-  aliases: Record<string, string>;
-  /** Wire protocol overrides by gateway model id; absent ids follow the gateway's native serving. */
-  protocols: Record<string, MagpieProtocol>;
-  group_name?: string | null;
-  /** The channel's default image model for GenerateImage; none until one is chosen. */
-  image_model?: string | null;
-}
-
-/** One customize call carries only what changed; an empty alias clears it, a null protocol clears it. */
-export interface MagpieCustomize {
-  group_name?: string | null;
-  aliases?: Record<string, string>;
-  protocols?: Record<string, MagpieProtocol | null>;
-  /** The default image model; an empty string clears it. */
-  image_model?: string;
-}
-
-export interface AcpCatalog {
-  /** The agy binary the channel spawns; null means autodetect from PATH and install dirs. */
-  binary_path?: string | null;
-  models: {
-    id: string;
-    name?: string | null;
-    /** Thinking levels the agent offers (`thought_level`); empty when there is no choice. */
-    efforts: string[];
-    context_window?: number | null;
-    supports_images: boolean;
-  }[];
-  disabled: string[];
-  /** Display overrides by agent model id. */
-  aliases: Record<string, string>;
-  group_name?: string | null;
-  /** Local-workspace turns run on the agent's own sessions/tools; off keeps every turn on the proxy. */
-  native_agent?: boolean;
-}
-
-/** One customize call carries only what changed; an empty alias clears it, an empty path restores autodetect. */
-export interface AcpCustomize {
-  group_name?: string | null;
-  aliases?: Record<string, string>;
-  binary_path?: string;
-  native_agent?: boolean;
-}
-
-export type PiRuntimeState = "uninitialized" | "initializing" | "ready" | "failed" | "unsupported";
-export type PiRuntimePhase = "checking" | "downloading" | "verifying" | "installing" | "validating";
-
-export interface PiRuntimeStatus {
-  state: PiRuntimeState;
-  phase?: PiRuntimePhase | null;
-  version: string;
-  installed_version?: string | null;
-  upgrade_available?: boolean;
-  binary_path?: string | null;
-  managed_installed: boolean;
-  downloaded_bytes: number;
-  total_bytes?: number | null;
-  error?: string | null;
-}
-
-export type PiAuthState = "not_installed" | "logged_out" | "logging_in" | "ready" | "invalid";
-
-export interface PiAuthStatus {
-  state: PiAuthState;
-  auth_url?: string | null;
-  reason?: string | null;
-  error?: string | null;
-}
-
-export interface PiCatalog {
-  binary_path?: string | null;
-  models: {
-    id: string;
-    name?: string | null;
-    efforts: string[];
-    context_window?: number | null;
-    supports_images: boolean;
-  }[];
-  disabled: string[];
-  aliases: Record<string, string>;
-  group_name?: string | null;
-}
-
-export interface PiCustomize {
-  group_name?: string | null;
-  aliases?: Record<string, string>;
-  binary_path?: string;
-}
-
-export interface PiStatus {
-  runtime: PiRuntimeStatus;
-  auth: PiAuthStatus;
-  catalog: PiCatalog | null;
-}
-
 export type VisionSettings = { mode: "cursor" } | { mode: "model"; model_id: string } | { mode: "mcp"; url: string; tool: string };
 
 export interface SemanticSearchSettings {
@@ -124,7 +14,6 @@ export interface SemanticSearchSettings {
 
 export interface Model {
   supports_images: boolean;
-  gateway_capabilities?: { thinking: boolean; efforts: string[] };
   model_hash: string;
   sort_order: number;
   display_name: string;
@@ -150,7 +39,7 @@ export interface Model {
   updated_at_ms: number;
 }
 
-export type ModelInput = Omit<Model, "model_hash" | "created_at_ms" | "updated_at_ms" | "gateway_capabilities"> & {
+export type ModelInput = Omit<Model, "model_hash" | "created_at_ms" | "updated_at_ms"> & {
   api_key: string;
   custom_headers: Record<string, string> | null;
 };
@@ -813,27 +702,6 @@ export const api = {
   updatePreset: (id: string, input: PresetInput) => put<Presets & { preset: ProviderPreset }>(`/provider/presets/${idPart(id)}`, input),
   deletePreset: (id: string) => del<Presets>(`/provider/presets/${idPart(id)}`),
   activatePreset: (id: string) => post<Presets & { applied_model_hashes: string[] }>(`/provider/presets/${idPart(id)}/activate`),
-  magpie: () => request<MagpieCatalog | null>("/providers/magpie"),
-  connectMagpie: () => post<void>("/providers/magpie"),
-  disconnectMagpie: () => del<void>("/providers/magpie"),
-  selectMagpieModels: (ids: string[]) => put<void>("/providers/magpie/selection", ids),
-  customizeMagpie: (input: MagpieCustomize) => put<MagpieCatalog | null>("/providers/magpie/customize", input),
-  acp: () => request<AcpCatalog | null>("/providers/acp"),
-  connectAcp: (input: { binary_path?: string | null }) => post<void>("/providers/acp", input),
-  disconnectAcp: () => del<void>("/providers/acp"),
-  selectAcpModels: (ids: string[]) => put<void>("/providers/acp/selection", ids),
-  customizeAcp: (input: AcpCustomize) => put<AcpCatalog | null>("/providers/acp/customize", input),
-  pi: () => request<PiStatus>("/providers/pi"),
-  installPi: () => post<PiRuntimeStatus>("/providers/pi/install"),
-  cancelPiInstall: () => del<PiRuntimeStatus>("/providers/pi/install"),
-  startPiLogin: () => post<PiAuthStatus>("/providers/pi/login"),
-  submitPiLoginCallback: (callback_url: string) => post<PiAuthStatus>("/providers/pi/login/callback", { callback_url }),
-  cancelPiLogin: () => del<PiAuthStatus>("/providers/pi/login"),
-  logoutPi: () => post<PiAuthStatus>("/providers/pi/logout"),
-  connectPi: (input?: { binary_path?: string | null }) => post<PiStatus>("/providers/pi", input ?? {}),
-  disconnectPi: () => del<void>("/providers/pi"),
-  selectPiModels: (ids: string[]) => put<void>("/providers/pi/selection", ids),
-  customizePi: (input: PiCustomize) => put<PiCatalog | null>("/providers/pi/customize", input),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => post<Model[]>("/models", { models }),
   reorderModels: (modelHashes: string[]) => put<Model[]>("/models/order", { model_hashes: modelHashes }),

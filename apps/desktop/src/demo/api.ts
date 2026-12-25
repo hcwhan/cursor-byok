@@ -1,12 +1,9 @@
 import type {
-  CallDetail, PortSettings, DiagnosticPack, ModelInput, RelaySettings, LocalRunSettingsView, MagpieCustomize, AcpCustomize,
+  CallDetail, PortSettings, DiagnosticPack, ModelInput, RelaySettings, LocalRunSettingsView,
   CursorHarnessStatus,
   DesktopSettings,
   ExternalApiSettings,
   LlmCall,
-  MagpieCatalog,
-  AcpCatalog,
-  PiCatalog,
   Model,
   ModelPrice,
   ModelPriceEntry,
@@ -24,7 +21,6 @@ import type {
 import { fail, installRoutes, type DemoRoutes } from "./router.ts";
 import { callFlame, conversationCost, estimatedCost, responseChunks, snapshot } from "./diagnostics.ts";
 import { providerControls } from "./providerControls.ts";
-import { createPiDemo } from "./pi.ts";
 
 const FIXED_NOW = Date.now();
 
@@ -47,22 +43,7 @@ const models: Model[] = [
   createModel({ hash: "mock-mistral-small", order: 16, name: "Mistral Small", type: "openai", url: "https://api.mistral.ai", modelId: "mistral-small-latest", endpoint: "/v1/chat/completions" }),
 ];
 
-const magpieModels: MagpieCatalog["models"] = [
-  { id: "anthropic/claude-sonnet-4.5", magpie_label: "Claude Sonnet 4.5", context_window: 200_000, reasoning: true, modalities: { input: ["text", "image"] } },
-  { id: "anthropic/claude-haiku-4.5", magpie_label: "Claude Haiku 4.5", context_window: 200_000, reasoning: true, modalities: { input: ["text", "image"] } },
-  { id: "openai/gpt-5.2", magpie_label: "GPT-5.2", context_window: 400_000, reasoning: true, modalities: { input: ["text", "image"] } },
-  { id: "openai/gpt-5.2-mini", magpie_label: "GPT-5.2 mini", context_window: 400_000, reasoning: true, modalities: { input: ["text"] } },
-  { id: "google/gemini-2.5-pro", magpie_label: "Gemini 2.5 Pro", context_window: 1_048_576, reasoning: true, modalities: { input: ["text", "image"] } },
-  { id: "deepseek/deepseek-v3.2", magpie_label: "DeepSeek V3.2", context_window: 128_000, reasoning: false, modalities: { input: ["text"] } },
-];
-const acpModels: AcpCatalog["models"] = [
-  { id: "gemini-3-pro", name: "Gemini 3 Pro", efforts: ["low", "high"], context_window: 1_000_000, supports_images: true },
-  { id: "gemini-3-flash", name: "Gemini 3 Flash", efforts: [], context_window: 1_000_000, supports_images: true },
-  { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", efforts: ["low", "medium", "high"], context_window: 200_000, supports_images: true },
-];
 let remoteEnabled = false;
-let magpie: MagpieCatalog | null = null;
-let acp: AcpCatalog | null = null;
 let workspaceExtension: WorkspaceExtensionStatus = { state: "missing", installed_version: null, expected_version: "1.1.0", cursor_cli: true };
 const modelPriceMap = new Map<string, ModelPrice>();
 const priceKey = (providerUrl: string, modelId: string) => `${providerUrl}${modelId}`;
@@ -76,37 +57,6 @@ modelPriceMap.set(priceKey("https://api.deepseek.com/v1/chat/completions", "deep
   input_per_million: 2, output_per_million: 8, cache_read_per_million: null, cache_write_per_million: null, currency: "CNY", updated_at_ms: FIXED_NOW, source: null,
 });
 for (const [key, price] of defaultPriceMap) modelPriceMap.set(key, price);
-
-function magpieCursorModels(): Model[] {
-  if (!magpie) return [];
-  const disabled = magpie.disabled;
-  return magpie.models.filter(model => !disabled.includes(model.id)).map((model, index) => ({
-    ...createModel({ hash: `magpie-${model.id}`, order: 100 + index, name: magpie!.aliases[model.id] || model.magpie_label || model.id, type: "openai", url: `http://127.0.0.1:${magpie!.port}`, modelId: model.id }),
-    group_name: magpie!.group_name || "Magpie",
-    gateway_capabilities: { thinking: Boolean(model.reasoning), efforts: model.reasoning ? ["low", "medium", "high"] : [] },
-  }));
-}
-
-function acpCursorModels(): Model[] {
-  if (!acp) return [];
-  const disabled = acp.disabled;
-  return acp.models.filter(model => !disabled.includes(model.id)).map((model, index) => ({
-    ...createModel({ hash: `acp-${model.id}`, order: 200 + index, name: acp!.aliases[model.id] || model.name || model.id, type: "openai", url: "acp://antigravity", modelId: model.id }),
-    group_name: acp!.group_name?.trim() || "Antigravity",
-    gateway_capabilities: { thinking: model.efforts.length > 0, efforts: model.efforts },
-  }));
-}
-
-function piCursorModels(catalog: PiCatalog | null): Model[] {
-  if (!catalog) return [];
-  return catalog.models.filter(model => !catalog.disabled.includes(model.id)).map((model, index) => ({
-    ...createModel({ hash: `pi-${model.id}`, order: 300 + index, name: catalog.aliases[model.id] || model.name || model.id, type: "openai", url: "pi://google-ai-ultra", modelId: model.id }),
-    group_name: catalog.group_name?.trim() || "Google AI Ultra (Pi)",
-    supports_images: model.supports_images,
-    context_window_tokens: model.context_window ?? null,
-    gateway_capabilities: { thinking: model.efforts.length > 0, efforts: model.efforts },
-  }));
-}
 
 const calls: LlmCall[] = Array.from({ length: 72 }, (_, index) => {
   const model = models[index === 3 ? 4 : index % models.length];
@@ -233,7 +183,7 @@ function callSummaryDemo(query: URLSearchParams) {
     output += c.output_tokens ?? 0;
     tools += c.launched_tool_count ?? 0;
     const r = c.cache_read_tokens ?? 0, w = c.cache_write_tokens ?? 0, inp = c.input_tokens ?? 0;
-    const tot = c.request_type === "anthropic" || c.request_type === "acp" ? inp + r + w : Math.max(inp, r + w);
+    const tot = c.request_type === "anthropic" ? inp + r + w : Math.max(inp, r + w);
     const f = Math.max(0, tot - r - w);
     if (c.cache_read_tokens != null) {
       reported++;
@@ -268,7 +218,6 @@ function callSummaryDemo(query: URLSearchParams) {
 }
 
 export function installDemoApi() {
-  const pi = createPiDemo();
   const observability = setting("observability", { detailed:true });
   const minimal = setting("minimal-mode", { enabled:false });
   const warmup = setting("cache-warmup", { enabled:false });
@@ -283,9 +232,8 @@ export function installDemoApi() {
   let storage: StatisticsStorage = {call_count:calls.length,trace_count:calls.length};
   let preferred:string[]=[];
   const allModels = () => {
-    const all=[...models,...magpieCursorModels(),...acpCursorModels(),...piCursorModels(pi.catalog())];
     const ranks=new Map(preferred.map((hash,i)=>[hash,i]));
-    return all.sort((a,b)=>(ranks.get(a.model_hash) ?? Infinity)-(ranks.get(b.model_hash) ?? Infinity) || a.sort_order-b.sort_order);
+    return [...models].sort((a,b)=>(ranks.get(a.model_hash) ?? Infinity)-(ranks.get(b.model_hash) ?? Infinity) || a.sort_order-b.sort_order);
   };
   const reorder = (ids: string[]) => {
     const all = allModels();
@@ -303,13 +251,6 @@ export function installDemoApi() {
     return conversationCost(id,rows,price);
   };
   const findCall = (id:string) => calls.find(c=>c.call_id===id) ?? fail(404,t("暂无调用记录"));
-  const patchMap = <T,>(before:Record<string,T>, changes?:Record<string,T|null>) => {
-    const next = {...before};
-    for (const [key,value] of Object.entries(changes ?? {})) {
-      if (value) next[key]=value; else delete next[key];
-    }
-    return next;
-  };
   const setModel = (input:ModelInput, prev?:Model) => {
     // Demo responses, like GET /models, never echo credential input fields.
     const {api_key: _key,custom_headers: _headers,...safe} = input;
@@ -318,7 +259,7 @@ export function installDemoApi() {
     return model;
   };
   installRoutes({
-    ...pi.routes, ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
+    ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0,inference_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
@@ -335,24 +276,6 @@ export function installDemoApi() {
     "POST /models/import-v0049": () => ({imported:0,skipped:0,total:0}),
     "POST /models/:hash/test/:test": ({args:[hash]}) => controls.test(hash),
     "DELETE /models/:hash/test/:test": () => undefined,
-    "GET /providers/magpie": () => magpie,
-    "POST /providers/magpie": () => { magpie ??= {port:18642,models:magpieModels,disabled:["openai/gpt-5.2-mini","deepseek/deepseek-v3.2"],aliases:{},protocols:{},group_name:null,image_model:null}; },
-    "DELETE /providers/magpie": () => { magpie=null; },
-    "PUT /providers/magpie/selection": ({body}) => { if(magpie) magpie.disabled=magpie.models.map(m=>m.id).filter(id=>!(body as string[]).includes(id)); },
-    "PUT /providers/magpie/customize": ({body}) => {
-      const p=body as MagpieCustomize;
-      if (magpie) magpie={...magpie,...p,aliases:patchMap(magpie.aliases,p.aliases),protocols:patchMap(magpie.protocols,p.protocols)};
-      return magpie;
-    },
-    "GET /providers/acp": () => acp,
-    "POST /providers/acp": ({body}) => { acp={models:acpModels,aliases:{},disabled:["gemini-3-flash"],native_agent:true,...acp,binary_path:(body as AcpCustomize)?.binary_path ?? null}; },
-    "DELETE /providers/acp": () => { acp=null; },
-    "PUT /providers/acp/selection": ({body}) => { if(acp) acp.disabled=acp.models.map(m=>m.id).filter(id=>!(body as string[]).includes(id)); },
-    "PUT /providers/acp/customize": ({body}) => {
-      const p=body as AcpCustomize;
-      if(acp) acp={...acp,...p,aliases:patchMap(acp.aliases,p.aliases)};
-      return acp;
-    },
     "GET /llm-calls": ({query}) => filteredCalls(query),
     "GET /llm-calls/summary": ({query}) => callSummaryDemo(query),
     "GET /llm-calls/:id": ({args:[id]}) => createCallDetail(findCall(id)),
@@ -462,8 +385,6 @@ function createModel({ hash, order, name, type, url, modelId, endpoint = "/v1/re
 function channelName(call: LlmCall): string {
   const model = models.find((candidate) => candidate.model_hash === call.model_hash);
   if (model?.group_name?.trim()) return model.group_name.trim();
-  if (call.model_hash?.startsWith("magpie-")) return "Magpie";
-  if (call.model_hash?.startsWith("acp-")) return "Antigravity";
   try {
     return new URL(call.provider_url).hostname;
   } catch {

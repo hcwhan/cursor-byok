@@ -1,20 +1,18 @@
 //! Exposes the local persistence interface.
-mod acp;
 mod cas;
 mod checkpoints;
+mod cleanup;
 mod conversations;
 mod cursor_traces;
 mod input_anchors;
 mod legacy_config;
 mod llm_calls;
-mod magpie;
 mod maintenance;
 mod messages;
 mod migrations;
 mod model_prices;
 mod models;
 mod overview;
-mod pi;
 mod runs;
 mod settings;
 mod sqlite;

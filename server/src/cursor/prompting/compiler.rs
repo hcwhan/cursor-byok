@@ -29,7 +29,7 @@ impl PromptCompiler {
     pub fn prompt_spec(
         &self,
         mode: Mode,
-        model: &ModelSpec,
+        _model: &ModelSpec,
         dynamic_tools: &[ToolDefinition],
         suppress_subagent_progress: bool,
     ) -> Result<PromptSpec> {
@@ -37,9 +37,6 @@ impl PromptCompiler {
         let mut dynamic_tools = dynamic_tools.to_vec();
         dynamic_tools.sort_by(|left, right| left.name.cmp(&right.name));
         append_dynamic_tools(&mut tools, dynamic_tools)?;
-        if !model.supports_image_generation {
-            tools.retain(|tool| tool.name != "GenerateImage");
-        }
         Ok(PromptSpec {
             instructions: self.instructions(mode).to_owned(),
             tools,
