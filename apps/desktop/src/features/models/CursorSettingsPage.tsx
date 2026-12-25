@@ -8,7 +8,6 @@ import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelT
 import { manualProviders, mergeOrder, pluginProviders, type ManualProvider } from "./cursorProviders";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
-import { LegacyModelImport } from "./LegacyModelImport";
 import { ProviderWorkbench } from "./ProviderWorkbench";
 import { ProviderList, protocolLabel } from "./ProviderList";
 import { ProviderPage } from "./ProviderPage";
@@ -314,15 +313,13 @@ export function CursorSettingsPage() {
     />
     : null;
   const providerContent = <div className={styles.page}>
-    {providerView ?? <LegacyModelImport>{({ busy: importingLegacyModels, previewing, open: openImport }) => <ProviderList
+    {providerView ?? <ProviderList
       providers={providers}
       testResults={modelTestResults}
-      busy={cursorBusy || importingLegacyModels || !caReady}
-      previewingImport={previewing}
+      busy={cursorBusy || !caReady}
       onOpen={open}
       onAdd={() => openNew()}
-      onImport={openImport}
-    />}</LegacyModelImport>}
+    />}
   </div>;
   const content = <CursorCaProvider><CursorCaGate busy={cursorBusy} waitingForRefresh={waitingForCaRefresh} onInitialize={() => void initializeCa()} onRefresh={() => void refreshCa()}>
     {providerContent}

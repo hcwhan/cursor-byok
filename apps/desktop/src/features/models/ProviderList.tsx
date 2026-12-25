@@ -14,14 +14,12 @@ export function protocolLabel(provider: CursorProvider) {
   return provider.types.map(type => type === "anthropic" ? "Anthropic" : "OpenAI").join(" / ");
 }
 
-export function ProviderList({ providers, testResults, busy, previewingImport, onOpen, onAdd, onImport }: {
+export function ProviderList({ providers, testResults, busy, onOpen, onAdd }: {
   providers: CursorProvider[];
   testResults: Map<string, CursorModelTestState>;
   busy: boolean;
-  previewingImport: boolean;
   onOpen: (key: string) => void;
   onAdd: () => void;
-  onImport: () => void;
 }) {
   return <Card className={`${styles.list} ${styles.providerList}`}>
     {providers.map(provider => {
@@ -43,7 +41,6 @@ export function ProviderList({ providers, testResults, busy, previewingImport, o
         <span className={styles.detail}>{t("填写 OpenAI 或 Anthropic 兼容接口的地址、API Key 和模型。")}</span>
       </div>
       <div className={styles.actions}>
-        <button type="button" className={controls.secondary} disabled={busy} onClick={onImport}>{previewingImport ? t("读取中…") : t("导入旧版配置")}</button>
         <button type="button" className={controls.primary} disabled={busy} onClick={onAdd}><Icon icon={addIcon} size="1em" />{t("添加供应商")}</button>
       </div>
     </div>

@@ -24,8 +24,6 @@ cursor-server.tar
 server-node/cursor.tar
 server-go/cursor.tar
 server-go/log/
-.cursor-local-assistant
-.cursor-local-assistant-v2
 .cursor-app-formatted/
 proto/extensions-cursor-app/
 cursor-tab-server/cursor-tab-server-linux-amd64.tar

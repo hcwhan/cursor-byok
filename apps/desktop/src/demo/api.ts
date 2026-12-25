@@ -270,8 +270,6 @@ export function installDemoApi() {
     "PUT /models/:id": ({args:[id],body}) => setModel(body as ModelInput,models.find(m=>m.model_hash===id) ?? fail(404,t("暂无数据"))),
     "DELETE /models/:id": ({args:[id]}) => { const index=models.findIndex(m=>m.model_hash===id); if(index<0) fail(404,t("暂无数据")); models.splice(index,1); },
     "POST /models/discover": () => ({models:models.map(m=>m.model_id)}),
-    "GET /models/import-v0049": () => ({source:"demo",total:0,new_models:0,existing_models:0,models:[]}),
-    "POST /models/import-v0049": () => ({imported:0,skipped:0,total:0}),
     "POST /models/:hash/test/:test": ({args:[hash]}) => controls.test(hash),
     "DELETE /models/:hash/test/:test": () => undefined,
     "GET /llm-calls": ({query}) => filteredCalls(query),

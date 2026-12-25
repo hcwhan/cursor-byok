@@ -53,22 +53,6 @@ export interface ModelDiscoveryInput {
   custom_headers: Record<string, string> | null;
 }
 
-export interface LegacyModelImportPreviewItem {
-  model_hash: string;
-  display_name: string;
-  model_id: string;
-  type: ModelType;
-  existing: boolean;
-}
-
-export interface LegacyModelImportPreview {
-  source: string;
-  total: number;
-  new_models: number;
-  existing_models: number;
-  models: LegacyModelImportPreviewItem[];
-}
-
 export interface MigrationFile {
   format: string;
   version: number;
@@ -84,12 +68,6 @@ export interface MigrationResult {
   resources_added: number;
   resources_updated: number;
   warnings: string[];
-}
-
-export interface LegacyModelImportResult {
-  imported: number;
-  skipped: number;
-  total: number;
 }
 
 export interface ModelConnectivityResult {
@@ -698,8 +676,6 @@ export const api = {
   createModels: (models: ModelInput[]) => post<Model[]>("/models", { models }),
   reorderModels: (modelHashes: string[]) => put<Model[]>("/models/order", { model_hashes: modelHashes }),
   discoverModels: (input: ModelDiscoveryInput) => post<{ models: string[] }>("/models/discover", input),
-  previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049"),
-  importV0049Models: () => post<LegacyModelImportResult>("/models/import-v0049"),
   updateModel: (hash: string, model: ModelInput) => put<Model>(`/models/${idPart(hash)}`, model),
   deleteModel: (hash: string) => del<void>(`/models/${idPart(hash)}`),
   migrationExportUrl: () => `${API_ROOT}/migration/export`,

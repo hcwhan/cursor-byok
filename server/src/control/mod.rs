@@ -30,8 +30,8 @@ use tower_http::services::ServeDir;
 use url::Url;
 
 pub use service::{
-    CallDetail, CallSummary, ControlService, DiscoveredModels, LegacyModelImportPreview,
-    LegacyModelImportResult, ModelConnectivityResult, ModelDiscoveryInput, ObservabilitySettings,
+    CallDetail, CallSummary, ControlService, DiscoveredModels, ModelConnectivityResult,
+    ModelDiscoveryInput, ObservabilitySettings,
 };
 
 pub fn web_router(service: ControlService, assets: impl AsRef<std::path::Path>) -> Router {
@@ -130,10 +130,6 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/settings/local-run", get(settings::get_local_run).put(settings::update_local_run))
         .route("/__byok-api__/api/harness/cursor/ssh-agent", post(harness::prepare_ssh_agent))
         .route("/__byok-api__/api/models/discover", post(models::discover))
-        .route(
-            "/__byok-api__/api/models/import-v0049",
-            get(models::preview_v0049).post(models::import_v0049),
-        )
         .route("/__byok-api__/api/models/order", put(models::reorder))
         .route("/__byok-api__/api/overview", get(overview::get))
         .route("/__byok-api__/api/snapshot", get(snapshot::get))
