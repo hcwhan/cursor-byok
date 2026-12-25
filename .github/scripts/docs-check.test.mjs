@@ -17,8 +17,7 @@ function check(t, changes = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const docs = {
     'AGENTS.md': map,
-    'README.md': '[guide](./README-CN.md#setup)\n`make check`\n`npm --prefix apps/desktop run check`',
-    'README-CN.md': '```bash\ncargo test -p cursor-server --test recovery\n```',
+    'README.md': '[guide](./AGENTS.md#工程指南)\n`make check`\n`npm --prefix apps/desktop run check`\n\n```bash\ncargo test -p cursor-server --test recovery\n```',
     '.agents/skills/storage/SKILL.md': '`server/tests/recovery.rs`',
     'apps/desktop/package.json': '{"scripts":{"check":"exit 0"}}',
     'server/tests/recovery.rs': '//! Recovers data.',
@@ -34,7 +33,7 @@ function check(t, changes = {}) {
 
 test('repository links, command targets and annotated directory trees are resolved without executing examples', t => {
   assert.equal(check(t, {
-    'README-CN.md': '[web](https://example.org/no-such-path)\n`~/.local/bin`\n```text\nserver/\n└── tests/\n    └── recovery.rs\n```',
+    'README.md': '[web](https://example.org/no-such-path)\n`~/.local/bin`\n```text\nserver/\n└── tests/\n    └── recovery.rs\n```',
   }), '');
 });
 

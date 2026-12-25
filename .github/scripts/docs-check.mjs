@@ -22,7 +22,7 @@ export function checkDocs(root, files) {
     if (!path.includes('*')) return paths.has(path);
     return [...paths].some(entry => posix.matchesGlob(entry, path));
   }
-  for (const file of ['AGENTS.md', 'README.md', 'README-CN.md', ...[...skills].sort().map(s => `.agents/skills/${s}/SKILL.md`)]) {
+  for (const file of ['AGENTS.md', 'README.md', ...[...skills].sort().map(s => `.agents/skills/${s}/SKILL.md`)]) {
     if (!paths.has(file)) { errors.push(`${file}: missing document`); continue; }
     const desktopSkill = /^\.agents\/skills\/(?:frontend|floating-ui|i18n|model-selection)\//.test(file);
     let section = '';
