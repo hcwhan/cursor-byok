@@ -221,7 +221,7 @@ test('find_references returns locations outside the workspace as absolute paths'
   });
   const res = await toolCall(vscode, root, 'find_references', { file_path: 'a.js', line: 1, symbol: 'run' });
   const text = res.result.content[0].text;
-  assert.match(text, new RegExp(outside.replace(/[/.]/g, c => `\\${c}`) + ':1'));
+  assert.ok(text.includes(`${outside}:1`), text);
   assert.match(text, /a\.js:2\b.*run\(\);/);
 });
 
@@ -293,9 +293,10 @@ test('paths escaping the workspace root are rejected', async (t) => {
   const file = path.join(root, 'a.js');
   fs.writeFileSync(file, '');
   fs.mkdirSync(path.join(root, 'sub'));
-  fs.symlinkSync(path.join(outsideDir, 'x.js'), path.join(root, 'sub', 'link.js'));
+  // Windows directory junctions resolve without the file-symlink privilege.
+  fs.symlinkSync(outsideDir, path.join(root, 'sub', 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   const vscode = makeVscode({ docs: { [file]: { lines: [''] } } });
-  for (const file_path of ['../x.js', path.join(outsideDir, 'x.js'), 'sub/link.js']) {
+  for (const file_path of ['../x.js', path.join(outsideDir, 'x.js'), path.join('sub', 'link', 'x.js')]) {
     const res = await toolCall(vscode, root, 'find_definition', { file_path, line: 1, symbol: 'run' });
     assert.equal(res.result.isError, true, file_path);
     assert.match(res.result.content[0].text, /outside|workspace/i, file_path);

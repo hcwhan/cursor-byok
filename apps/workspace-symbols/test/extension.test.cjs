@@ -134,7 +134,7 @@ test('a platform without a bundled binary reports it and registers only symbols'
   assert.match(errors[0], /bin[/\\]/);
 });
 
-test('the socket for each workspace root lives in a private short mkdtemp directory', async (t) => {
+test('the socket for each workspace root stays short and private', async (t) => {
   // The socket path must stay far below the 104-byte sockaddr_un limit even when
   // globalStorage resolves to a deeply nested directory; registering in
   // globalStorage directly was the regression that broke every symbols server
@@ -149,7 +149,12 @@ test('the socket for each workspace root lives in a private short mkdtemp direct
   t.after(() => { for (const sub of context.subscriptions) sub.dispose(); });
   const socketPath = [...active.entries()].find(([id]) => id.startsWith('symbols-'))[1].env.BYOK_SYMBOLS_SOCKET;
   assert.ok(Buffer.byteLength(socketPath) < 104, socketPath);
-  assert.equal(fs.statSync(path.dirname(socketPath)).mode & 0o777, 0o700);
+  if (process.platform === 'win32') {
+    // Windows named pipes live in the kernel namespace and have no socket directory to chmod.
+    assert.ok(socketPath.startsWith('\\\\.\\pipe\\byok-symbols-'), socketPath);
+  } else {
+    assert.equal(fs.statSync(path.dirname(socketPath)).mode & 0o777, 0o700);
+  }
   const relay = spawnRelay(socketPath);
   t.after(() => relay.kill());
   const next = responses(relay.stdout);

@@ -92,7 +92,8 @@ function resolveSemanticBinary(context, vscode) {
   const file = process.platform === 'win32' ? 'byok-semantic.exe' : 'byok-semantic';
   const binary = context.asAbsolutePath(path.join('bin', `${process.platform}-${process.arch}`, file));
   try {
-    if (process.platform !== 'win32' && !(fs.statSync(binary).mode & 0o111)) {
+    const stat = fs.statSync(binary);
+    if (process.platform !== 'win32' && !(stat.mode & 0o111)) {
       fs.chmodSync(binary, 0o755);
     }
     return binary;

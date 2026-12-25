@@ -16,7 +16,7 @@ test('relay exits non-zero with the socket path on stderr when the socket is mis
   relay.stderr.on('data', chunk => { stderr += chunk; });
   const code = await new Promise(resolve => relay.on('exit', resolve));
   assert.notEqual(code, 0);
-  assert.match(stderr, new RegExp(socketPath.replace(/[/.]/g, c => `\\${c}`)));
+  assert.ok(stderr.includes(socketPath), stderr);
   assert.match(stderr, /ENOENT|socket/i);
 });
 
@@ -60,7 +60,9 @@ test('full MCP round trip through a real socket and relay process', async (t) =>
       'vscode.executeDocumentSymbolProvider': () => [documentSymbol('run', SymbolKind.Function, 0, 0)],
     },
   });
-  const socketPath = path.join(root, 'symbols.sock');
+  const socketPath = process.platform === 'win32'
+    ? `\\\\.\\pipe\\byok-relay-e2e-${process.pid}`
+    : path.join(root, 'symbols.sock');
   const server = await startServer(socketPath, createHandler(vscode, {
     rootUri: { fsPath: root, scheme: 'file', authority: '', path: root },
     workspaceName: 'ws',

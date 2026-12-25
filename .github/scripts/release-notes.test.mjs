@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { releaseNotes } from "./release-notes.mjs";
 
 async function withNotes(content) {
@@ -39,7 +40,7 @@ test("the version cannot leave the notes directory", async () => {
 });
 
 test("the desktop version being prepared has its notes", async () => {
-  const root = new URL("../..", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../..", import.meta.url));
   const { version } = JSON.parse(await readFile(join(root, "apps/desktop/package.json"), "utf8"));
   await releaseNotes({ root, version });
 });
