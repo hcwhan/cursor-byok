@@ -22,8 +22,8 @@ use crate::{
     plugin::{PluginDescriptor, PluginRegistry, PluginRuntime, PluginRuntimeStatus},
     provider::{is_valid_response_event, ModelEvent, Provider},
     store::{
-        CommitSettings, DesktopSettings, ExternalApiSettings, PortSettings, ProxySettings,
-        ProxySettingsInput, StatisticsStorage, Store, TabSettings,
+        CommitSettings, DesktopSettings, PortSettings, ProxySettings, ProxySettingsInput,
+        StatisticsStorage, Store, TabSettings,
     },
     Error, Result,
 };
@@ -686,7 +686,6 @@ impl ControlService {
 
     async fn call_redactor(&self, request: Option<&LlmCallRequest>) -> Result<CredentialRedactor> {
         let models = self.store.configured_models().await?;
-        let external = self.store.external_api_settings().await?;
         Ok(CredentialRedactor::new(
             models
                 .iter()
@@ -694,7 +693,6 @@ impl ControlService {
                     std::iter::once(model.api_key.as_str())
                         .chain(sensitive_headers(&model.custom_headers))
                 })
-                .chain(std::iter::once(external.api_key.as_str()))
                 .chain(
                     request
                         .into_iter()
@@ -740,8 +738,6 @@ impl ControlService {
 
     forward! { store;
         ports() -> Result<PortSettings> => port_settings;
-        external_api_settings() -> Result<ExternalApiSettings> => external_api_settings;
-        set_external_api_settings(settings: ExternalApiSettings) -> Result<ExternalApiSettings> => set_external_api_settings;
         statistics_storage() -> Result<StatisticsStorage> => statistics_storage;
         clear_statistics_storage() -> Result<StatisticsStorage> => clear_statistics_storage;
         clear_all_statistics_storage() -> Result<StatisticsStorage> => clear_all_statistics_storage;
@@ -848,19 +844,11 @@ impl ControlService {
     }
 }
 
-fn call_route(run_id: &str) -> &'static str {
-    if run_id.starts_with("external-api:") {
-        "external_api"
-    } else {
-        "local_byok"
-    }
-}
-
 fn call_summary(call: LlmCallSummary) -> CallSummary {
     let (call_kind, route) = if call.provider_type == "cursor-official" {
         ("cursor_official", "cursor_official")
     } else {
-        ("provider_llm", call_route(&call.run_id))
+        ("provider_llm", "local_byok")
     };
     CallSummary {
         call,

@@ -3,14 +3,14 @@ use crate::Result;
 use axum::{
     extract::State,
     http::{header, HeaderMap},
-    Extension, Json,
+    Json,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::store::{
-    CommitMode, CommitPromptLocale, CommitSettings, DesktopSettings, ExternalApiSettings,
-    LocalRunSettings, PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage,
-    StatisticsStorageScope, TabSettings,
+    CommitMode, CommitPromptLocale, CommitSettings, DesktopSettings, LocalRunSettings,
+    PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope,
+    TabSettings,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -32,34 +32,6 @@ json_settings! {
     get_retention, update_retention: crate::store::RetentionSettings => crate::store::RetentionSettings, retention_settings, set_retention_settings;
     get_proxy, update_proxy: ProxySettingsInput => ProxySettings, proxy_settings, set_proxy_settings;
     get_tab, update_tab: TabSettings => TabSettings, tab_settings, set_tab_settings;
-}
-
-#[derive(Serialize)]
-pub struct ExternalApiView {
-    #[serde(flatten)]
-    settings: ExternalApiSettings,
-    base_url: Option<String>,
-}
-
-pub async fn get_external_api(
-    State(service): State<ControlService>,
-    address: Option<Extension<super::InferenceAddress>>,
-) -> Result<Json<ExternalApiView>> {
-    Ok(Json(ExternalApiView {
-        settings: service.external_api_settings().await?,
-        base_url: address.map(|Extension(address)| address.local_client_url()),
-    }))
-}
-
-pub async fn update_external_api(
-    State(service): State<ControlService>,
-    address: Option<Extension<super::InferenceAddress>>,
-    Json(settings): Json<ExternalApiSettings>,
-) -> Result<Json<ExternalApiView>> {
-    Ok(Json(ExternalApiView {
-        settings: service.set_external_api_settings(settings).await?,
-        base_url: address.map(|Extension(address)| address.local_client_url()),
-    }))
 }
 
 pub async fn get_storage(State(service): State<ControlService>) -> Result<Json<StatisticsStorage>> {

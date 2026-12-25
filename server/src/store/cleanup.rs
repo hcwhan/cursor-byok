@@ -1,4 +1,4 @@
-//! Removes persisted settings, call history, and managed files of retired provider channels.
+//! Removes persisted settings, call history, and managed files of retired features.
 
 use std::{
     fs,
@@ -12,14 +12,18 @@ use crate::Result;
 
 use super::{now_ms, Store};
 
-/// Setting rows written only by the retired Magpie, Antigravity, and Pi channels.
-const RETIRED_SETTING_KEYS: &[&str] = &["magpie", "acp", "acp_agent_sessions", "pi"];
+/// Setting rows written only by retired features.
+const RETIRED_SETTING_KEYS: &[&str] =
+    &["magpie", "acp", "acp_agent_sessions", "pi", "external_api"];
 
 /// Model hash prefixes issued only by the retired channels.
 const RETIRED_MODEL_PREFIXES: &[&str] = &["magpie-", "acp-", "pi-"];
 
 /// Provider URLs recorded only by the retired channels.
 const RETIRED_PROVIDER_URLS: &[&str] = &["acp://antigravity", "pi://google-ai-ultra"];
+
+/// Call run ids issued only by the retired external API.
+const RETIRED_CALL_RUN_PREFIXES: &[&str] = &["external-api:"];
 
 /// Managed data subtrees owned only by the retired channels.
 const RETIRED_DATA_DIRS: &[&str] = &[
@@ -33,6 +37,15 @@ const RETIRED_DATA_DIRS: &[&str] = &[
 
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const VISION_SETTINGS_KEY: &str = "vision";
+const PORT_SETTINGS_KEY: &str = "network_ports";
+
+type SettingReset = fn(&str) -> serde_json::Result<Option<String>>;
+
+const RETAINED_SETTING_RESETS: &[(&str, SettingReset)] = &[
+    (COMMIT_SETTINGS_KEY, reset_commit_settings),
+    (VISION_SETTINGS_KEY, reset_vision_settings),
+    (PORT_SETTINGS_KEY, remove_inference_port),
+];
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct CleanupReport {
@@ -53,11 +66,11 @@ impl CleanupReport {
 }
 
 impl Store {
-    /// Runs every retired-channel cleanup item, isolating failures so the server
-    /// can continue starting and retry the failed item on the next startup.
-    pub(crate) async fn cleanup_retired_provider_state(&self, data_dir: &Path) -> CleanupReport {
+    /// Runs every retired-feature cleanup item, isolating failures so the server
+    /// can continue starting and retry failed items on the next startup.
+    pub(crate) async fn cleanup_retired_state(&self, data_dir: &Path) -> CleanupReport {
         let mut report = CleanupReport::default();
-        match self.cleanup_retired_channel_settings().await {
+        match self.cleanup_retired_settings().await {
             Ok((removed, resets, unreadable)) => {
                 report.settings_removed = removed;
                 report.settings_reset = resets;
@@ -65,14 +78,14 @@ impl Store {
             }
             Err(error) => {
                 report.failures += 1;
-                tracing::warn!(%error, "retired provider settings cleanup failed");
+                tracing::warn!(%error, "retired settings cleanup failed");
             }
         }
         match self.cleanup_retired_call_history().await {
             Ok(removed) => report.calls_removed = removed,
             Err(error) => {
                 report.failures += 1;
-                tracing::warn!(%error, "retired provider call history cleanup failed");
+                tracing::warn!(%error, "retired call history cleanup failed");
             }
         }
         let (files_removed, file_failures) =
@@ -82,7 +95,7 @@ impl Store {
         report
     }
 
-    async fn cleanup_retired_channel_settings(&self) -> Result<(u64, usize, usize)> {
+    async fn cleanup_retired_settings(&self) -> Result<(u64, usize, usize)> {
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
         let mut removed = 0;
@@ -95,21 +108,24 @@ impl Store {
                 .await?
                 .rows_affected();
         }
-        if let Some(raw) = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(COMMIT_SETTINGS_KEY)
-        .fetch_optional(&mut *tx)
-        .await?
-        {
-            match reset_commit_settings(&raw) {
+        for (key, reset) in RETAINED_SETTING_RESETS {
+            let raw = sqlx::query_scalar::<_, String>(
+                "SELECT value_json FROM service_settings WHERE setting_key = ?",
+            )
+            .bind(*key)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(raw) = raw else {
+                continue;
+            };
+            match reset(&raw) {
                 Ok(Some(next)) => {
                     sqlx::query(
                         "UPDATE service_settings SET value_json = ?, updated_at_ms = ? WHERE setting_key = ?",
                     )
                     .bind(next)
                     .bind(now_ms())
-                    .bind(COMMIT_SETTINGS_KEY)
+                    .bind(*key)
                     .execute(&mut *tx)
                     .await?;
                     resets += 1;
@@ -117,33 +133,7 @@ impl Store {
                 Ok(None) => {}
                 Err(error) => {
                     unreadable += 1;
-                    tracing::warn!(%error, "skipping unreadable commit settings during provider cleanup");
-                }
-            }
-        }
-        if let Some(raw) = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(VISION_SETTINGS_KEY)
-        .fetch_optional(&mut *tx)
-        .await?
-        {
-            match reset_vision_settings(&raw) {
-                Ok(Some(next)) => {
-                    sqlx::query(
-                        "UPDATE service_settings SET value_json = ?, updated_at_ms = ? WHERE setting_key = ?",
-                    )
-                    .bind(next)
-                    .bind(now_ms())
-                    .bind(VISION_SETTINGS_KEY)
-                    .execute(&mut *tx)
-                    .await?;
-                    resets += 1;
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    unreadable += 1;
-                    tracing::warn!(%error, "skipping unreadable vision settings during provider cleanup");
+                    tracing::warn!(%error, setting = %key, "skipping unreadable retained setting during cleanup");
                 }
             }
         }
@@ -188,6 +178,11 @@ fn retired_call_predicate() -> (String, Vec<String>) {
     for url in RETIRED_PROVIDER_URLS {
         clauses.push("provider_url = ?");
         args.push((*url).to_owned());
+    }
+    for prefix in RETIRED_CALL_RUN_PREFIXES {
+        clauses.push("substr(run_id, 1, length(?)) = ?");
+        args.push((*prefix).to_owned());
+        args.push((*prefix).to_owned());
     }
     clauses.push("provider_type = 'acp'");
     clauses.push("request_type = 'acp'");
@@ -234,6 +229,17 @@ fn reset_vision_settings(raw: &str) -> serde_json::Result<Option<String>> {
     Ok(Some(serde_json::json!({ "mode": "cursor" }).to_string()))
 }
 
+fn remove_inference_port(raw: &str) -> serde_json::Result<Option<String>> {
+    let mut value: Value = serde_json::from_str(raw)?;
+    let Some(object) = value.as_object_mut() else {
+        return Ok(None);
+    };
+    if object.remove("inference_port").is_none() {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string(&value)?))
+}
+
 fn cleanup_retired_files_with<F>(data_dir: &Path, mut remove: F) -> (usize, usize)
 where
     F: FnMut(&Path) -> std::io::Result<()>,
@@ -250,7 +256,7 @@ where
                 tracing::warn!(
                     path = %path.display(),
                     %error,
-                    "cannot remove retired provider data"
+                    "cannot remove retired data"
                 );
             }
         }
@@ -289,6 +295,17 @@ mod tests {
             tool_count: 0,
             detailed: true,
         }
+    }
+
+    fn external_api_call(id: &str) -> NewLlmCall {
+        let mut record = call(
+            id,
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        record.run_id = id.into();
+        record.conversation_id = id.into();
+        record
     }
 
     async fn setting(store: &Store, key: &str) -> Option<String> {
@@ -398,13 +415,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retired_channel_state_is_removed_while_other_data_survives_and_reruns_are_stable() {
+    async fn retired_state_is_removed_while_other_data_survives_and_reruns_are_stable() {
         let (database, store) = crate::store::testing::temp_store().await;
         for (key, value) in [
             ("magpie", json!({"port": 3425})),
             ("acp", json!({"models": []})),
             ("acp_agent_sessions", json!([])),
             ("pi", json!({"models": []})),
+            (
+                "external_api",
+                json!({"enabled": true, "api_key": "fixture-local-key"}),
+            ),
+            (
+                "network_ports",
+                json!({"proxy_port": 54321, "service_port": 54322, "inference_port": 3000}),
+            ),
             ("semantic_search_enabled", json!(true)),
             (
                 "commit_settings",
@@ -429,6 +454,7 @@ mod tests {
             ),
             call("acp-call", "acp-BBBB", "acp://antigravity"),
             call("pi-call", "pi-CCCC", "pi://google-ai-ultra"),
+            external_api_call("external-api:retired"),
             call(
                 "manual-call",
                 "byok-manual",
@@ -456,13 +482,13 @@ mod tests {
         let data_dir = database.path().join("managed");
         seed_data_dir(&data_dir);
 
-        let first = store.cleanup_retired_provider_state(&data_dir).await;
+        let first = store.cleanup_retired_state(&data_dir).await;
         assert_eq!(
             first,
             CleanupReport {
-                settings_removed: 4,
-                settings_reset: 2,
-                calls_removed: 3,
+                settings_removed: 5,
+                settings_reset: 3,
+                calls_removed: 4,
                 files_removed: RETIRED_DATA_DIRS.len(),
                 failures: 0,
             }
@@ -471,6 +497,10 @@ mod tests {
         for key in RETIRED_SETTING_KEYS {
             assert_eq!(setting(&store, key).await, None, "{key} survived");
         }
+        assert_eq!(setting(&store, "external_api").await, None);
+        let ports: Value =
+            serde_json::from_str(&setting(&store, "network_ports").await.unwrap()).unwrap();
+        assert_eq!(ports, json!({"proxy_port": 54321, "service_port": 54322}));
         assert_eq!(
             setting(&store, "semantic_search_enabled").await.as_deref(),
             Some("true")
@@ -522,7 +552,7 @@ mod tests {
         assert!(data_dir.join("cache/web/entry").is_file());
         assert!(data_dir.join("rules.md").is_file());
 
-        let second = store.cleanup_retired_provider_state(&data_dir).await;
+        let second = store.cleanup_retired_state(&data_dir).await;
         assert_eq!(second, CleanupReport::default());
         assert_eq!(calls_after(&store).await, ["manual-call"]);
     }
@@ -539,9 +569,11 @@ mod tests {
         let (_database, store) = crate::store::testing::temp_store().await;
         let commit = json!({"mode": "model", "model_id": "byok-manual", "prompt": "custom", "prompt_locale": "en-US"});
         let vision = json!({"mode": "model", "model_id": "mypi-1"});
+        let ports = json!({"proxy_port": 54321, "service_port": 54322});
         for (key, value) in [
             ("commit_settings", commit.clone()),
             ("vision", vision.clone()),
+            ("network_ports", ports.clone()),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
@@ -553,13 +585,17 @@ mod tests {
             .unwrap();
         }
         let data_dir = tempfile::tempdir().unwrap();
-        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        let report = store.cleanup_retired_state(data_dir.path()).await;
         assert_eq!(report, CleanupReport::default());
         assert_eq!(
             setting(&store, "commit_settings").await,
             Some(commit.to_string())
         );
         assert_eq!(setting(&store, "vision").await, Some(vision.to_string()));
+        assert_eq!(
+            setting(&store, "network_ports").await,
+            Some(ports.to_string())
+        );
     }
 
     #[tokio::test]
@@ -581,7 +617,7 @@ mod tests {
         .await
         .unwrap();
         let data_dir = tempfile::tempdir().unwrap();
-        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        let report = store.cleanup_retired_state(data_dir.path()).await;
         assert_eq!(
             report,
             CleanupReport {
@@ -607,7 +643,13 @@ mod tests {
     #[tokio::test]
     async fn unreadable_retained_settings_do_not_block_other_cleanup_items() {
         let (_database, store) = crate::store::testing::temp_store().await;
-        for key in ["commit_settings", "vision", "magpie"] {
+        for key in [
+            "commit_settings",
+            "vision",
+            "network_ports",
+            "magpie",
+            "external_api",
+        ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, '{not json', 0)",
             )
@@ -618,11 +660,12 @@ mod tests {
         }
         let data_dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(data_dir.path().join("pi-sandbox")).unwrap();
-        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
-        assert_eq!(report.settings_removed, 1);
+        let report = store.cleanup_retired_state(data_dir.path()).await;
+        assert_eq!(report.settings_removed, 2);
         assert_eq!(report.files_removed, 1);
-        assert_eq!(report.failures, 2);
+        assert_eq!(report.failures, 3);
         assert_eq!(setting(&store, "magpie").await, None);
+        assert_eq!(setting(&store, "external_api").await, None);
         assert_eq!(
             setting(&store, "commit_settings").await.as_deref(),
             Some("{not json")
@@ -631,8 +674,12 @@ mod tests {
             setting(&store, "vision").await.as_deref(),
             Some("{not json")
         );
+        assert_eq!(
+            setting(&store, "network_ports").await.as_deref(),
+            Some("{not json")
+        );
         assert!(!data_dir.path().join("pi-sandbox").exists());
-        let retry = store.cleanup_retired_provider_state(data_dir.path()).await;
+        let retry = store.cleanup_retired_state(data_dir.path()).await;
         assert_eq!(
             retry,
             CleanupReport {
@@ -640,7 +687,7 @@ mod tests {
                 settings_reset: 0,
                 calls_removed: 0,
                 files_removed: 0,
-                failures: 2,
+                failures: 3,
             }
         );
         assert!(!retry.changed());
@@ -709,19 +756,64 @@ mod tests {
         .execute(store.pool())
         .await
         .unwrap();
+        let mut external = call(
+            "external-api:retired",
+            "manual-byok",
+            "https://gateway.test/v1",
+        );
+        external.run_id = external.call_id.clone();
+        external.conversation_id = external.call_id.clone();
+        let mut external_lookalike = call(
+            "kept-external-lookalike",
+            "manual-byok",
+            "https://gateway.test/v1",
+        );
+        external_lookalike.run_id = "not-external-api:kept".into();
+        let mut uppercase_external_lookalike = call(
+            "kept-external-uppercase",
+            "manual-byok",
+            "https://gateway.test/v1",
+        );
+        uppercase_external_lookalike.run_id = "EXTERNAL-API:kept".into();
+        for record in [
+            &external,
+            &external_lookalike,
+            &uppercase_external_lookalike,
+        ] {
+            store.start_llm_call(record).await.unwrap();
+            store
+                .record_llm_request(
+                    &record.call_id,
+                    &json!({"authorization": "secret"}),
+                    &json!({"messages": ["secret"]}),
+                    true,
+                )
+                .await
+                .unwrap();
+            store
+                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                .await
+                .unwrap();
+        }
         let data_dir = tempfile::tempdir().unwrap();
-        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        let report = store.cleanup_retired_state(data_dir.path()).await;
         assert_eq!(
             report,
             CleanupReport {
                 settings_removed: 0,
                 settings_reset: 0,
-                calls_removed: 8,
+                calls_removed: 9,
                 files_removed: 0,
                 failures: 0,
             }
         );
-        let kept = ["kept-near-prefix", "kept-near-url", "kept-word"];
+        let kept = [
+            "kept-external-lookalike",
+            "kept-external-uppercase",
+            "kept-near-prefix",
+            "kept-near-url",
+            "kept-word",
+        ];
         assert_eq!(calls_after(&store).await, kept);
         for table in ["llm_call_requests", "llm_call_response_chunks"] {
             let ids: Vec<String> = sqlx::query_scalar(&format!(
@@ -740,22 +832,47 @@ mod tests {
         let data_dir = dir.path().join("managed");
         let url = format!("sqlite://{}", dir.path().join("startup.db").display());
         let seeded = Store::connect(&url).await.unwrap();
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('magpie', '{}', 0)",
-        )
-        .execute(seeded.pool())
-        .await
-        .unwrap();
+        for (key, value) in [
+            ("magpie", "{}"),
+            (
+                "external_api",
+                r#"{"enabled":true,"api_key":"fixture-local-key"}"#,
+            ),
+            (
+                "network_ports",
+                r#"{"proxy_port":54321,"service_port":54322,"inference_port":3000}"#,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+            )
+            .bind(key)
+            .bind(value)
+            .execute(seeded.pool())
+            .await
+            .unwrap();
+        }
         fs::create_dir_all(data_dir.join("pi-sandbox")).unwrap();
         fs::write(data_dir.join("pi-sandbox").join("marker"), b"retired").unwrap();
-        for (id, model_hash, provider_url) in [
+        for (id, run_id, conversation_id, model_hash, provider_url) in [
             (
                 "retired-running",
+                "run-retired-running",
+                "conversation",
                 "magpie-OLD",
                 "http://127.0.0.1:3425/v1/chat/completions",
             ),
             (
+                "external-api:0001",
+                "external-api:0001",
+                "external-api:0001",
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            ),
+            (
                 "manual-running",
+                "run-manual-running",
+                "conversation",
                 "byok-manual",
                 "https://api.example.com/v1/chat/completions",
             ),
@@ -764,11 +881,12 @@ mod tests {
                 "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
                     model_hash, provider_type, provider_url, request_type, request_url, model_id,
                     display_name, status, created_at_ms, message_count, tool_count, detailed)
-                 VALUES (?, ?, 'conversation', 0, ?, 'openai-chat', ?, 'openai-chat', ?, 'model',
+                 VALUES (?, ?, ?, 0, ?, 'openai-chat', ?, 'openai-chat', ?, 'model',
                     'Model', 'running', 1, 0, 0, 0)",
             )
             .bind(id)
-            .bind(format!("run-{id}"))
+            .bind(run_id)
+            .bind(conversation_id)
             .bind(model_hash)
             .bind(provider_url)
             .bind(provider_url)
@@ -835,13 +953,11 @@ mod tests {
             [("manual-running".to_owned(), "interrupted".to_owned())],
             "retired running calls must be deleted before recovery updates any status"
         );
-        let magpie: Option<String> = sqlx::query_scalar(
-            "SELECT value_json FROM service_settings WHERE setting_key = 'magpie'",
-        )
-        .fetch_optional(store.pool())
-        .await
-        .unwrap();
-        assert_eq!(magpie, None);
+        assert_eq!(setting(&store, "magpie").await, None);
+        assert_eq!(setting(&store, "external_api").await, None);
+        let ports: Value =
+            serde_json::from_str(&setting(&store, "network_ports").await.unwrap()).unwrap();
+        assert_eq!(ports, json!({"proxy_port": 54321, "service_port": 54322}));
         assert!(!data_dir.join("pi-sandbox").exists());
         assert_eq!(
             store
@@ -907,7 +1023,7 @@ mod tests {
             )
         })
         .collect();
-        let report = store.cleanup_retired_provider_state(data_dir.path()).await;
+        let report = store.cleanup_retired_state(data_dir.path()).await;
         assert_eq!(report, CleanupReport::default());
         let after: Vec<(String, String)> = sqlx::query(
             "SELECT setting_key, value_json FROM service_settings ORDER BY setting_key",

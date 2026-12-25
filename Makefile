@@ -1,4 +1,4 @@
-.PHONY: check check-repo dev-web dev-server dev-desktop build-web build-server build-desktop build-docker
+.PHONY: check check-repo dev-web dev-server dev-desktop build-web build-server build-desktop
 
 check: check-repo
 	cargo fmt --all -- --check
@@ -35,6 +35,3 @@ else
 build-desktop:
 	npm --prefix apps/desktop run tauri:build
 endif
-
-build-docker:
-	docker build --tag cursor-byok:local .

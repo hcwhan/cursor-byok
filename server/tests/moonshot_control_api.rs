@@ -21,7 +21,7 @@ use cursor_server::{
     plugin::{PluginRegistry, PluginRuntime},
     provider::{fault::FaultRegistry, ModelEvent, Provider, ProviderRouter},
     remote::RemoteControl,
-    store::{ExternalApiSettings, Store},
+    store::Store,
     Error,
 };
 use futures_util::StreamExt;
@@ -531,13 +531,6 @@ async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
         .await
         .unwrap();
     store.set_detailed_logging(true).await.unwrap();
-    store
-        .set_external_api_settings(ExternalApiSettings {
-            enabled: true,
-            api_key: "fixture-local-auth-value".into(),
-        })
-        .await
-        .unwrap();
     recorded_call(&store, &model, "detailed", true, "error", 20).await;
     recorded_call(&store, &model, "summary", false, "completed", 40).await;
     store.record_llm_request(
@@ -697,7 +690,6 @@ async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
         snapshot["activity"]["top_errors_24h"][0]["error_kind"],
         "rate_limit"
     );
-    assert_eq!(snapshot["gates"]["external_api"], true);
     assert_eq!(snapshot["providers"][0]["p50_ttft_ms_24h"], 20);
     assert_eq!(snapshot["providers"][0]["p95_ttft_ms_24h"], 40);
     assert_eq!(snapshot["providers"][0]["total_tokens_24h"], 2250);
@@ -705,7 +697,6 @@ async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
         SYNTHETIC_KEY,
         SYNTHETIC_HEADER,
         "fixture-history-token",
-        "fixture-local-auth-value",
         "fixture-obsolete-custom",
         "fixture-group-credential",
     ] {

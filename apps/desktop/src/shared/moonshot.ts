@@ -149,7 +149,6 @@ export interface Snapshot {
     semantic_search: boolean;
     cache_warmup: boolean;
     minimal_mode: boolean;
-    external_api: boolean;
   };
   presets: { active_preset_id: string | null; total: number };
 }

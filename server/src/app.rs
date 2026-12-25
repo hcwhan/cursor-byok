@@ -23,23 +23,11 @@ use crate::{
 pub struct App {
     config: Config,
     router: axum::Router,
-    inference: axum::Router,
     registry: TransportRegistry,
     harness: CursorHarness,
     remote: crate::remote::RemoteControl,
     default_prices: crate::pricing::DefaultPrices,
     store: Store,
-}
-
-pub struct AppListeners {
-    local: TcpListener,
-    inference: TcpListener,
-}
-
-impl AppListeners {
-    pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
-        self.local.local_addr()
-    }
 }
 
 impl App {
@@ -62,7 +50,6 @@ impl App {
         if config.use_persisted_ports {
             let ports = store.port_settings().await?;
             config.listen_addr.set_port(ports.service_port);
-            config.inference_addr.set_port(ports.inference_port);
         }
         let assets = PromptAssets::embedded()?;
         let compiler = PromptCompiler::new(assets);
@@ -83,17 +70,6 @@ impl App {
                 config.provider_stream_idle_timeout,
             )
             .with_faults(faults.clone()),
-        );
-        let inference = api::byok::router(
-            store.clone(),
-            plugins.clone(),
-            provider.clone(),
-            Some(api::byok::NativeForwarder::new(
-                store.clone(),
-                clients.clone(),
-                config.provider_request_timeout,
-                config.provider_stream_idle_timeout,
-            )),
         );
         let registry = TransportRegistry::with_plugins(
             store.clone(),
@@ -121,10 +97,7 @@ impl App {
         )?
         .with_faults(faults);
         let harness = control.cursor_harness().clone();
-        let mut router = api::router(registry.clone(), clients, &remote)?.nest(
-            "/byok",
-            axum::Router::new().fallback(|| async { axum::http::StatusCode::NOT_FOUND }),
-        );
+        let mut router = api::router(registry.clone(), clients, &remote)?;
         router = match &config.console {
             Some(ConsoleSource::Directory(directory)) => {
                 router.merge(control::web_router(control.clone(), directory))
@@ -136,7 +109,6 @@ impl App {
         };
         Ok(Self {
             router,
-            inference,
             registry,
             harness,
             remote,
@@ -151,19 +123,15 @@ impl App {
         self
     }
 
-    pub async fn bind(&self) -> Result<AppListeners> {
+    pub async fn bind(&self) -> Result<TcpListener> {
         let local =
             bind_service_listener(self.config.listen_addr, self.config.use_persisted_ports).await?;
-        let inference =
-            bind_service_listener(self.config.inference_addr, self.config.use_persisted_ports)
-                .await?;
         if self.config.use_persisted_ports {
             let mut ports = self.store.port_settings().await?;
             ports.service_port = local.local_addr()?.port();
-            ports.inference_port = inference.local_addr()?.port();
             self.store.set_port_settings(ports).await?;
         }
-        Ok(AppListeners { local, inference })
+        Ok(local)
     }
 
     pub fn harness(&self) -> CursorHarness {
@@ -190,16 +158,11 @@ impl App {
         }
     }
 
-    pub async fn serve_on(
-        self,
-        listeners: AppListeners,
-        shutdown: CancellationToken,
-    ) -> Result<()> {
-        let address = listeners.local_addr()?;
-        let inference_address = listeners.inference.local_addr()?;
+    pub async fn serve_on(self, listener: TcpListener, shutdown: CancellationToken) -> Result<()> {
+        let address = listener.local_addr()?;
         self.registry.web_cache().set_service_addr(address);
         self.harness.set_backend_addr(address);
-        tracing::info!(%address, %inference_address, "management and inference listeners ready");
+        tracing::info!(%address, "management listener ready");
         tokio::spawn({
             let remote = self.remote.clone();
             async move {
@@ -210,15 +173,9 @@ impl App {
         });
         let registry = self.registry;
         let harness = self.harness;
-        let api_addr = control::InferenceAddress(inference_address);
-        let local = axum::serve(
-            listeners.local,
-            self.router.layer(axum::Extension(api_addr)),
-        )
-        .with_graceful_shutdown(shutdown.clone().cancelled_owned());
-        let inference = axum::serve(listeners.inference, self.inference)
+        let local = axum::serve(listener, self.router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned());
-        let server = async { tokio::try_join!(local.into_future(), inference.into_future()) };
+        let server = local.into_future();
         tokio::pin!(server);
 
         tokio::select! {
@@ -246,23 +203,23 @@ impl App {
     }
 }
 
-/// Opens the store, retires removed provider state, then recovers interrupted work.
+/// Opens the store, removes state of retired features, then recovers interrupted work.
 pub(crate) async fn open_startup_store(database_url: &str, data_dir: &Path) -> Result<Store> {
     let store = Store::connect(database_url).await?;
-    let retired_cleanup = store.cleanup_retired_provider_state(data_dir).await;
+    let retired_cleanup = store.cleanup_retired_state(data_dir).await;
     if retired_cleanup.changed() {
         tracing::info!(
             settings_removed = retired_cleanup.settings_removed,
             settings_reset = retired_cleanup.settings_reset,
             calls_removed = retired_cleanup.calls_removed,
             files_removed = retired_cleanup.files_removed,
-            "cleaned state from retired provider channels"
+            "cleaned state from retired features"
         );
     }
     if retired_cleanup.failures > 0 {
         tracing::warn!(
             failures = retired_cleanup.failures,
-            "retired provider cleanup incomplete; failed items remain for the next startup"
+            "retired feature cleanup incomplete; failed items remain for the next startup"
         );
     }
     let (runs, calls) = store.recover_interrupted_runs().await?;
@@ -313,7 +270,7 @@ mod tests {
     use std::time::Duration;
 
     #[tokio::test]
-    async fn public_listener_does_not_serve_the_management_api() {
+    async fn management_listener_recovers_interrupted_calls_and_serves_models() {
         let dir = tempfile::tempdir().unwrap();
         let database_url = format!("sqlite://{}", dir.path().join("config.db").display());
         let store = crate::store::Store::connect(&database_url).await.unwrap();
@@ -327,12 +284,9 @@ mod tests {
         .execute(store.pool())
         .await
         .unwrap();
-        let reserve = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let public = reserve();
-        let control = reserve();
-        let (public_address, control_address) =
-            (public.local_addr().unwrap(), control.local_addr().unwrap());
-        drop((public, control));
+        let control = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let control_address = control.local_addr().unwrap();
+        drop(control);
         let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());
         child.kill_on_drop(true);
         child
@@ -340,7 +294,6 @@ mod tests {
             .env("HOME", dir.path())
             .env_remove("CURSOR_CONSOLE_DIR")
             .env_remove("CURSOR_CONSOLE_PROXY")
-            .env("CURSOR_LISTEN_ADDR", public_address.to_string())
             .env("CURSOR_CONTROL_ADDR", control_address.to_string())
             .env("CURSOR_DATABASE_URL", database_url)
             .arg("--exact")
@@ -353,9 +306,9 @@ mod tests {
             .unwrap();
         let get = |address, path| client.get(format!("http://{address}{path}"));
         let models = "/__byok-api__/api/models";
-        let public_status = tokio::time::timeout(Duration::from_secs(8), async {
+        let status = tokio::time::timeout(Duration::from_secs(8), async {
             loop {
-                if let Ok(reply) = get(public_address, models).send().await {
+                if let Ok(reply) = get(control_address, models).send().await {
                     break reply.status();
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -363,7 +316,7 @@ mod tests {
         })
         .await
         .unwrap();
-        assert_eq!(public_status, StatusCode::NOT_FOUND);
+        assert_eq!(status, StatusCode::OK);
         let recovered: (String, Option<i64>) = sqlx::query_as(
             "SELECT status, finished_at_ms FROM llm_calls WHERE call_id = 'from-crashed-server'",
         )
@@ -372,37 +325,6 @@ mod tests {
         .unwrap();
         assert_eq!(recovered.0, "interrupted");
         assert!(recovered.1.is_some());
-        let settings = get(control_address, "/__byok-api__/api/settings/external-api")
-            .send()
-            .await
-            .unwrap()
-            .json::<serde_json::Value>()
-            .await
-            .unwrap();
-        assert_eq!(
-            settings["base_url"],
-            format!("http://{public_address}/byok/v1")
-        );
-        assert_eq!(
-            get(control_address, models).send().await.unwrap().status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            get(public_address, "/byok/v1/models")
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            get(control_address, "/byok/v1/models")
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::NOT_FOUND
-        );
     }
 
     #[tokio::test]

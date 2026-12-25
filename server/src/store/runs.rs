@@ -64,7 +64,7 @@ impl Store {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        // Calls can outlive their Run or have no Run at all (external API and model tests).
+        // Calls can outlive their Run or have no Run at all (for example, model tests).
         let calls = sqlx::query(
             "UPDATE llm_calls SET status = ?, finished_at_ms = ?, error_kind = ?, error_message = ?
              WHERE status = 'running'",

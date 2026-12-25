@@ -11,6 +11,7 @@
   - Antigravity 供应商（ACP 通道、原生 Agent、BYOK ↔ ACP 交接与 MCP 桥）
   - Google AI Ultra 供应商（Pi 通道、托管安装、隔离登录、RPC 与工具桥）
   - 软件更新（更新提示与设置、检查/下载/安装/替换、便携更新、Tauri updater 配置、更新签名及产物）
+  - 外部 API（OpenAI/Anthropic 兼容推理入口、独立推理监听、API 密钥设置与 Docker 镜像）
 - 其它删除功能请逐项登记
 
 ## 仓库结构

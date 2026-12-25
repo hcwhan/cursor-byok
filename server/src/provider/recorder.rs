@@ -18,7 +18,7 @@ use crate::{
 
 use super::{is_valid_response_event, FinishReason, ModelEvent};
 
-pub(crate) fn recorded_headers(
+pub(super) fn recorded_headers(
     config: &crate::config::ProviderConfig,
     defaults: &[(&str, &str)],
 ) -> serde_json::Value {
@@ -42,7 +42,7 @@ pub struct CallRecorder {
     inner: Arc<Inner>,
 }
 
-pub(crate) struct CancelOnDrop {
+pub(super) struct CancelOnDrop {
     recorder: CallRecorder,
 }
 
@@ -115,7 +115,7 @@ impl CallRecorder {
         self.inner.finished.load(Ordering::Acquire)
     }
 
-    pub(crate) fn cancel_on_drop(&self) -> CancelOnDrop {
+    pub(super) fn cancel_on_drop(&self) -> CancelOnDrop {
         CancelOnDrop {
             recorder: self.clone(),
         }

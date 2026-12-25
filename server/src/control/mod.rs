@@ -29,25 +29,6 @@ use axum::{
 use tower_http::services::ServeDir;
 use url::Url;
 
-#[derive(Clone, Copy)]
-pub(crate) struct InferenceAddress(pub std::net::SocketAddr);
-
-impl InferenceAddress {
-    fn local_client_url(self) -> String {
-        let mut address = self.0;
-        match address.ip() {
-            std::net::IpAddr::V4(ip) if ip.is_unspecified() => {
-                address.set_ip(std::net::Ipv4Addr::LOCALHOST.into())
-            }
-            std::net::IpAddr::V6(ip) if ip.is_unspecified() => {
-                address.set_ip(std::net::Ipv6Addr::LOCALHOST.into())
-            }
-            _ => {}
-        }
-        format!("http://{address}/byok/v1")
-    }
-}
-
 pub use service::{
     CallDetail, CallSummary, ControlService, DiscoveredModels, LegacyModelImportPreview,
     LegacyModelImportResult, ModelConnectivityResult, ModelDiscoveryInput, ObservabilitySettings,
@@ -234,10 +215,6 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/settings/ports",
             get(settings::get_ports).put(settings::update_ports),
-        )
-        .route(
-            "/__byok-api__/api/settings/external-api",
-            get(settings::get_external_api).put(settings::update_external_api),
         )
         .route(
             "/__byok-api__/api/settings/storage/statistics",

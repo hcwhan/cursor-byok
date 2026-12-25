@@ -535,7 +535,7 @@ fn merge_chat_fragment(target: &mut String, fragment: &str) {
     }
 }
 
-pub(crate) fn openai_usage(value: &Value) -> Usage {
+fn openai_usage(value: &Value) -> Usage {
     let input_tokens = value.get("prompt_tokens").and_then(Value::as_u64);
     Usage {
         input_tokens,

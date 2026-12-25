@@ -170,7 +170,7 @@ cursor-byok（本机本应用）
 └── .github/workflows/     CI 与桌面 GitHub Release
 ```
 
-独立服务默认将管理后台绑定到 `127.0.0.1:3001`（`CURSOR_CONTROL_ADDR` 只接受回环地址），推理绑定到 `127.0.0.1:3000`（`CURSOR_LISTEN_ADDR`）。推理端口只提供 `/byok/v1/*`；外部 API 默认关闭，启用后须提供访问密钥。Docker 仅公开推理端口。桌面的实际推理地址见「设置 → 外部 API」。
+独立服务默认将管理后台绑定到 `127.0.0.1:3001`（`CURSOR_CONTROL_ADDR` 只接受回环地址）。
 
 ## Rules 怎么引入？
 

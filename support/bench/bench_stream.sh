@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the same public-API workload against a Git revision or the working server.
+# Runs the streaming, recording, and storage workload against a Git revision or the working server.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
@@ -17,7 +17,7 @@ fi
 mkdir -p "$tmp/src" "$tmp/home" "$tmp/tmp"
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export HOME="$tmp/home" TMPDIR="$tmp/tmp" XDG_CONFIG_HOME="$tmp/home/config" XDG_CACHE_HOME="$tmp/home/cache" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-unset CURSOR_DATABASE_URL CURSOR_CONTROL_ADDR CURSOR_LISTEN_ADDR
+unset CURSOR_DATABASE_URL CURSOR_CONTROL_ADDR
 cp "$(dirname "$server")/Cargo.lock" "$tmp/Cargo.lock"
 cat >"$tmp/Cargo.toml" <<EOF
 [workspace]

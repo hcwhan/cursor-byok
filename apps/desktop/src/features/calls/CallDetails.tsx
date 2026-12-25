@@ -66,7 +66,7 @@ function CallFacts({ call, dark }: { call: LlmCall; dark: boolean }) {
     [t("思考强度"), joined(call.reasoning_effort, call.fast && "fast")],
     [t("上游"), joined(call.provider_type, call.provider_url)],
     [t("最终请求"), joined(call.request_type, call.request_url)],
-    [t("路由"), call.route === "cursor_official" ? t("官方上游") : call.route === "external_api" ? t("外部 API") : "BYOK"],
+    [t("路由"), call.route === "cursor_official" ? t("官方上游") : "BYOK"],
     [t("代理"), agentLabel(call)],
     [t("会话"), call.conversation_id],
     [t("运行"), joined(call.run_id, `#${call.provider_call_index}`)],

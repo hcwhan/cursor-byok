@@ -49,7 +49,7 @@ let snapshot: AppSnapshot = {
     series: [],
   },
   detailed: false,
-  ports: { proxy_port: 0, service_port: 0, inference_port: 0 },
+  ports: { proxy_port: 0, service_port: 0 },
   modelPrices: [],
   busy: false,
   error: null,

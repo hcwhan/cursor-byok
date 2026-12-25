@@ -369,7 +369,7 @@ pub(super) fn routed_request_headers(
     })
 }
 
-pub(crate) fn custom_headers(
+fn custom_headers(
     value: &serde_json::Value,
     conversation_id: &str,
 ) -> Result<reqwest::header::HeaderMap> {

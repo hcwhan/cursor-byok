@@ -138,7 +138,7 @@ mod tests {
     async fn diagnostic_download_keeps_request_and_events_but_not_credentials() {
         use crate::{
             model::{NewLlmCall, ProviderType},
-            store::{ExternalApiSettings, Store},
+            store::Store,
         };
 
         let directory = tempfile::tempdir().unwrap();
@@ -149,10 +149,18 @@ mod tests {
         .await
         .unwrap();
         store
-            .set_external_api_settings(ExternalApiSettings {
-                enabled: true,
-                api_key: "fixture-api-key".into(),
-            })
+            .create_model(
+                &serde_json::from_value(serde_json::json!({
+                    "type": "openai",
+                    "display_name": "Diagnostic Fixture",
+                    "model_id": "diagnostic-fixture",
+                    "tooltip_data": "Diagnostic fixture",
+                    "base_url": "http://127.0.0.1:1",
+                    "api_key": "fixture-api-key",
+                    "openai_endpoint": "/v1/chat/completions"
+                }))
+                .unwrap(),
+            )
             .await
             .unwrap();
         let call_id = "diagnostic-fixture";

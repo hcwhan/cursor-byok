@@ -156,15 +156,7 @@ export interface WorkspaceExtensionStatus {
 export interface PortSettings {
   proxy_port: number;
   service_port: number;
-  inference_port: number;
 }
-
-export interface ExternalApiSettings {
-  enabled: boolean;
-  api_key: string;
-}
-
-export type ExternalApiView = ExternalApiSettings & { base_url: string | null };
 
 export interface StatisticsStorage {
   call_count: number;
@@ -574,7 +566,7 @@ export interface CallScopeSummary {
 
 export interface LlmCall {
   call_kind: "provider_llm" | "cursor_official";
-  route: "local_byok" | "external_api" | "cursor_official";
+  route: "local_byok" | "cursor_official";
   call_id: string;
   run_id: string;
   conversation_id: string;
@@ -784,8 +776,6 @@ export const api = {
   setObservability: (detailed: boolean) => put<{ detailed: boolean }>("/settings/observability", { detailed }),
   ports: () => request<PortSettings>("/settings/ports"),
   setPorts: (settings: PortSettings) => put<PortSettings>("/settings/ports", settings),
-  externalApiSettings: () => request<ExternalApiView>("/settings/external-api"),
-  setExternalApiSettings: (settings: ExternalApiSettings) => put<ExternalApiView>("/settings/external-api", settings),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),
   clearStatisticsStorage: (scope: StatisticsStorageScope) => del<StatisticsStorage>("/settings/storage/statistics", { scope }),
   compactStorage: () => post<Compaction>("/settings/storage/compact"),

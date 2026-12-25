@@ -294,9 +294,6 @@ impl ControlService {
         }
         secrets
             .values
-            .push(self.store.external_api_settings().await?.api_key);
-        secrets
-            .values
             .push(self.store.relay_settings().await?.token);
         let proxy = self.store.proxy_settings_secret().await?;
         secrets.values.push(proxy.password);

@@ -12,7 +12,6 @@ const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const AGENT_HOST_GUARD_ENABLED_KEY: &str = "agent_host_guard_enabled";
-const EXTERNAL_API_SETTINGS_KEY: &str = "external_api";
 const RELAY_SETTINGS_KEY: &str = "remote_relay";
 const REMOTE_ENABLED_KEY: &str = "remote_enabled";
 const REMOTE_IDENTITY_KEY: &str = "remote_identity";
@@ -33,14 +32,6 @@ pub const PUBLIC_SERVICE_URL: &str = "https://tab.leokun.cn";
 pub struct PortSettings {
     pub proxy_port: u16,
     pub service_port: u16,
-    #[serde(default)]
-    pub inference_port: u16,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-pub struct ExternalApiSettings {
-    pub enabled: bool,
-    pub api_key: String,
 }
 
 /// An open iroh relay anyone may use; it forwards encrypted traffic it cannot read.
@@ -421,28 +412,6 @@ fn read_proxy_settings(value: &str) -> ProxySettingsSecret {
 }
 
 impl Store {
-    pub async fn external_api_settings(&self) -> Result<ExternalApiSettings> {
-        Ok(self
-            .setting(EXTERNAL_API_SETTINGS_KEY)
-            .await?
-            .unwrap_or_default())
-    }
-
-    pub async fn set_external_api_settings(
-        &self,
-        mut settings: ExternalApiSettings,
-    ) -> Result<ExternalApiSettings> {
-        settings.api_key = settings.api_key.trim().to_owned();
-        if settings.enabled && settings.api_key.is_empty() {
-            return Err(crate::Error::Config(
-                "external API key is required when enabled".into(),
-            ));
-        }
-        self.set_setting(EXTERNAL_API_SETTINGS_KEY, &settings)
-            .await?;
-        Ok(settings)
-    }
-
     pub async fn relay_settings(&self) -> Result<RelaySettings> {
         Ok(self.setting(RELAY_SETTINGS_KEY).await?.unwrap_or_default())
     }
@@ -731,9 +700,9 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::{
-        read_proxy_settings, CommitMode, CommitPromptLocale, CommitSettings, ExternalApiSettings,
-        LocalRunSettings, ProxyMode, ProxySettingsInput, ProxySettingsSecret, Store,
-        DEFAULT_COMMIT_PROMPT_EN_US, DEFAULT_COMMIT_PROMPT_ZH_CN, PROXY_SETTINGS_KEY,
+        read_proxy_settings, CommitMode, CommitPromptLocale, CommitSettings, LocalRunSettings,
+        ProxyMode, ProxySettingsInput, ProxySettingsSecret, Store, DEFAULT_COMMIT_PROMPT_EN_US,
+        DEFAULT_COMMIT_PROMPT_ZH_CN, PROXY_SETTINGS_KEY,
     };
 
     /// The `outbound_proxy` row exactly as builds before the `system` -> `default`
@@ -853,26 +822,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn malformed_local_command_policy_grants_no_hosts_but_strict_settings_report_invalid_json(
-    ) {
+    async fn malformed_local_command_policy_grants_no_hosts() {
         let (_dir, store) = crate::store::testing::temp_store().await;
-        for key in [
-            super::LOCAL_RUN_SETTINGS_KEY,
-            super::EXTERNAL_API_SETTINGS_KEY,
-        ] {
-            sqlx::query("INSERT OR REPLACE INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, 'false', 0)")
-                .bind(key).execute(store.pool()).await.unwrap();
-        }
+        sqlx::query("INSERT OR REPLACE INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, 'false', 0)")
+            .bind(super::LOCAL_RUN_SETTINGS_KEY)
+            .execute(store.pool())
+            .await
+            .unwrap();
         assert!(store
             .local_run_settings()
             .await
             .unwrap()
             .auto_allow_ssh_hosts
             .is_empty());
-        assert!(matches!(
-            store.external_api_settings().await,
-            Err(crate::Error::Json(_))
-        ));
     }
 
     #[tokio::test]
@@ -938,44 +900,6 @@ mod tests {
             .unwrap());
         store.set_agent_host_guard_enabled(false).await.unwrap();
         assert!(!store.agent_host_guard_enabled().await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn external_api_requires_a_key_and_persists_its_switch() {
-        let (directory, store) = crate::store::testing::temp_store().await;
-        let url = format!("sqlite://{}", directory.path().join("test.db").display());
-
-        assert_eq!(
-            store.external_api_settings().await.unwrap(),
-            ExternalApiSettings::default()
-        );
-        assert!(store
-            .set_external_api_settings(ExternalApiSettings {
-                enabled: true,
-                api_key: String::new(),
-            })
-            .await
-            .is_err());
-        let settings = ExternalApiSettings {
-            enabled: true,
-            api_key: "local-test-key".into(),
-        };
-        assert_eq!(
-            store
-                .set_external_api_settings(settings.clone())
-                .await
-                .unwrap(),
-            settings
-        );
-        assert_eq!(
-            Store::connect(&url)
-                .await
-                .unwrap()
-                .external_api_settings()
-                .await
-                .unwrap(),
-            settings
-        );
     }
 
     #[tokio::test]

@@ -2,7 +2,6 @@ import type {
   CallDetail, PortSettings, DiagnosticPack, ModelInput, RelaySettings, LocalRunSettingsView,
   CursorHarnessStatus,
   DesktopSettings,
-  ExternalApiSettings,
   LlmCall,
   Model,
   ModelPrice,
@@ -222,7 +221,6 @@ export function installDemoApi() {
   const minimal = setting("minimal-mode", { enabled:false });
   const warmup = setting("cache-warmup", { enabled:false });
   const semantic = setting("semantic-search", { enabled:true });
-  const external = setting<ExternalApiSettings>("external-api", {enabled:false,api_key:""});
   const desktop = setting<DesktopSettings>("desktop", {silent_start:false,show_dock_icon:true,language:""});
   const commit = { mode:"model", model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
   let local: LocalRunSettingsView = {auto_allow_ssh_hosts:[],known_ssh_hosts:["demo-host"]};
@@ -260,7 +258,7 @@ export function installDemoApi() {
   };
   installRoutes({
     ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
-    ...setting<PortSettings>("ports",{proxy_port:0,service_port:0,inference_port:0}).routes,
+    ...setting<PortSettings>("ports",{proxy_port:0,service_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
     "GET /browser-devtools": () => ({connected:true}),
@@ -292,7 +290,7 @@ export function installDemoApi() {
     },
     "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.rules().rules,controls.presets,{
       detailed_logging:observability.get().detailed,semantic_search:semantic.get().enabled,cache_warmup:warmup.get().enabled,
-      minimal_mode:minimal.get().enabled,external_api:external.get().enabled},remoteEnabled,FIXED_NOW-26*3600000),
+      minimal_mode:minimal.get().enabled},remoteEnabled,FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,
     "POST /harness/cursor/ca/initialize": () => harnessStatus,
@@ -311,8 +309,6 @@ export function installDemoApi() {
     "POST /remote/pairing": () => ({ app:{link:"https://example.invalid/demo",svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1h3v3H1zM6 1h3v3H6zM1 6h3v3H1z"/></svg>'}, web:null }),
     "GET /settings/local-run": () => local,
     "PUT /settings/local-run": ({body}) => local={...local,auto_allow_ssh_hosts:(body as LocalRunSettingsView).auto_allow_ssh_hosts},
-    "GET /settings/external-api": () => ({...external.get(),base_url:null}),
-    "PUT /settings/external-api": ctx => ({...external.routes["PUT /settings/external-api"](ctx),base_url:null}),
     "GET /settings/proxy": () => proxy,
     "PUT /settings/proxy": ({body}) => {
       const {mode,address,username,auth_enabled,password}=body as ProxySettings & {password?:string};

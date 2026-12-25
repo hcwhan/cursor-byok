@@ -32,7 +32,6 @@ function gates(data: Snapshot) {
     [t("语义搜索"), data.gates.semantic_search],
     [t("缓存预热"), data.gates.cache_warmup],
     [t("极简模式"), data.gates.minimal_mode],
-    [t("外部 API"), data.gates.external_api],
   ] as const;
 }
 export function SnapshotPage() {

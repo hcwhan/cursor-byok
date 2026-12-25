@@ -41,7 +41,6 @@ impl ControlService {
             semantic_search,
             cache_warmup,
             minimal_mode,
-            external,
             mut secrets,
         ) = tokio::try_join!(
             self.remote.status(),
@@ -50,7 +49,6 @@ impl ControlService {
             self.store.semantic_search_enabled(),
             self.store.cache_warmup_enabled(),
             self.store.minimal_mode_enabled(),
-            self.store.external_api_settings(),
             self.diagnostic_secrets(),
         )?;
         let rules = self.faults.list();
@@ -119,7 +117,6 @@ impl ControlService {
                 "semantic_search": semantic_search,
                 "cache_warmup": cache_warmup,
                 "minimal_mode": minimal_mode,
-                "external_api": external.enabled,
             },
             "presets": {
                 "active_preset_id": presets.active_preset_id,
