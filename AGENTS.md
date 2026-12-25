@@ -22,7 +22,6 @@
 ├── docs/                   运维指南与发布说明
 ├── images/                 项目文档图片
 ├── .agents/skills/         各领域贡献者说明
-├── .pi/plans/              项目规划笔记
 └── .github/                CI、发布工作流与仓库门禁
 ```
 
