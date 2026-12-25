@@ -1,56 +1,56 @@
-# Engineering guide
+# 工程指南
 
-**The directory structure is the architecture.** Start with the smallest end-to-end behavior. Keep ownership in its layer; remove obsolete paths instead of adding compatibility shims or speculative abstractions. Check existing dependencies before adding a library or reimplementing it.
+**目录结构即架构。** 从最小的端到端行为开始。让职责留在所属层级；删除过时路径，避免添加兼容层或推测性抽象。引入新库或重新实现某项能力前，先检查现有依赖。
 
-## Repository map
+## 仓库结构
 
 ```text
 .
-├── apps/                    Applications and workspace tools
-│   ├── browser-extension/   Chrome DevTools bridge
-│   ├── desktop/             React console and Tauri desktop shell
-│   ├── mobile/              Tauri mobile companion
-│   ├── remote-proxy/        Remote workspace HTTP proxy
-│   ├── semantic-mcp/        Workspace search CLI and MCP server
-│   └── workspace-symbols/   Cursor extension for local and SSH workspace search
-├── crates/                  Shared Rust libraries
-│   ├── remote-link/         Encrypted desktop/mobile messaging
-│   └── semble-core/         Workspace indexing and hybrid retrieval
-├── server/                  Cursor backend, providers, management API and SQLite store
-├── protocols/cursor/        Source protobuf definitions
-├── support/                 Protocol tooling and benchmarks
-├── docs/                    Operator guides and release notes
-├── images/                  Project documentation images
-├── .agents/skills/          Area-specific contributor instructions
-├── .pi/plans/               Project planning notes
-└── .github/                 CI, release workflows and repository gates
+├── apps/                   应用与工作区工具
+│   ├── browser-extension/  Chrome DevTools 桥接
+│   ├── desktop/            React 控制台与 Tauri 桌面壳
+│   ├── mobile/             Tauri 移动端伴侣应用
+│   ├── remote-proxy/       远程工作区 HTTP 代理
+│   ├── semantic-mcp/       工作区搜索 CLI 与 MCP 服务器
+│   └── workspace-symbols/  用于本地与 SSH 工作区搜索的 Cursor 扩展
+├── crates/                 共享 Rust 库
+│   ├── remote-link/        桌面端与移动端之间的加密消息通信
+│   └── semble-core/        工作区索引与混合检索
+├── server/                 Cursor 后端、供应商、管理 API 与 SQLite 存储
+├── protocols/cursor/       源 protobuf 定义
+├── support/                协议工具与基准测试
+├── docs/                   运维指南与发布说明
+├── images/                 项目文档图片
+├── .agents/skills/         各领域贡献者说明
+├── .pi/plans/              项目规划笔记
+└── .github/                CI、发布工作流与仓库门禁
 ```
 
-## Development and verification
+## 开发与验证
 
-- See [local development](README-CN.md#本地开发) and the [Makefile](Makefile). Run `make check` before declaring a change complete; do not duplicate its command list here.
-- [Repository gates](.github/scripts/) check module headers, SQL projections, migrations, dependencies, tool assets, versions and documentation. [CI](.github/workflows/ci.yml) also checks platform builds/lints, generated locales and dependency advisories.
-- Start each behavior change with a failing test named after the user-visible rule. Ship it with the fix. Test missing dependencies, partial failures, concurrency and restart recovery where applicable.
-- For plugin changes, run the plugin's own Deno tests. For storage changes, measure row counts and file size on a real database copy before and after. Report unrelated failures separately; do not fix them incidentally.
+- 参见[本地开发](README-CN.md#本地开发)与 [Makefile](Makefile)。在宣告变更完成前运行 `make check`；不要在此重复其命令列表。
+- [仓库门禁](.github/scripts/)检查模块头注释、SQL 投影、迁移、依赖、工具资源、版本与文档。[CI](.github/workflows/ci.yml)还检查各平台构建与 lint、生成的 locale 文件以及依赖安全通告。
+- 每项行为变更都从一个以用户可见规则命名的失败测试开始，并与修复一起交付。在适用处测试缺失依赖、部分失败、并发与重启恢复。
+- 插件变更需运行插件自身的 Deno 测试。存储变更需在真实数据库副本上测量改动前后的行数与文件大小。不相关的失败单独报告，不要顺带修复。
 
-## Code and communication
+## 代码与沟通
 
-- Open Rust modules with a one-line `//!` responsibility. Comments explain why; use English in the server. Errors name the failing thing and constraint. Extract common logic after the second copy.
-- For a stored shape change, migrate once and read only the new shape. Keep components modular; do not move behavior across layers without explaining the new boundary.
-- Frontend copy uses `t()` with a Chinese source literal. Generate the source locale and update English and Portuguese in the same change.
-- Lead with the outcome, in the user's vocabulary. Explain architecture with annotated directory trees and data-flow diagrams: distinguish current from proposed, list moved/merged/split/deleted modules, and show input, ownership, loops, persistence, output and extension points.
-- Explain state and concurrency before/during/after, including resume versus a new lifecycle. When discussing size, measure current code, mark estimates, and specify whether counts include tests, generated code and blank lines.
+- Rust 模块以一行 `//!` 说明职责开头。注释解释原因；server 目录下的注释使用英文。错误信息要指明失败的对象与约束。相同逻辑出现第二次副本后再抽取为公共逻辑。
+- 存储结构变更时，只迁移一次，并只读取新结构。保持组件模块化；跨层移动行为前需说明新的边界。
+- 前端文案使用 `t()`，并以中文源字面量作为文案。在同一次变更中生成源 locale，并更新英文与葡萄牙文。
+- 先用用户的表述给出结论。用带注释的目录树与数据流图解释架构：区分当前方案与提议方案，列出被移动、合并、拆分、删除的模块，并展示输入、归属、循环、持久化、输出与扩展点。
+- 解释状态与并发在事前、事中、事后的表现，包括恢复（resume）与新建生命周期之间的区别。讨论代码规模时，实测当前代码，标明估算值，并说明统计是否包含测试、生成代码与空行。
 
-## Area skills
+## 领域技能
 
-Read the matching [skill](.agents/skills/) before editing; its area rules take precedence.
+编辑前先阅读对应的[技能](.agents/skills/)；其领域规则优先。
 
-| Area | Skill |
+| 领域 | 技能 |
 |---|---|
-| Provider history, prompts, checkpoints, compaction | `cursor-prefix-stability` |
-| Schema, migrations and store queries | `database-schema` |
-| React/Tauri desktop frontend | `frontend` |
-| Localization | `i18n` |
-| Floating overlays | `floating-ui` |
-| Model dropdowns | `model-selection` |
-| Releases | `release` |
+| 供应商历史、提示词、检查点、压缩 | `cursor-prefix-stability` |
+| Schema、迁移与存储查询 | `database-schema` |
+| React/Tauri 桌面前端 | `frontend` |
+| 本地化 | `i18n` |
+| 浮层 | `floating-ui` |
+| 模型下拉框 | `model-selection` |
+| 发布 | `release` |

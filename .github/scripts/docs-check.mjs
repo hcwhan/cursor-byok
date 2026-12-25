@@ -46,7 +46,7 @@ export function checkDocs(root, files) {
       if (!fence) {
         const heading = /^##\s+(.+?)\s*$/.exec(line);
         if (heading) section = heading[1];
-        if (file === 'AGENTS.md' && section === 'Area skills' && /^\|/.test(line)) {
+        if (file === 'AGENTS.md' && section === '领域技能' && /^\|/.test(line)) {
           const skill = /^\|[^|]+\|\s*`([\w-]+)`\s*\|/.exec(line)?.[1];
           if (skill) {
             if (listedSkills.has(skill)) fail(`duplicate skill: ${skill}`);
@@ -73,7 +73,7 @@ export function checkDocs(root, files) {
           tree.length = depth;
           tree.push(path);
           checkPath(path);
-          if (file === 'AGENTS.md' && section === 'Repository map') mapped.add(path);
+          if (file === 'AGENTS.md' && section === '仓库结构') mapped.add(path);
         }
       }
       const commands = !fence ? [...line.matchAll(/`([^`]+)`/g)].map(m => m[1]) :

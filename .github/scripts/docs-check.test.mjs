@@ -6,9 +6,9 @@ import test from 'node:test';
 import { checkDocs } from './docs-check.mjs';
 
 const map = [
-  '## Repository map', '```text', '.', '├── .agents/skills/  Area policies',
+  '## 仓库结构', '```text', '.', '├── .agents/skills/  Area policies',
   '├── apps/           Applications', '│   └── desktop/    Console',
-  '└── server/         Backend', '```', '## Area skills',
+  '└── server/         Backend', '```', '## 领域技能',
   '| Area | Skill |', '|---|---|', '| Storage | `storage` |',
 ].join('\n');
 
