@@ -1,7 +1,7 @@
-//! Maps request IDs to active transport handles.
+//! Maps request IDs to active transports and recently closed routes.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -72,50 +72,50 @@ struct UpstreamRoute {
 ///
 /// Route removal retires the marker and route insertion clears it while the
 /// matching local or upstream route lock is held, so lifecycle updates stay
-/// ordered with route replacement.
+/// ordered with route replacement. The ordered index keeps capacity eviction
+/// at O(log n).
 #[derive(Default)]
 struct ClosedRoutes {
     entries: HashMap<String, Instant>,
+    order: BTreeSet<(Instant, String)>,
 }
 
 impl ClosedRoutes {
     fn retire(&mut self, request_id: &str) {
         let now = Instant::now();
-        if self.entries.contains_key(request_id) {
-            self.entries.insert(request_id.to_owned(), now);
-            return;
-        }
-        if self.entries.len() >= CLOSED_ROUTE_CAPACITY {
-            self.entries
-                .retain(|_, retired_at| now.duration_since(*retired_at) < CLOSED_ROUTE_TTL);
-            // Every retire inserts at most one entry, so a single eviction keeps
-            // the table at capacity.
-            if self.entries.len() >= CLOSED_ROUTE_CAPACITY {
-                if let Some(oldest) = self
-                    .entries
-                    .iter()
-                    .min_by_key(|(_, retired_at)| **retired_at)
-                    .map(|(id, _)| id.clone())
-                {
-                    self.entries.remove(&oldest);
-                }
+        if let Some(previous) = self.entries.insert(request_id.to_owned(), now) {
+            self.order.remove(&(previous, request_id.to_owned()));
+        } else if self.entries.len() > CLOSED_ROUTE_CAPACITY {
+            if let Some((_, oldest)) = self.order.pop_first() {
+                self.entries.remove(&oldest);
             }
         }
-        self.entries.insert(request_id.to_owned(), now);
+        self.order.insert((now, request_id.to_owned()));
     }
 
     fn clear(&mut self, request_id: &str) {
-        self.entries.remove(request_id);
+        if let Some(previous) = self.entries.remove(request_id) {
+            self.order.remove(&(previous, request_id.to_owned()));
+        }
     }
 
     fn clear_all(&mut self) {
         self.entries.clear();
+        self.order.clear();
     }
 
     fn contains(&self, request_id: &str) -> bool {
         self.entries
             .get(request_id)
             .is_some_and(|retired_at| retired_at.elapsed() < CLOSED_ROUTE_TTL)
+    }
+
+    #[cfg(test)]
+    fn backdate(&mut self, request_id: &str, retired_at: Instant) {
+        if let Some(previous) = self.entries.insert(request_id.to_owned(), retired_at) {
+            self.order.remove(&(previous, request_id.to_owned()));
+        }
+        self.order.insert((retired_at, request_id.to_owned()));
     }
 }
 
@@ -374,6 +374,10 @@ impl TransportRegistry {
             .inner
             .next_local_generation
             .fetch_add(1, Ordering::Relaxed);
+        // Clear the closed marker before publishing the route while the local
+        // lock is held, so waiters never observe a new route next to a stale
+        // closed entry.
+        self.inner.closed.lock().clear(request_id);
         local.insert(
             request_id.into(),
             LocalTransport {
@@ -381,9 +385,6 @@ impl TransportRegistry {
                 handle: handle.clone(),
             },
         );
-        // Clearing the closed marker under the route lock keeps a new route from
-        // being observed while a stale closed entry still exists.
-        self.inner.closed.lock().clear(request_id);
         drop(local);
         self.inner.route_changed.notify_waiters();
         self.inner
@@ -397,6 +398,8 @@ impl TransportRegistry {
             lifecycle.wait_transport_closed().await;
             if let Some(registry) = registry.upgrade() {
                 let mut local = registry.local.lock().await;
+                // The generation check and tombstone write happen under the
+                // local lock so a newer route cannot take over in between.
                 if local
                     .get(&request_id)
                     .is_some_and(|transport| transport.generation == generation)
@@ -438,6 +441,13 @@ impl TransportRegistry {
                 .inner
                 .next_upstream_generation
                 .fetch_add(1, Ordering::Relaxed);
+            // Clear the closed marker before publishing the route while the
+            // upstream lock is held.
+            let mut closed = self.inner.closed.lock();
+            closed.clear(request_id);
+            for id in expired {
+                closed.retire(&id);
+            }
             upstream.insert(
                 request_id.into(),
                 UpstreamRoute {
@@ -446,11 +456,7 @@ impl TransportRegistry {
                     created_at: now,
                 },
             );
-            let mut closed = self.inner.closed.lock();
-            closed.clear(request_id);
-            for id in expired {
-                closed.retire(&id);
-            }
+            drop(closed);
             generation
         };
         self.inner.route_changed.notify_waiters();
@@ -533,11 +539,11 @@ impl TransportRegistry {
                 return route.into();
             }
             if self.inner.closed_without_reopen_waiter(request_id) {
-                // A route insert and its closed-marker clear are not atomic with
-                // this marker read, so re-check before reporting Closed: a new
-                // route inserted during that window must win. The same re-check
+                // The route checks and closed-marker read use separate locks, so
+                // re-check active routes before reporting Closed: a route that
+                // appeared after the first check must win. The same re-check
                 // covers a RunSSE waiter that starts waiting while a closed
-                // request_id is being reopened by a new run.
+                // request_id is being reopened.
                 if let Some(route) = self.current_route(request_id).await {
                     return route.into();
                 }
@@ -682,8 +688,10 @@ mod tests {
     fn closed_routes_expire_after_the_ttl() {
         let mut closed = ClosedRoutes::default();
         closed.retire("expired");
-        *closed.entries.get_mut("expired").unwrap() =
-            Instant::now() - CLOSED_ROUTE_TTL - Duration::from_secs(1);
+        closed.backdate(
+            "expired",
+            Instant::now() - CLOSED_ROUTE_TTL - Duration::from_secs(1),
+        );
         closed.retire("fresh");
 
         assert!(!closed.contains("expired"));
@@ -691,27 +699,101 @@ mod tests {
     }
 
     #[test]
-    fn closed_routes_drop_expired_then_oldest_entries_at_capacity() {
+    fn closed_routes_evict_oldest_entries_at_capacity() {
         let mut closed = ClosedRoutes::default();
         closed.retire("expired");
-        *closed.entries.get_mut("expired").unwrap() =
-            Instant::now() - CLOSED_ROUTE_TTL - Duration::from_secs(1);
+        closed.backdate(
+            "expired",
+            Instant::now() - CLOSED_ROUTE_TTL - Duration::from_secs(1),
+        );
         closed.retire("oldest");
-        *closed.entries.get_mut("oldest").unwrap() =
-            Instant::now() - CLOSED_ROUTE_TTL + Duration::from_secs(60);
+        closed.backdate(
+            "oldest",
+            Instant::now() - CLOSED_ROUTE_TTL + Duration::from_secs(60),
+        );
         for index in 0..CLOSED_ROUTE_CAPACITY - 2 {
             closed.retire(&format!("route-{index}"));
         }
         assert_eq!(closed.entries.len(), CLOSED_ROUTE_CAPACITY);
+        assert_eq!(closed.order.len(), CLOSED_ROUTE_CAPACITY);
 
         closed.retire("first-overflow");
         assert_eq!(closed.entries.len(), CLOSED_ROUTE_CAPACITY);
+        assert_eq!(closed.order.len(), CLOSED_ROUTE_CAPACITY);
         assert!(!closed.entries.contains_key("expired"));
         assert!(closed.entries.contains_key("oldest"));
 
         closed.retire("second-overflow");
         assert_eq!(closed.entries.len(), CLOSED_ROUTE_CAPACITY);
+        assert_eq!(closed.order.len(), CLOSED_ROUTE_CAPACITY);
         assert!(!closed.entries.contains_key("oldest"));
         assert!(closed.entries.contains_key("second-overflow"));
+    }
+
+    #[test]
+    fn closed_routes_refreshing_and_clearing_keep_the_index_in_sync() {
+        let mut closed = ClosedRoutes::default();
+        closed.retire("reused");
+        closed.retire("other");
+        closed.retire("reused");
+        assert_eq!(closed.entries.len(), 2);
+        assert_eq!(closed.order.len(), 2);
+
+        closed.clear("reused");
+        assert_eq!(closed.entries.len(), 1);
+        assert_eq!(closed.order.len(), 1);
+        assert!(!closed.contains("reused"));
+        assert!(closed.contains("other"));
+    }
+
+    #[tokio::test]
+    async fn reopened_local_route_clears_the_closed_marker() {
+        let (registry, _temp) = registry().await;
+        let request_id = "reused-local";
+        registry.mark_closed(request_id);
+        assert_eq!(
+            registry.wait_route_or_closed(request_id).await,
+            RouteWait::Closed
+        );
+
+        let handle = registry
+            .get_or_create_for_append(request_id, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            registry.wait_route_or_closed(request_id).await,
+            RouteWait::Local
+        );
+
+        handle.disconnect().await;
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while registry.local(request_id).await.is_some() {
+            assert!(
+                Instant::now() < deadline,
+                "local route must close after disconnect"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            registry.wait_route_or_closed(request_id).await,
+            RouteWait::Closed
+        );
+    }
+
+    #[tokio::test]
+    async fn active_local_route_wins_over_a_stale_closed_marker() {
+        let (registry, _temp) = registry().await;
+        let request_id = "stale-closed-marker";
+        let handle = registry
+            .get_or_create_for_append(request_id, true)
+            .await
+            .unwrap();
+        registry.mark_closed(request_id);
+
+        assert_eq!(
+            registry.wait_route_or_closed(request_id).await,
+            RouteWait::Local
+        );
+        handle.disconnect().await;
     }
 }
