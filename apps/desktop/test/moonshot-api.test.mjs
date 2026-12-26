@@ -15,16 +15,16 @@ test("opaque ids stay in one segment and requests keep the local origin and abor
   });
   const signal = new AbortController().signal;
   await api.flame("a/b?#", signal);
-  await api.saveFault({ model_hash: "a/b", mode: "timeout", status_code: 503, after_ms: 42 });
+  await api.updatePreset("a/b?#", { name: "QA", model_hashes: ["m1"] });
   await api.deletePreset("a/b");
   assert.deepEqual(calls.map(([p, i]) => [p, i.method ?? "GET"]), [
     ["/__byok-api__/api/llm-calls/a%2Fb%3F%23/flame", "GET"],
-    ["/__byok-api__/api/provider/faults", "PUT"],
+    ["/__byok-api__/api/provider/presets/a%2Fb%3F%23", "PUT"],
     ["/__byok-api__/api/provider/presets/a%2Fb", "DELETE"],
   ]);
   assert.equal(calls[0][1].signal, signal);
   assert.equal(new Headers(calls[1][1].headers).get("content-type"), "application/json");
-  assert.deepEqual(JSON.parse(calls[1][1].body), { model_hash: "a/b", mode: "timeout", status_code: 503, after_ms: 42 });
+  assert.deepEqual(JSON.parse(calls[1][1].body), { name: "QA", model_hashes: ["m1"] });
 });
 
 function demo(t) {
@@ -38,7 +38,7 @@ function demo(t) {
   installDemoApi();
 }
 
-test("demo presets reorder only selected models and fault drills update the snapshot", async (t) => {
+test("demo presets reorder only selected models and the snapshot still loads", async (t) => {
   demo(t);
   const models = await api.models();
   const hashes = [models[2].model_hash, models[0].model_hash];
@@ -49,16 +49,7 @@ test("demo presets reorder only selected models and fault drills update the snap
     ...hashes,
     ...models.map((m) => m.model_hash).filter((h) => !hashes.includes(h)),
   ]);
-  for (const mode of ["error", "timeout", "stall", "garbage"]) {
-    await api.saveFault({ model_hash: hashes[0], mode, after_ms: 10, status_code: 503 });
-    assert.equal((await api.faults()).rules.find((r) => r.model_hash === hashes[0]).mode, mode);
-    const snapshot = await api.snapshot();
-    assert.equal(snapshot.providers.find((p) => p.model_hash === hashes[0]).fault_mode, mode);
-    assert.ok(snapshot.service.active_fault_rules > 0);
-  }
-  await api.removeFault(hashes[0]);
-  await api.clearFaults();
-  assert.equal((await api.snapshot()).service.active_fault_rules, 0);
+  assert.equal((await api.snapshot()).providers.length, models.length);
   await api.deletePreset(preset.id);
   assert.equal((await api.presets()).active_preset_id, null);
 });
@@ -116,7 +107,7 @@ test("the demo pack reconciles mixed currencies and never includes another conve
     detail.response_chunks.map((c) => [c.seq, c.received_offset_ms, c.byte_count]),
   );
 });
-test("demo preset selection survives a reload while temporary fault rules do not", async (t) => {
+test("demo preset selection survives a reload and connectivity testing keeps working", async (t) => {
   const values = new Map();
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", {
@@ -131,13 +122,10 @@ test("demo preset selection survives a reload while temporary fault rules do not
   const models = await api.models();
   const { preset } = await api.createPreset({ name: "persisted", model_hashes: [models[4].model_hash] });
   await api.activatePreset(preset.id);
-  await api.saveFault({ model_hash: models[4].model_hash, mode: "error", status_code: 503, after_ms: 0 });
-  await assert.rejects(api.testModel(models[4].model_hash, "probe"));
-  assert.equal((await api.faults()).rules.find((r) => r.model_hash === models[4].model_hash).hit_count, 1);
+  assert.equal((await api.testModel(models[4].model_hash, "probe")).output, "Demo OK");
   installDemoApi();
   assert.equal((await api.presets()).active_preset_id, preset.id);
   assert.equal((await api.models())[0].model_hash, models[4].model_hash);
-  assert.equal((await api.faults()).rules.length, 0);
 });
 
 test("a demo management request can never fall through to another service origin", async (t) => {
@@ -151,11 +139,9 @@ test("a demo management request can never fall through to another service origin
     globalThis.fetch = original;
   });
   installDemoApi();
-  const response = await globalThis.fetch("https://other.example.invalid/__byok-api__/api/provider/faults/clear", {
-    method: "POST",
-  });
+  const response = await globalThis.fetch("https://other.example.invalid/__byok-api__/api/provider/presets");
   assert.equal(network, 0);
-  assert.ok(!response.ok);
+  assert.equal(response.status, 403);
 });
 
 test("a missing redaction marker or a different conversation aborts the export before creating a file", async (t) => {

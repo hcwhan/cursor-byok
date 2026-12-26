@@ -34,21 +34,6 @@ export interface CallFlame {
   phases: FlamePhase[];
   chunks: FlameChunk[];
 }
-export type FaultMode = "error" | "timeout" | "stall" | "garbage";
-export interface FaultInput {
-  model_hash: string;
-  mode: FaultMode;
-  status_code: number;
-  after_ms: number;
-  message?: string | null;
-}
-export interface FaultRule extends FaultInput {
-  hit_count: number;
-  message: string | null;
-}
-export interface Faults {
-  rules: FaultRule[];
-}
 export interface PresetInput {
   name: string;
   note?: string;
@@ -117,7 +102,6 @@ export interface Snapshot {
   version: string;
   service: {
     uptime_ms: number;
-    active_fault_rules: number;
     trace_dropped_events: number;
   };
   providers: {
@@ -125,7 +109,6 @@ export interface Snapshot {
     display_name: string;
     provider_type: string;
     group_name: string | null;
-    fault_mode: string | null;
     calls_24h: number;
     success_rate_24h: number | null;
     p50_ttft_ms_24h: number | null;

@@ -35,7 +35,6 @@ pub struct ControlService {
     pub(super) provider: Arc<dyn Provider>,
     pub(super) clients: crate::network::NetworkClients,
     pub(super) app_version: String,
-    pub(super) faults: crate::provider::fault::FaultRegistry,
     pub(super) started_at_ms: i64,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
 }
@@ -139,15 +138,9 @@ impl ControlService {
             provider,
             clients,
             app_version,
-            faults: crate::provider::fault::FaultRegistry::default(),
             started_at_ms: crate::store::now_ms(),
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
         })
-    }
-
-    pub fn with_faults(mut self, faults: crate::provider::fault::FaultRegistry) -> Self {
-        self.faults = faults;
-        self
     }
 
     pub(crate) fn default_prices(&self) -> &crate::pricing::DefaultPrices {

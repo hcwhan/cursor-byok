@@ -44,6 +44,12 @@ const RETIRED_CALL_RUN_PREFIXES: &[&str] = &["external-api:"];
 /// Suffix appended only to replayed cache-warmup calls that share the original run id.
 const CACHE_WARMUP_CALL_SUFFIX: &str = ":cache-warmup";
 
+/// Terminal error prefixes written only by the retired provider fault drills.
+const FAULT_DRILL_ERROR_PREFIXES: &[(&str, &str)] = &[
+    ("provider", "provider error: provider fault drill HTTP "),
+    ("internal", "protocol error: provider fault drill: "),
+];
+
 /// Managed data subtrees owned only by retired features.
 const RETIRED_DATA_DIRS: &[&str] = &[
     "bin/pi",
@@ -278,6 +284,14 @@ fn retired_call_predicate() -> (String, Vec<String>) {
     clauses.push("substr(call_id, -length(?)) = ?");
     args.push(CACHE_WARMUP_CALL_SUFFIX.to_owned());
     args.push(CACHE_WARMUP_CALL_SUFFIX.to_owned());
+    for (error_kind, prefix) in FAULT_DRILL_ERROR_PREFIXES {
+        clauses.push(
+            "(status = 'error' AND error_kind = ? AND substr(error_message, 1, length(?)) = ?)",
+        );
+        args.push((*error_kind).to_owned());
+        args.push((*prefix).to_owned());
+        args.push((*prefix).to_owned());
+    }
     (format!("({})", clauses.join(" OR ")), args)
 }
 
@@ -1376,6 +1390,277 @@ mod tests {
             .unwrap();
             assert_eq!(ids, kept, "unexpected {table} rows");
         }
+    }
+
+    #[tokio::test]
+    async fn fault_drill_cleanup_removes_only_terminal_synthetic_errors_with_their_bodies() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let checkpoint = seed_preserved_history(&store).await;
+        let preserved_model: crate::model::ModelConfigInput = serde_json::from_value(json!({
+            "type": "openai",
+            "display_name": "Preserved Model",
+            "model_id": "fixture-preserved-model",
+            "tooltip_data": "fixture",
+            "base_url": "https://api.example.com/v1",
+            "api_key": "fixture-key",
+            "openai_endpoint": "/v1/responses"
+        }))
+        .unwrap();
+        let preserved_model = store.create_model(&preserved_model).await.unwrap();
+        sqlx::query(
+            "INSERT INTO model_prices(
+                provider_url, model_id, input_per_million, output_per_million,
+                currency, updated_at_ms, source)
+             VALUES ('https://api.example.com/v1/responses', ?, 1.0, 2.0, 'USD', 0, NULL)",
+        )
+        .bind(&preserved_model.model_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let preserved_before = preserved_table_counts(&store).await;
+        let records = [
+            (
+                "retired-fault-error",
+                "error",
+                Some("provider"),
+                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
+            ),
+            (
+                "retired-fault-garbage",
+                "error",
+                Some("internal"),
+                Some("protocol error: provider fault drill: fixture malformed stream"),
+            ),
+            ("kept-fault-cancelled", "cancelled", None, None),
+            ("kept-fault-completed", "completed", None, None),
+            (
+                "kept-real-provider-error",
+                "error",
+                Some("provider"),
+                Some("provider error: HTTP 503: upstream unavailable"),
+            ),
+            (
+                "kept-misclassified-fault-message",
+                "error",
+                Some("provider"),
+                Some("protocol error: provider fault drill: fixture malformed stream"),
+            ),
+            (
+                "kept-embedded-fault-message",
+                "error",
+                Some("provider"),
+                Some(
+                    "provider error: upstream echoed provider error: provider fault drill HTTP 503",
+                ),
+            ),
+            (
+                "kept-fault-message-without-provider-display",
+                "error",
+                Some("provider"),
+                Some("provider fault drill HTTP 503: fixture custom message"),
+            ),
+            (
+                "kept-protocol-fault-wrong-kind",
+                "error",
+                Some("internal"),
+                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
+            ),
+            (
+                "kept-fault-message-wrong-status",
+                "completed",
+                Some("provider"),
+                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
+            ),
+            (
+                "kept-stall-idle-timeout",
+                "error",
+                Some("provider"),
+                Some("provider error: provider stream idle timeout: no events received for 30 seconds (0 minutes)"),
+            ),
+            (
+                "kept-connectivity-test-timeout",
+                "error",
+                Some("timeout"),
+                Some("model connectivity test timed out after 45 seconds"),
+            ),
+            (
+                "kept-fault-interrupted",
+                "interrupted",
+                Some("provider"),
+                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
+            ),
+            (
+                "kept-fault-message-case",
+                "error",
+                Some("provider"),
+                Some("Provider error: provider fault drill HTTP 503: fixture uppercase display"),
+            ),
+            (
+                "kept-fault-kind-case",
+                "error",
+                Some("Provider"),
+                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
+            ),
+            (
+                "kept-fault-missing-space",
+                "error",
+                Some("provider"),
+                Some("provider error: provider fault drill HTTP503: fixture missing delimiter"),
+            ),
+            (
+                "kept-protocol-fault-missing-space",
+                "error",
+                Some("internal"),
+                Some("protocol error: provider fault drill:fixture missing delimiter"),
+            ),
+        ];
+        for (id, status, error_kind, error_message) in records {
+            let record = call(
+                id,
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            );
+            store.start_llm_call(&record).await.unwrap();
+            store
+                .record_llm_request(
+                    &record.call_id,
+                    &json!({"authorization": "secret"}),
+                    &json!({"messages": ["secret"]}),
+                    true,
+                )
+                .await
+                .unwrap();
+            store
+                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                .await
+                .unwrap();
+            store
+                .finish_llm_call(id, status, None, 1, error_kind, error_message)
+                .await
+                .unwrap();
+        }
+        let running = call(
+            "kept-fault-running",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        store.start_llm_call(&running).await.unwrap();
+        store
+            .record_llm_request(
+                &running.call_id,
+                &json!({"authorization": "secret"}),
+                &json!({"messages": ["secret"]}),
+                true,
+            )
+            .await
+            .unwrap();
+        store
+            .record_llm_chunk(&running.call_id, 0, 1, b"chunk", true)
+            .await
+            .unwrap();
+        store
+            .record_llm_usage(
+                "kept-fault-completed",
+                Usage {
+                    input_tokens: Some(10),
+                    output_tokens: Some(5),
+                    total_tokens: Some(15),
+                    ..Usage::default()
+                },
+            )
+            .await
+            .unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(
+            report,
+            CleanupReport {
+                settings_removed: 0,
+                settings_reset: 0,
+                calls_removed: 2,
+                prices_removed: 0,
+                files_removed: 0,
+                external_items_removed: 0,
+                failures: 0,
+            }
+        );
+        let kept = [
+            "kept-connectivity-test-timeout",
+            "kept-embedded-fault-message",
+            "kept-fault-cancelled",
+            "kept-fault-completed",
+            "kept-fault-interrupted",
+            "kept-fault-kind-case",
+            "kept-fault-message-case",
+            "kept-fault-message-without-provider-display",
+            "kept-fault-message-wrong-status",
+            "kept-fault-missing-space",
+            "kept-fault-running",
+            "kept-misclassified-fault-message",
+            "kept-protocol-fault-missing-space",
+            "kept-protocol-fault-wrong-kind",
+            "kept-real-provider-error",
+            "kept-stall-idle-timeout",
+        ];
+        assert_eq!(calls_after(&store).await, kept);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, kept, "unexpected {table} rows");
+        }
+        assert_eq!(preserved_table_counts(&store).await, preserved_before);
+        assert_eq!(
+            store
+                .model(&preserved_model.model_hash)
+                .await
+                .unwrap()
+                .expect("preserved model must remain")
+                .model_id,
+            preserved_model.model_id
+        );
+        let prices: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM model_prices WHERE provider_url = ? AND model_id = ?",
+        )
+        .bind("https://api.example.com/v1/responses")
+        .bind(&preserved_model.model_id)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(prices, 1);
+        let usage = sqlx::query(
+            "SELECT input_tokens, output_tokens, total_tokens FROM llm_calls WHERE call_id = ?",
+        )
+        .bind("kept-fault-completed")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(usage.get::<Option<i64>, _>("input_tokens"), Some(10));
+        assert_eq!(usage.get::<Option<i64>, _>("output_tokens"), Some(5));
+        assert_eq!(usage.get::<Option<i64>, _>("total_tokens"), Some(15));
+        assert_eq!(
+            setting(&store, "llm_detailed_logging").await.as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            store
+                .load_checkpoint_messages(checkpoint)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let second = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(second, CleanupReport::default());
+        assert_eq!(calls_after(&store).await, kept);
+        assert_eq!(preserved_table_counts(&store).await, preserved_before);
     }
 
     #[tokio::test]

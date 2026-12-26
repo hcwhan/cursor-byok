@@ -18,7 +18,6 @@ import { count, ms, percent } from "../../shared/utils/measurements";
 import { PageContent } from "../../shell/layout/PageContent";
 import { PageActions } from "../../shell/PageActions";
 import { callErrorLabel } from "../calls/callDiagnostics";
-import { modeLabel } from "../models/FaultPanel";
 import ui from "../../styles/Operator.module.scss";
 
 function uptime(ms: number) {
@@ -65,7 +64,6 @@ export function SnapshotPage() {
                   <div className={ui.spread}>
                     <div className={ui.row}>
                       <StatusBadge tone="success">{t("服务在线")}</StatusBadge>
-                      {!service.active_fault_rules && <StatusBadge>{t("没有活动演练")}</StatusBadge>}
                       <span>v{data.version}</span>
                     </div>
                     <time className={ui.caption} dateTime={new Date(data.generated_at_ms).toISOString()}>
@@ -74,12 +72,6 @@ export function SnapshotPage() {
                       })}
                     </time>
                   </div>
-                  {service.active_fault_rules > 0 && (
-                    <div className={ui.warning}>
-                      <strong>{t("有 {count} 条活动故障规则", { count: service.active_fault_rules })}</strong>
-                      <TextButton onClick={() => navigate("/harness/cursor?panel=faults")}>{t("管理演练")}</TextButton>
-                    </div>
-                  )}
                   <div className={ui.stats}>
                     <StatCard
                       label={t("服务运行时间")}
@@ -128,7 +120,6 @@ export function SnapshotPage() {
                           <div className={ui.stack}>
                             <strong>{p.display_name}</strong>
                             <small>{p.group_name || p.provider_type}</small>
-                            {p.fault_mode && <StatusBadge tone="warn">{modeLabel(p.fault_mode)}</StatusBadge>}
                           </div>
                         ),
                       },

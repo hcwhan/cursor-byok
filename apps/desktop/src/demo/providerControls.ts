@@ -1,5 +1,5 @@
-//! Keeps demo provider order, switching presets, and fault drills in memory.
-import type { FaultInput, FaultRule, Model, PresetInput, Presets, ProviderPreset } from "../shared/api";
+//! Keeps demo provider order and switching presets in memory.
+import type { Model, PresetInput, Presets, ProviderPreset } from "../shared/api";
 import { type DemoRoutes, fail } from "./router.ts";
 
 export function providerControls(models: () => Model[], reorder: (ids: string[]) => string[]) {
@@ -46,8 +46,6 @@ export function providerControls(models: () => Model[], reorder: (ids: string[])
       globalThis.localStorage?.setItem(storageKey, JSON.stringify(state));
     } catch { /* In-memory editing still works. */ }
   };
-  const faults = new Map<string, FaultRule>();
-  const rules = () => ({ rules: [...faults.values()] });
   const exists = (hash: string) => models().some((m) => m.model_hash === hash);
   const preset = (id: string) => state.presets.find((p) => p.id === id) ?? fail(404, t("预设不存在"));
   const save = (body: unknown, id?: string) => {
@@ -87,39 +85,11 @@ export function providerControls(models: () => Model[], reorder: (ids: string[])
       persist();
       return { ...state, applied_model_hashes };
     },
-    "GET /provider/faults": rules,
-    "PUT /provider/faults": ({ body }) => {
-      const r = body as FaultInput;
-      if (
-        !exists(r.model_hash) || !["error", "timeout", "stall", "garbage"].includes(r.mode) ||
-        !Number.isSafeInteger(r.after_ms) || r.after_ms < 0 ||
-        (r.mode === "error" && (!Number.isInteger(r.status_code) || r.status_code! < 400 || r.status_code! > 599))
-      ) fail(400, t("故障规则无效"));
-      faults.set(r.model_hash, { ...r, message: r.message?.trim() || null, hit_count: 0 });
-      return rules();
-    },
-    "DELETE /provider/faults/:id": ({ args: [id] }) => {
-      faults.delete(id);
-      return rules();
-    },
-    "POST /provider/faults/clear": () => {
-      faults.clear();
-      return rules();
-    },
   };
   return {
     routes,
-    rules,
     presets: state,
-    test(hash: string) {
-      const rule = faults.get(hash);
-      if (rule) {
-        rule.hit_count++;
-        fail(
-          rule.mode === "error" ? rule.status_code ?? 503 : 503,
-          rule.message || t("模拟故障：{mode}", { mode: rule.mode }),
-        );
-      }
+    test() {
       return {
         duration_ms: 1284,
         first_valid_response_ms: 418,

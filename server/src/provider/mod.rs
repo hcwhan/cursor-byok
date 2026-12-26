@@ -28,7 +28,6 @@ mod anthropic;
 mod attempt;
 mod compat;
 mod event;
-pub mod fault;
 mod normalize;
 mod openai_chat;
 mod openai_responses;

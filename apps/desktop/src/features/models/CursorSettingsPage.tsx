@@ -335,7 +335,7 @@ export function CursorSettingsPage() {
   </TooltipTrigger>;
 
   return <>
-    <ProviderWorkbench models={models} targets={testTargets}/>
+    <ProviderWorkbench models={models}/>
     <PageActions position="left">
       <div className={styles.takeoverActions}>
         <span className={styles.switchGroup}>

@@ -40,17 +40,6 @@
   font-size: type.$font-size-base;
   font-weight: 600;
 }
-.warning {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--oa-space-2);
-  padding: var(--oa-space-2) var(--oa-space-3);
-  border-inline-start: 3px solid var(--oa-warn);
-  background: var(--oa-badge-warn);
-  border-radius: 4px;
-}
 .error {
   color: var(--oa-danger);
   overflow-wrap: anywhere;

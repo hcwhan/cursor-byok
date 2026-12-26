@@ -13,10 +13,8 @@ use crate::{
 };
 
 use super::{
-    fault::{FaultMode, FaultRegistry},
-    normalize::NormalizedProvider,
-    AnthropicProvider, CallRecorder, OpenAiChatProvider, OpenAiResponsesProvider, Provider,
-    ProviderStream,
+    normalize::NormalizedProvider, AnthropicProvider, CallRecorder, OpenAiChatProvider,
+    OpenAiResponsesProvider, Provider, ProviderStream,
 };
 
 pub struct ProviderRouter {
@@ -24,7 +22,6 @@ pub struct ProviderRouter {
     clients: crate::network::NetworkClients,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
-    faults: FaultRegistry,
 }
 
 impl ProviderRouter {
@@ -39,13 +36,7 @@ impl ProviderRouter {
             clients,
             request_timeout,
             stream_idle_timeout,
-            faults: FaultRegistry::default(),
         }
-    }
-
-    pub fn with_faults(mut self, faults: FaultRegistry) -> Self {
-        self.faults = faults;
-        self
     }
 }
 
@@ -59,13 +50,11 @@ impl Provider for ProviderRouter {
         let clients = self.clients.clone();
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
-        let faults = self.faults.clone();
         Box::pin(try_stream! {
             if cancellation.is_cancelled() {
                 return;
             }
             let selected = invocation.request.model.model_id.clone();
-            let fault = faults.lookup(&selected);
             let mut routed = invocation.clone();
             let model = store.configured_model(&selected).await?.ok_or_else(|| Error::Provider(format!("unknown model: {selected}")))?;
             let provider_type = model.provider_type();
@@ -78,32 +67,27 @@ impl Provider for ProviderRouter {
                 super::request_template::render_json_strings(
                     model.extra_params(),
                     &invocation.conversation_id,
-                );
+            );
             routed.request.model.model_id = model.model_id.clone();
             let recorder = start_recorder(&store, &routed, &model.model_hash, &model.display_name, provider_type, &request_url, &model.model_id).await?;
             let _cancel_on_drop = recorder.cancel_on_drop();
-            let mut stream = if let Some(stream) = fault.as_ref().and_then(|rule| {
-                rule.substitute(&recorder, &invocation.call_id, &cancellation)
-            }) {
-                stream
-            } else {
-                let config = ProviderConfig {
-                    kind: provider_kind(provider_type),
-                    request_url,
-                    api_key: model.api_key.clone(),
-                    custom_headers: routed_request_headers(&model, &invocation.conversation_id)?,
-                    max_output_tokens: model.max_output_tokens(),
-                    request_timeout,
-                };
-                let client = match clients.provider_client(request_timeout).await {
-                    Ok(client) => client,
-                    Err(error) => {
-                        recorder.failed(&error).await?;
-                        Err(error)?
-                    }
-                };
-                build_observed(&config, recorder.clone(), client)?.stream(routed, cancellation.clone())
+            let config = ProviderConfig {
+                kind: provider_kind(provider_type),
+                request_url,
+                api_key: model.api_key.clone(),
+                custom_headers: routed_request_headers(&model, &invocation.conversation_id)?,
+                max_output_tokens: model.max_output_tokens(),
+                request_timeout,
             };
+            let client = match clients.provider_client(request_timeout).await {
+                Ok(client) => client,
+                Err(error) => {
+                    recorder.failed(&error).await?;
+                    Err(error)?
+                }
+            };
+            let mut stream =
+                build_observed(&config, recorder.clone(), client)?.stream(routed, cancellation.clone());
 
             let stream_started = std::time::Instant::now();
             tracing::debug!(
@@ -115,19 +99,7 @@ impl Provider for ProviderRouter {
             let mut last_event_time = std::time::Instant::now();
             let mut event_count: u64 = 0;
             loop {
-                let event = match if fault.as_ref().is_some_and(|rule| rule.mode() != FaultMode::Stall) {
-                    // Synthetic streams own their clock. In particular, timeout drills
-                    // stay pending until the caller cancels, not until the idle watchdog.
-                    Ok(stream.next().await)
-                } else if fault.is_some() {
-                    tokio::select! {
-                        biased;
-                        _ = cancellation.cancelled() => Ok(None),
-                        event = next_provider_event(&mut stream, stream_idle_timeout) => event,
-                    }
-                } else {
-                    next_provider_event(&mut stream, stream_idle_timeout).await
-                } {
+                let event = match next_provider_event(&mut stream, stream_idle_timeout).await {
                     Ok(Some(event)) => event,
                     Ok(None) => break,
                     Err(_) => {
@@ -143,11 +115,6 @@ impl Provider for ProviderRouter {
                         Err(error)
                     }
                 };
-                if let Some(rule) = fault.as_ref() {
-                    if !rule.before_event(&cancellation).await {
-                        break;
-                    }
-                }
                 let now = std::time::Instant::now();
                 let gap_ms = now.duration_since(last_event_time).as_millis() as u64;
                 let elapsed_ms = now.duration_since(stream_started).as_millis() as u64;

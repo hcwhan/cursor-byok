@@ -1,6 +1,4 @@
 //! Reports a local, secret-free operational snapshot without loading call bodies.
-use std::collections::BTreeMap;
-
 use axum::{extract::State, http::header, response::IntoResponse, Json};
 use serde_json::{json, Value};
 
@@ -39,12 +37,6 @@ impl ControlService {
             self.store.detailed_logging(),
             self.diagnostic_secrets(),
         )?;
-        let rules = self.faults.list();
-        let modes = rules
-            .iter()
-            .map(|rule| (rule.model_hash.as_str(), rule.mode))
-            .collect::<BTreeMap<_, _>>();
-
         // Old detailed logs can contain keys that are no longer configured.
         for error in &activity.top_errors_24h {
             if let Some(headers) = &error.headers_json {
@@ -71,13 +63,11 @@ impl ControlService {
             .into_iter()
             .map(|model| {
                 let metrics = window.remove(&model.hash).unwrap_or_default();
-                let mode = modes.get(model.hash.as_str());
                 json!({
                     "model_hash": redactor.redact(&model.hash, false),
                     "display_name": redact_diagnostic_text(&model.name, &redactor),
                     "provider_type": redact_diagnostic_text(&model.provider_type, &redactor),
                     "group_name": model.group_name.map(|name| redact_diagnostic_text(&name, &redactor)),
-                    "fault_mode": mode,
                     "calls_24h": metrics.calls_24h,
                     "success_rate_24h": metrics.success_rate_24h,
                     "p50_ttft_ms_24h": metrics.p50_ttft_ms_24h,
@@ -93,7 +83,6 @@ impl ControlService {
             "version": redactor.redact(&self.app_version, false),
             "service": {
                 "uptime_ms": now.saturating_sub(self.started_at_ms).max(0),
-                "active_fault_rules": rules.len(),
                 "trace_dropped_events": trace_dropped_events(),
             },
             "providers": providers,

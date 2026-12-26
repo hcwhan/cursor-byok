@@ -12,14 +12,11 @@ import { Modal } from "./Modal";
 import { Button } from "./Button";
 import { TextInput } from "./FormControls";
 import { EmptyState } from "./EmptyState";
-import { StatusBadge } from "./StatusBadge";
 import { useMessage } from "./message";
 import styles from "./CommandPalette.module.scss";
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
-  const revision = useOperatorRevision(), navigate = useNavigate();
-  const faults = useResource("global-faults", api.faults, revision, 10000);
   const dialogId = useId();
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
@@ -33,18 +30,8 @@ export function CommandPalette() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, [open]);
-  const n = faults.data?.rules.length ?? 0;
   return (
     <>
-      {(n > 0 || faults.error) && (
-        <button
-          type="button"
-          className={styles.lamp}
-          onClick={() => navigate("/harness/cursor?panel=faults")}
-        >
-          <StatusBadge tone="warn">{faults.error ? t("演练状态未知") : t("演练中：{count}", { count: n })}</StatusBadge>
-        </button>
-      )}
       <Button
         size="small"
         className={styles.trigger}
@@ -85,10 +72,6 @@ function PaletteDialog({ id, onClose }: { id: string; onClose: () => void }) {
         await appStore.refresh();
         refreshOperatorViews();
         if (appStore.getSnapshot().error) throw new Error(appStore.getSnapshot().error!);
-      },
-      clearFaults: async () => {
-        await publishOperatorChange(api.clearFaults());
-        notify(t("已清除全部演练"));
       },
       activate: async (preset) => {
         await publishOperatorChange(api.activatePreset(preset));

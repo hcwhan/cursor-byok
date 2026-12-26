@@ -1,4 +1,4 @@
-//! Exposes preset and drill commands in the model page header, including its selected preset.
+//! Exposes preset commands in the model page header, including its selected preset.
 import { useSearchParams } from "react-router-dom";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { api, type Model } from "../../shared/api";
@@ -7,10 +7,9 @@ import { useResource } from "../../shared/store/useResource";
 import { Button } from "../../shared/ui/Button";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { PageActions } from "../../shell/PageActions";
-import { type DrillTarget, FaultPanel } from "./FaultPanel";
 import { PresetsPanel } from "./PresetsPanel";
 
-export function ProviderWorkbench({ models, targets }: { models: Model[]; targets: DrillTarget[] }) {
+export function ProviderWorkbench({ models }: { models: Model[] }) {
   const { active } = useKeepAliveContext();
   const [params, setParams] = useSearchParams();
   const list = useResource(active ? "model-presets" : null, api.presets, useOperatorRevision());
@@ -30,10 +29,8 @@ export function ProviderWorkbench({ models, targets }: { models: Model[]; target
           {t("供应商预设")}
           {selected && <StatusBadge tone="success">{selected.name}</StatusBadge>}
         </Button>
-        <Button size="small" aria-haspopup="dialog" onClick={() => show("faults")}>{t("故障演练")}</Button>
       </PageActions>
       {active && panel === "presets" && <PresetsPanel models={models} onClose={() => show(null)} />}
-      {active && panel === "faults" && <FaultPanel models={targets} onClose={() => show(null)} />}
     </>
   );
 }

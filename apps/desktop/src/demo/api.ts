@@ -259,7 +259,7 @@ export function installDemoApi() {
     "PUT /models/:id": ({args:[id],body}) => setModel(body as ModelInput,models.find(m=>m.model_hash===id) ?? fail(404,t("暂无数据"))),
     "DELETE /models/:id": ({args:[id]}) => { const index=models.findIndex(m=>m.model_hash===id); if(index<0) fail(404,t("暂无数据")); models.splice(index,1); },
     "POST /models/discover": () => ({models:models.map(m=>m.model_id)}),
-    "POST /models/:hash/test/:test": ({args:[hash]}) => controls.test(hash),
+    "POST /models/:hash/test/:test": () => controls.test(),
     "DELETE /models/:hash/test/:test": () => undefined,
     "GET /llm-calls": ({query}) => filteredCalls(query),
     "GET /llm-calls/summary": ({query}) => callSummaryDemo(query),
@@ -275,7 +275,7 @@ export function installDemoApi() {
         })),redacted:true};
       return Response.json(pack,{headers:{"Content-Disposition":`attachment; filename="diagnostic-${id.replace(/[^\w-]/g,"_")}.json"`}});
     },
-    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.rules().rules,controls.presets,{
+    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.presets,{
       detailed_logging:observability.get().detailed},FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,

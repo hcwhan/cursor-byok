@@ -35,7 +35,6 @@ export function moveSelection(index: number, direction: 1 | -1, count: number) {
 type CommandContext = {
   navigate: (to: string) => void;
   refresh: () => Promise<void>;
-  clearFaults: () => Promise<void>;
   activate: (id: string) => Promise<void>;
   presets: { id: string; name: string }[];
   activePreset: string | null;
@@ -57,7 +56,6 @@ export function createCommands(ctx: CommandContext): Command[] {
   return [
     ...pages.map(([path, label, keywords]) => ({ id: path, label, keywords, run: () => ctx.navigate(path) })),
     { id: "refresh", label: t("刷新总览"), keywords: "refresh overview", run: ctx.refresh },
-    { id: "clear-drills", label: t("清除全部演练"), keywords: "clear faults drills", run: ctx.clearFaults },
     ...ctx.presets.filter((p) => p.id !== ctx.activePreset).map((p) => ({
       id: "preset:" + p.id,
       label: t("激活预设：{name}", { name: p.name }),

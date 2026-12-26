@@ -1,5 +1,5 @@
 //! Derives flame, cost and snapshot fixtures from the same call records viewed on the Calls page.
-import type { CallFlame, ConversationCost, FaultRule, LlmCall, Model, ModelPrice, Presets, Snapshot } from "../shared/api";
+import type { CallFlame, ConversationCost, LlmCall, Model, ModelPrice, Presets, Snapshot } from "../shared/api";
 import { callTokens } from "../features/calls/callMetrics.ts";
 
 type Pricing = (call: LlmCall) => ModelPrice | undefined;
@@ -156,7 +156,6 @@ export function snapshot(
   now: number,
   models: Model[],
   calls: LlmCall[],
-  faults: FaultRule[],
   presets: Presets,
   gates: Snapshot["gates"],
   started: number,
@@ -169,7 +168,6 @@ export function snapshot(
     version: "1.2.0",
     service: {
       uptime_ms: now - started,
-      active_fault_rules: faults.length,
       trace_dropped_events: 0,
     },
     providers: models.map((m) => {
@@ -179,7 +177,6 @@ export function snapshot(
         display_name: m.display_name,
         group_name: m.group_name,
         provider_type: m.type,
-        fault_mode: faults.find((f) => f.model_hash === m.model_hash)?.mode ?? null,
         calls_24h: rows.length,
         success_rate_24h: ratio(rows.filter((c) => c.status === "completed").length, rows.length),
         p50_ttft_ms_24h: percentile(rows, .5),

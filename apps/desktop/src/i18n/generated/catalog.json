@@ -22,7 +22,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 215,
+          "line": 206,
           "column": 22
         }
       ]
@@ -208,7 +208,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 171,
+          "line": 162,
           "column": 32
         }
       ]
@@ -232,7 +232,7 @@
       "refs": [
         {
           "file": "demo/providerControls.ts",
-          "line": 52,
+          "line": 50,
           "column": 86
         }
       ]
@@ -667,7 +667,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 147,
+          "line": 138,
           "column": 32
         }
       ]
@@ -703,7 +703,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 42,
+          "line": 41,
           "column": 14
         }
       ]
@@ -783,18 +783,6 @@
         }
       ]
     },
-    "18045b8c40f135cd": {
-      "source": "延迟",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 127,
-          "column": 26
-        }
-      ]
-    },
     "1813d362a82fd437": {
       "source": "最大化窗口",
       "kind": "text",
@@ -866,7 +854,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 93,
+          "line": 85,
           "column": 28
         }
       ]
@@ -878,7 +866,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 176,
+          "line": 167,
           "column": 32
         }
       ]
@@ -1059,18 +1047,6 @@
         }
       ]
     },
-    "1d3be4605d9df992": {
-      "source": "管理演练",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 80,
-          "column": 93
-        }
-      ]
-    },
     "1ded6559f626109d": {
       "source": "缓存读取",
       "kind": "text",
@@ -1190,12 +1166,12 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 201,
+          "line": 192,
           "column": 28
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 205,
+          "line": 196,
           "column": 32
         }
       ]
@@ -1306,7 +1282,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 27,
+          "line": 26,
           "column": 10
         }
       ]
@@ -1378,12 +1354,12 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 164,
+          "line": 155,
           "column": 28
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 169,
+          "line": 160,
           "column": 32
         }
       ]
@@ -1498,18 +1474,6 @@
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 62,
           "column": 14
-        }
-      ]
-    },
-    "2aeaec0b0ccc89c0": {
-      "source": "HTTP 状态码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 98,
-          "column": 31
         }
       ]
     },
@@ -1760,7 +1724,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 85,
+          "line": 77,
           "column": 30
         }
       ]
@@ -1887,7 +1851,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 56,
+          "line": 43,
           "column": 21
         }
       ]
@@ -1954,18 +1918,6 @@
           "file": "features/models/ProviderPage.tsx",
           "line": 89,
           "column": 32
-        }
-      ]
-    },
-    "38e08e6cdbda1679": {
-      "source": "应用故障规则",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 72,
-          "column": 20
         }
       ]
     },
@@ -2094,23 +2046,6 @@
         }
       ]
     },
-    "3a77f391b77a79c4": {
-      "source": "故障演练",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 58,
-          "column": 14
-        },
-        {
-          "file": "features/models/ProviderWorkbench.tsx",
-          "line": 33,
-          "column": 85
-        }
-      ]
-    },
     "3b67824289b5fa1e": {
       "source": "已隐藏 Dock 栏图标",
       "kind": "text",
@@ -2137,18 +2072,6 @@
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 85,
           "column": 20
-        }
-      ]
-    },
-    "3ce4972a8598de6f": {
-      "source": "延迟（毫秒）",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 94,
-          "column": 29
         }
       ]
     },
@@ -2254,11 +2177,6 @@
           "column": 80
         },
         {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 60,
-          "column": 19
-        },
-        {
           "file": "features/models/PresetsPanel.tsx",
           "line": 49,
           "column": 47
@@ -2275,7 +2193,7 @@
         },
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 136,
+          "line": 119,
           "column": 111
         }
       ]
@@ -2338,20 +2256,6 @@
         }
       ]
     },
-    "44cdace20e3ea610": {
-      "source": "有 {count} 条活动故障规则",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 79,
-          "column": 32
-        }
-      ]
-    },
     "454fb0c7b8a51dbe": {
       "source": "追踪丢帧",
       "kind": "text",
@@ -2359,7 +2263,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 106,
+          "line": 98,
           "column": 30
         }
       ]
@@ -2371,7 +2275,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 140,
+          "line": 123,
           "column": 23
         }
       ]
@@ -2399,7 +2303,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 108,
+          "line": 100,
           "column": 31
         }
       ]
@@ -2435,7 +2339,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 137,
+          "line": 128,
           "column": 32
         }
       ]
@@ -2583,23 +2487,6 @@
         }
       ]
     },
-    "4aaa3f3a36fb6c4a": {
-      "source": "清除全部演练",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 67,
-          "column": 12
-        },
-        {
-          "file": "shared/commands/registry.ts",
-          "line": 60,
-          "column": 34
-        }
-      ]
-    },
     "4b38b6fe7fc1580d": {
       "source": "搜索调用记录：{query}",
       "kind": "template",
@@ -2609,7 +2496,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 102,
+          "line": 85,
           "column": 42
         }
       ]
@@ -2633,17 +2520,17 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 55,
+          "line": 42,
           "column": 16
         },
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 59,
+          "line": 46,
           "column": 16
         },
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 136,
+          "line": 119,
           "column": 58
         }
       ]
@@ -2723,20 +2610,6 @@
           "file": "features/calls/CallFlamePanel.tsx",
           "line": 166,
           "column": 26
-        }
-      ]
-    },
-    "4f9eb10a5ce56bc5": {
-      "source": "模拟故障：{mode}",
-      "kind": "template",
-      "placeholders": [
-        "mode"
-      ],
-      "refs": [
-        {
-          "file": "demo/providerControls.ts",
-          "line": 120,
-          "column": 27
         }
       ]
     },
@@ -2981,7 +2854,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 175,
+          "line": 158,
           "column": 33
         }
       ]
@@ -3029,18 +2902,6 @@
           "file": "features/models/PresetsPanel.tsx",
           "line": 49,
           "column": 37
-        }
-      ]
-    },
-    "586abc1b9aefef97": {
-      "source": "故障规则无效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/providerControls.ts",
-          "line": 97,
-          "column": 19
         }
       ]
     },
@@ -3140,7 +3001,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 167,
+          "line": 158,
           "column": 28
         }
       ]
@@ -3321,7 +3182,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 207,
+          "line": 198,
           "column": 32
         }
       ]
@@ -3362,7 +3223,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 472,
+          "line": 468,
           "column": 43
         }
       ]
@@ -3453,7 +3314,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 59,
+          "line": 58,
           "column": 29
         }
       ]
@@ -3465,7 +3326,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 209,
+          "line": 200,
           "column": 95
         }
       ]
@@ -3523,7 +3384,7 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 55,
+          "line": 54,
           "column": 19
         },
         {
@@ -3552,7 +3413,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 98,
+          "line": 90,
           "column": 30
         }
       ]
@@ -3644,7 +3505,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 50,
+          "line": 49,
           "column": 76
         }
       ]
@@ -3656,25 +3517,8 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 199,
+          "line": 182,
           "column": 33
-        }
-      ]
-    },
-    "6e9d3e703a80ac5c": {
-      "source": "没有活动演练",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 112,
-          "column": 22
-        },
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 68,
-          "column": 69
         }
       ]
     },
@@ -3687,18 +3531,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 129,
           "column": 138
-        }
-      ]
-    },
-    "700a73a9d76aeafc": {
-      "source": "活动演练",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 109,
-          "column": 22
         }
       ]
     },
@@ -3761,7 +3593,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 72,
+          "line": 70,
           "column": 24
         }
       ]
@@ -3785,7 +3617,7 @@
       "refs": [
         {
           "file": "demo/providerControls.ts",
-          "line": 84,
+          "line": 82,
           "column": 46
         },
         {
@@ -3968,7 +3800,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 468,
+          "line": 464,
           "column": 43
         }
       ]
@@ -3992,20 +3824,8 @@
       "refs": [
         {
           "file": "demo/providerControls.ts",
-          "line": 58,
+          "line": 56,
           "column": 17
-        }
-      ]
-    },
-    "7b19bd684bc43bad": {
-      "source": "已清除全部演练",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shared/ui/CommandPalette.tsx",
-          "line": 91,
-          "column": 16
         }
       ]
     },
@@ -4214,12 +4034,12 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 56,
+          "line": 55,
           "column": 16
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 52,
+          "line": 51,
           "column": 19
         },
         {
@@ -4352,7 +4172,7 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 54,
+          "line": 53,
           "column": 16
         },
         {
@@ -4446,7 +4266,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 209,
+          "line": 200,
           "column": 84
         }
       ]
@@ -4499,33 +4319,6 @@
           "file": "features/calls/callDiagnostics.ts",
           "line": 16,
           "column": 28
-        },
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 24,
-          "column": 14
-        }
-      ]
-    },
-    "8b84bdc58f645b96": {
-      "source": "故障类型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 86,
-          "column": 29
-        },
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 88,
-          "column": 26
-        },
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 119,
-          "column": 26
         }
       ]
     },
@@ -4538,7 +4331,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 63,
+          "line": 61,
           "column": 14
         }
       ]
@@ -4586,7 +4379,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 121,
+          "line": 113,
           "column": 28
         }
       ]
@@ -4660,7 +4453,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 50,
+          "line": 49,
           "column": 11
         },
         {
@@ -5305,18 +5098,6 @@
         }
       ]
     },
-    "a49970c6f38d9637": {
-      "source": "自定义错误消息（可选）",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 103,
-          "column": 27
-        }
-      ]
-    },
     "a49ffd73bc85333d": {
       "source": "平均",
       "kind": "text",
@@ -5548,7 +5329,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 166,
+          "line": 149,
           "column": 53
         }
       ]
@@ -5604,7 +5385,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 135,
+          "line": 126,
           "column": 32
         }
       ]
@@ -5864,28 +5645,6 @@
         }
       ]
     },
-    "b5031b28c814b42a": {
-      "source": "目标模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 78,
-          "column": 29
-        },
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 80,
-          "column": 26
-        },
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 115,
-          "column": 26
-        }
-      ]
-    },
     "b5cadf1628bcf6a5": {
       "source": "{currency} 费用：{amount}",
       "kind": "template",
@@ -5930,7 +5689,7 @@
         },
         {
           "file": "features/models/ProviderWorkbench.tsx",
-          "line": 30,
+          "line": 29,
           "column": 12
         }
       ]
@@ -6180,18 +5939,6 @@
         }
       ]
     },
-    "bce2377283c2455a": {
-      "source": "清除",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 140,
-          "column": 24
-        }
-      ]
-    },
     "be09c6d3fd137ca0": {
       "source": "示例调用",
       "kind": "text",
@@ -6199,7 +5946,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 180,
+          "line": 171,
           "column": 32
         }
       ]
@@ -6296,18 +6043,6 @@
         }
       ]
     },
-    "c133427ba6d0f0d1": {
-      "source": "命中次数",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 129,
-          "column": 26
-        }
-      ]
-    },
     "c13ec17195e8b6b0": {
       "source": "此会话没有工具调用",
       "kind": "text",
@@ -6386,7 +6121,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 100,
+          "line": 92,
           "column": 31
         }
       ]
@@ -6729,7 +6464,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 31,
+          "line": 30,
           "column": 6
         }
       ]
@@ -6893,7 +6628,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 26,
+          "line": 25,
           "column": 27
         }
       ]
@@ -7028,7 +6763,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 126,
+          "line": 118,
           "column": 32
         }
       ]
@@ -7054,20 +6789,6 @@
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 141,
           "column": 15
-        }
-      ]
-    },
-    "d8ea5d2be0a8253a": {
-      "source": "演练中：{count}",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "shared/ui/CommandPalette.tsx",
-          "line": 45,
-          "column": 66
         }
       ]
     },
@@ -7312,7 +7033,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 96,
+          "line": 79,
           "column": 16
         }
       ]
@@ -7482,7 +7203,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 51,
+          "line": 50,
           "column": 16
         },
         {
@@ -7499,7 +7220,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 146,
+          "line": 129,
           "column": 24
         }
       ]
@@ -7528,7 +7249,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 201,
+          "line": 184,
           "column": 41
         }
       ]
@@ -7566,18 +7287,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 76,
           "column": 74
-        }
-      ]
-    },
-    "e5622612b9ff8c88": {
-      "source": "错误响应",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 22,
-          "column": 14
         }
       ]
     },
@@ -7757,7 +7466,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 149,
+          "line": 140,
           "column": 32
         }
       ]
@@ -7783,18 +7492,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 196,
           "column": 26
-        }
-      ]
-    },
-    "eace2906b816216d": {
-      "source": "演练会影响所选模型的请求。验证完成后请清除；服务重启也会清除规则。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 75,
-          "column": 36
         }
       ]
     },
@@ -7834,11 +7531,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 134,
-          "column": 26
-        },
         {
           "file": "features/models/PresetsPanel.tsx",
           "line": 107,
@@ -7924,18 +7616,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 81,
           "column": 20
-        }
-      ]
-    },
-    "f00bfd1a88c08f1b": {
-      "source": "无效响应",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 28,
-          "column": 14
         }
       ]
     },
@@ -8036,18 +7716,6 @@
         }
       ]
     },
-    "f5089cf4afdc0e87": {
-      "source": "演练状态未知",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shared/ui/CommandPalette.tsx",
-          "line": 45,
-          "column": 52
-        }
-      ]
-    },
     "f53e150dfcf550c5": {
       "source": "缓存读取 {tokens}",
       "kind": "template",
@@ -8136,7 +7804,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 67,
+          "line": 66,
           "column": 52
         }
       ]
@@ -8186,7 +7854,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 89,
+          "line": 81,
           "column": 30
         }
       ]
@@ -8244,7 +7912,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 52,
+          "line": 51,
           "column": 12
         }
       ]
@@ -8341,18 +8009,6 @@
         }
       ]
     },
-    "fd03b252117aaf15": {
-      "source": "响应停滞",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/FaultPanel.tsx",
-          "line": 26,
-          "column": 14
-        }
-      ]
-    },
     "fdc1183b68106c4e": {
       "source": "未激活",
       "kind": "text",
@@ -8360,7 +8016,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 217,
+          "line": 208,
           "column": 64
         }
       ]

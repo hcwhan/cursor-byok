@@ -13,7 +13,7 @@ use crate::{
         transport::TransportRegistry,
     },
     local_app::CursorHarness,
-    provider::{fault::FaultRegistry, ProviderRouter},
+    provider::ProviderRouter,
     search::WebCache,
     store::{cleanup_retired_external_state, RetiredExternalCleanup, Store},
     Result,
@@ -57,16 +57,12 @@ impl App {
         let assets = PromptAssets::embedded()?;
         let compiler = PromptCompiler::new(assets);
         let clients = crate::network::NetworkClients::new(store.clone());
-        let faults = FaultRegistry::default();
-        let provider = std::sync::Arc::new(
-            ProviderRouter::new(
-                store.clone(),
-                clients.clone(),
-                config.provider_request_timeout,
-                config.provider_stream_idle_timeout,
-            )
-            .with_faults(faults.clone()),
-        );
+        let provider = std::sync::Arc::new(ProviderRouter::new(
+            store.clone(),
+            clients.clone(),
+            config.provider_request_timeout,
+            config.provider_stream_idle_timeout,
+        ));
         let registry = TransportRegistry::with_local_rules(
             store.clone(),
             provider.clone(),
@@ -79,8 +75,7 @@ impl App {
             provider,
             clients.clone(),
             config.app_version.clone(),
-        )?
-        .with_faults(faults);
+        )?;
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients)?;
         router = match &config.console {

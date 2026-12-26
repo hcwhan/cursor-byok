@@ -1,7 +1,6 @@
 //! Exposes the local control API.
 mod calls;
 mod diagnostics;
-mod faults;
 mod harness;
 mod model_prices;
 mod models;
@@ -135,18 +134,6 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/models/order", put(models::reorder))
         .route("/__byok-api__/api/overview", get(overview::get))
         .route("/__byok-api__/api/snapshot", get(snapshot::get))
-        .route(
-            "/__byok-api__/api/provider/faults",
-            get(faults::list).put(faults::update),
-        )
-        .route(
-            "/__byok-api__/api/provider/faults/{model_hash}",
-            axum::routing::delete(faults::remove),
-        )
-        .route(
-            "/__byok-api__/api/provider/faults/clear",
-            post(faults::clear),
-        )
         .route(
             "/__byok-api__/api/provider/presets",
             get(presets::list).post(presets::create),

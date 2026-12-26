@@ -13,19 +13,13 @@ use axum::{
 };
 use cursor_server::{
     control::{api_router, ControlService},
-    model::{
-        ModelConfig, ModelInvocation, ModelRequest, ModelSpec, NewLlmCall, PromptSpec,
-        ProviderType, Usage,
-    },
+    model::{ModelConfig, NewLlmCall, ProviderType, Usage},
     network::NetworkClients,
-    provider::{fault::FaultRegistry, ModelEvent, Provider, ProviderRouter},
+    provider::ProviderRouter,
     store::Store,
-    Error,
 };
-use futures_util::StreamExt;
 use serde_json::{json, Value};
 use sqlx::Row;
-use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 const PREFIX: &str = "/__byok-api__/api";
@@ -65,7 +59,6 @@ fn run_in_isolated_home(test: &str) -> bool {
 struct Fixture {
     _directory: tempfile::TempDir,
     store: Store,
-    provider: Arc<ProviderRouter>,
     router: Router,
 }
 
@@ -78,32 +71,26 @@ impl Fixture {
         ))
         .await
         .unwrap();
-        let (provider, router) = self::router(&store);
+        let router = self::router(&store);
         Self {
             _directory: directory,
             store,
-            provider,
             router,
         }
     }
 }
 
-fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
+fn router(store: &Store) -> Router {
     let clients = NetworkClients::new(store.clone());
-    let faults = FaultRegistry::default();
-    let provider = Arc::new(
-        ProviderRouter::new(
-            store.clone(),
-            clients.clone(),
-            Duration::from_secs(2),
-            Duration::from_millis(30),
-        )
-        .with_faults(faults.clone()),
-    );
-    let control = ControlService::new(store.clone(), provider.clone(), clients, VERSION.into())
-        .unwrap()
-        .with_faults(faults);
-    (provider, api_router(control))
+    let provider = Arc::new(ProviderRouter::new(
+        store.clone(),
+        clients.clone(),
+        Duration::from_secs(2),
+        Duration::from_millis(30),
+    ));
+    let control =
+        ControlService::new(store.clone(), provider.clone(), clients, VERSION.into()).unwrap();
+    api_router(control)
 }
 
 async fn send(
@@ -163,23 +150,6 @@ async fn model(store: &Store, name: &str) -> ModelConfig {
     })).unwrap()).await.unwrap()
 }
 
-fn invocation(hash: &str, call_id: &str) -> ModelInvocation {
-    ModelInvocation {
-        call_id: call_id.into(),
-        run_id: "drill-run".into(),
-        conversation_id: "drill".into(),
-        provider_call_index: 0,
-        request: ModelRequest {
-            prompt: PromptSpec {
-                instructions: String::new(),
-                tools: Vec::new(),
-            },
-            model: ModelSpec::new(hash),
-            history: Vec::new(),
-        },
-    }
-}
-
 #[tokio::test]
 async fn every_new_method_is_protected_by_the_same_origin_gate() {
     if !run_in_isolated_home("every_new_method_is_protected_by_the_same_origin_gate") {
@@ -191,10 +161,6 @@ async fn every_new_method_is_protected_by_the_same_origin_gate() {
         (Method::GET, "/llm-calls/call/flame"),
         (Method::GET, "/conversations/conv/cost"),
         (Method::GET, "/conversations/conv/diagnostic-pack"),
-        (Method::GET, "/provider/faults"),
-        (Method::PUT, "/provider/faults"),
-        (Method::DELETE, "/provider/faults/hash"),
-        (Method::POST, "/provider/faults/clear"),
         (Method::GET, "/provider/presets"),
         (Method::POST, "/provider/presets"),
         (Method::PUT, "/provider/presets/id"),
@@ -204,127 +170,6 @@ async fn every_new_method_is_protected_by_the_same_origin_gate() {
         let response = send(&fixture.router, method, path, None, true).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
     }
-}
-
-#[tokio::test]
-async fn fault_edits_share_the_provider_registry_and_restart_clears_it() {
-    if !run_in_isolated_home("fault_edits_share_the_provider_registry_and_restart_clears_it") {
-        return;
-    }
-    let Fixture {
-        _directory,
-        store,
-        provider,
-        router: api,
-    } = Fixture::new().await;
-    let model = model(&store, "faultable").await;
-    let path = "/provider/faults";
-    let put = |mode| {
-        json!({
-            "model_hash": model.model_hash, "mode": mode, "status_code": 429, "after_ms": 0,
-            "message": format!("fixture throttled {SYNTHETIC_KEY}")
-        })
-    };
-    assert_eq!(
-        request(&api, Method::GET, path, None).await,
-        json!({"rules":[]})
-    );
-    json_response(
-        send(
-            &api,
-            Method::PUT,
-            path,
-            Some(json!({
-                "model_hash": model.model_hash, "mode": "error", "status_code": 200
-            })),
-            false,
-        )
-        .await,
-        StatusCode::BAD_REQUEST,
-    )
-    .await;
-    let saved = request(&api, Method::PUT, path, Some(put("error"))).await;
-    assert_eq!(saved["rules"][0]["hit_count"], 0);
-    assert!(!saved.to_string().contains(SYNTHETIC_KEY));
-    let events = provider
-        .stream(
-            invocation(&model.model_hash, "error-call"),
-            CancellationToken::new(),
-        )
-        .collect::<Vec<_>>()
-        .await;
-    assert!(
-        matches!(&events[..], [Err(Error::Provider(text))] if text.contains("429") && text.contains("fixture throttled") && !text.contains(SYNTHETIC_KEY))
-    );
-    assert_eq!(
-        store
-            .llm_call("error-call")
-            .await
-            .unwrap()
-            .unwrap()
-            .http_status,
-        Some(429)
-    );
-
-    request(&api, Method::PUT, path, Some(put("timeout"))).await;
-    let cancellation = CancellationToken::new();
-    let mut stream = provider.stream(
-        invocation(&model.model_hash, "timeout-call"),
-        cancellation.clone(),
-    );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), stream.next())
-            .await
-            .is_err()
-    );
-    cancellation.cancel();
-    assert!(tokio::time::timeout(Duration::from_secs(1), stream.next())
-        .await
-        .unwrap()
-        .is_none());
-    assert_eq!(
-        store
-            .llm_call("timeout-call")
-            .await
-            .unwrap()
-            .unwrap()
-            .status,
-        "cancelled"
-    );
-
-    request(&api, Method::PUT, path, Some(put("garbage"))).await;
-    let events = provider
-        .stream(
-            invocation(&model.model_hash, "garbage-call"),
-            CancellationToken::new(),
-        )
-        .collect::<Vec<_>>()
-        .await;
-    assert!(matches!(events.first(), Some(Ok(ModelEvent::Start { .. }))));
-    assert!(matches!(events.last(), Some(Err(Error::Protocol(_)))));
-    assert_eq!(
-        request(&api, Method::GET, path, None).await["rules"][0]["hit_count"],
-        3
-    );
-
-    let (_, restarted) = self::router(&store);
-    assert_eq!(
-        request(&restarted, Method::GET, path, None).await,
-        json!({"rules":[]})
-    );
-    let removed = request(
-        &api,
-        Method::DELETE,
-        &format!("{path}/{}", model.model_hash),
-        None,
-    )
-    .await;
-    assert_eq!(removed, json!({"rules":[]}));
-    request(&api, Method::PUT, path, Some(put("error"))).await;
-    assert_eq!(
-        request(&api, Method::POST, &format!("{path}/clear"), None).await,
-        json!({"rules":[]})
-    );
 }
 
 #[tokio::test]
@@ -384,7 +229,7 @@ async fn activating_a_preset_moves_its_models_first_and_persists_the_selection()
         expected
     );
 
-    let (_, restarted) = self::router(&store);
+    let restarted = self::router(&store);
     assert_eq!(
         request(&restarted, Method::GET, path, None).await["active_preset_id"],
         id
