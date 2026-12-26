@@ -29,7 +29,6 @@ function uptime(ms: number) {
 function gates(data: Snapshot) {
   return [
     [t("详细模式"), data.gates.detailed_logging],
-    [t("缓存预热"), data.gates.cache_warmup],
   ] as const;
 }
 export function SnapshotPage() {

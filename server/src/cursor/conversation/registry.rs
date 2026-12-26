@@ -28,7 +28,6 @@ pub struct ConversationRegistry {
 pub(crate) struct ConversationDependencies {
     pub store: Store,
     pub provider: Arc<dyn Provider>,
-    pub cache_warmup: crate::run::CacheWarmup,
     pub tool_runtime_factory: crate::cursor::tools::runtime::CursorToolRuntime,
     pub compiler: PromptCompiler,
     pub web_cache: WebCache,
@@ -66,7 +65,6 @@ impl ConversationRegistry {
                 changed: Notify::new(),
                 upstream_retries: UpstreamRetries::default(),
                 dependencies: ConversationDependencies {
-                    cache_warmup: crate::run::CacheWarmup::new(store.clone(), provider.clone()),
                     tool_runtime_factory: Default::default(),
                     store,
                     provider,
@@ -222,7 +220,6 @@ impl ConversationRegistry {
     }
 
     pub async fn shutdown(&self) {
-        self.dependencies().cache_warmup.shutdown();
         let current = std::mem::take(&mut *self.inner.current.lock().await);
         for active in current.into_values() {
             active.handle.cancel();

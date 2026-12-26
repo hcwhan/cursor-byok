@@ -125,10 +125,6 @@ pub fn api_router(service: ControlService) -> Router {
             get(settings::get_vision).put(settings::update_vision),
         )
         .route(
-            "/__byok-api__/api/settings/cache-warmup",
-            get(settings::get_cache_warmup).put(settings::update_cache_warmup),
-        )
-        .route(
             "/__byok-api__/api/settings/local-run",
             get(settings::get_local_run).put(settings::update_local_run),
         )

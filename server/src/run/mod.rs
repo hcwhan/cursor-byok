@@ -1,8 +1,6 @@
 //! Exposes the provider-independent Agent Run loop.
 
-mod cache_warmup;
 mod checkpoint_history;
-pub(crate) use cache_warmup::CacheWarmup;
 mod command;
 mod compaction;
 mod engine;

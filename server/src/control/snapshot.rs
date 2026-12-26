@@ -34,10 +34,9 @@ impl ControlService {
         let mut activity = Store::snapshot_activity(&mut tx, now).await?;
         tx.commit().await?;
 
-        let (presets, detailed_logging, cache_warmup, mut secrets) = tokio::try_join!(
+        let (presets, detailed_logging, mut secrets) = tokio::try_join!(
             self.provider_presets(),
             self.store.detailed_logging(),
-            self.store.cache_warmup_enabled(),
             self.diagnostic_secrets(),
         )?;
         let rules = self.faults.list();
@@ -101,7 +100,6 @@ impl ControlService {
             "activity": activity,
             "gates": {
                 "detailed_logging": detailed_logging,
-                "cache_warmup": cache_warmup,
             },
             "presets": {
                 "active_preset_id": presets.active_preset_id,

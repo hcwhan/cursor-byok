@@ -25,6 +25,7 @@ const RETIRED_SETTING_KEYS: &[&str] = &[
     "remote_relay",
     "semantic_search_enabled",
     "minimal_mode",
+    "cache_warmup_enabled",
 ];
 
 /// Model hash prefixes issued only by the retired channels.
@@ -39,6 +40,9 @@ const RETIRED_PROVIDER_URLS: &[&str] = &["acp://antigravity", "pi://google-ai-ul
 
 /// Call run ids issued only by the retired external API.
 const RETIRED_CALL_RUN_PREFIXES: &[&str] = &["external-api:"];
+
+/// Suffix appended only to replayed cache-warmup calls that share the original run id.
+const CACHE_WARMUP_CALL_SUFFIX: &str = ":cache-warmup";
 
 /// Managed data subtrees owned only by retired features.
 const RETIRED_DATA_DIRS: &[&str] = &[
@@ -271,6 +275,9 @@ fn retired_call_predicate() -> (String, Vec<String>) {
         args.push(prefix.to_owned());
         args.push(prefix.to_owned());
     }
+    clauses.push("substr(call_id, -length(?)) = ?");
+    args.push(CACHE_WARMUP_CALL_SUFFIX.to_owned());
+    args.push(CACHE_WARMUP_CALL_SUFFIX.to_owned());
     (format!("({})", clauses.join(" OR ")), args)
 }
 
@@ -505,6 +512,7 @@ mod tests {
     use super::*;
     use crate::model::{
         CanonicalMessage, CheckpointId, ConversationId, NewLlmCall, Origin, ProviderType, Role,
+        Usage,
     };
 
     fn call(id: &str, model_hash: &str, provider_url: &str) -> NewLlmCall {
@@ -677,6 +685,7 @@ mod tests {
             ),
             ("semantic_search_enabled", json!(true)),
             ("minimal_mode", json!(true)),
+            ("cache_warmup_enabled", json!(true)),
             (
                 "commit_settings",
                 json!({"mode": "model", "model_id": "magpie-AAAA", "prompt": "keep me", "prompt_locale": "zh-CN"}),
@@ -701,6 +710,11 @@ mod tests {
             call("acp-call", "acp-BBBB", "acp://antigravity"),
             call("pi-call", "pi-CCCC", "pi://google-ai-ultra"),
             external_api_call("external-api:retired"),
+            call(
+                "run-warmup:0:cache-warmup",
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            ),
             call(
                 "manual-call",
                 "byok-manual",
@@ -732,9 +746,9 @@ mod tests {
         assert_eq!(
             first,
             CleanupReport {
-                settings_removed: 11,
+                settings_removed: 12,
                 settings_reset: 3,
-                calls_removed: 4,
+                calls_removed: 5,
                 prices_removed: 0,
                 files_removed: RETIRED_DATA_DIRS.len() + RETIRED_MANAGED_FILES.len(),
                 external_items_removed: 0,
@@ -852,7 +866,7 @@ mod tests {
                     "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
                      ON CONFLICT(setting_key) DO NOTHING",
                 )
-                .bind("cache_warmup_enabled")
+                .bind("llm_detailed_logging")
                 .bind("true")
                 .execute(store.pool())
                 .await
@@ -864,7 +878,7 @@ mod tests {
             assert_eq!(report.failures, 0);
             assert_eq!(setting(&store, "minimal_mode").await, None);
             assert_eq!(
-                setting(&store, "cache_warmup_enabled").await.as_deref(),
+                setting(&store, "llm_detailed_logging").await.as_deref(),
                 Some("true")
             );
             assert_eq!(preserved_table_counts(&store).await, preserved_before);
@@ -879,6 +893,195 @@ mod tests {
             );
             assert_eq!(fs::read(data_dir.join("cache/web/entry")).unwrap(), b"kept");
         }
+    }
+
+    #[tokio::test]
+    async fn cache_warmup_setting_and_all_call_statuses_are_removed_while_lookalikes_survive() {
+        let (database, store) = crate::store::testing::temp_store().await;
+        let preserved_checkpoint = seed_preserved_history(&store).await;
+        sqlx::query(
+            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('cache_warmup_enabled', 'true', 0)",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+        let mut main = call(
+            "run-main:0",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        main.run_id = "run-main".into();
+        main.conversation_id = "conversation-main".into();
+        let mut retry = call(
+            "run-main:0:retry-1",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        retry.run_id = "run-main".into();
+        retry.conversation_id = "conversation-main".into();
+        let mut records = vec![(main, true), (retry, true)];
+        let mut kept = vec!["run-main:0".to_owned(), "run-main:0:retry-1".to_owned()];
+        for id in [
+            "run-lookalike:0:cache-warmup-extra",
+            "run-lookalike:0:cache-warmup:tail",
+            "run-lookalike:0:CACHE-WARMUP",
+            "run-lookalike:0:Cache-Warmup",
+            "run-lookalike:0:cache-warmup ",
+            "run-lookalike:0:cachewarmup",
+            "run-lookalike:0:x-cache-warmup",
+            "cache-warmup",
+        ] {
+            let mut lookalike = call(
+                id,
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            );
+            lookalike.conversation_id = "conversation-main".into();
+            records.push((lookalike, true));
+            kept.push(id.to_owned());
+        }
+        kept.sort();
+
+        let mut warmups = Vec::new();
+        for status in [
+            "running",
+            "completed",
+            "error",
+            "failed",
+            "interrupted",
+            "cancelled",
+        ] {
+            let id = if status == "completed" {
+                "run-main:0:cache-warmup".to_owned()
+            } else {
+                format!("run-warmup-{status}:0:cache-warmup")
+            };
+            let mut record = call(
+                &id,
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            );
+            record.run_id = if status == "completed" {
+                "run-main".into()
+            } else {
+                format!("run-warmup-{status}")
+            };
+            record.conversation_id = "conversation-main".into();
+            // A failed replay may have no recorded bodies; cleanup must still remove its call.
+            records.push((record, status != "failed"));
+            warmups.push((id, status));
+        }
+        let mut retry_warmup = call(
+            "run-main:0:retry-1:cache-warmup",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        retry_warmup.run_id = "run-main".into();
+        retry_warmup.conversation_id = "conversation-main".into();
+        records.push((retry_warmup, true));
+        warmups.push(("run-main:0:retry-1:cache-warmup".to_owned(), "completed"));
+
+        for (record, with_bodies) in &records {
+            store.start_llm_call(record).await.unwrap();
+            if *with_bodies {
+                store
+                    .record_llm_request(
+                        &record.call_id,
+                        &json!({"authorization": "secret"}),
+                        &json!({"messages": ["secret"]}),
+                        true,
+                    )
+                    .await
+                    .unwrap();
+                store
+                    .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                    .await
+                    .unwrap();
+            }
+        }
+        for (id, status) in &warmups {
+            sqlx::query("UPDATE llm_calls SET status = ? WHERE call_id = ?")
+                .bind(status)
+                .bind(id)
+                .execute(store.pool())
+                .await
+                .unwrap();
+        }
+        store
+            .record_llm_usage(
+                "run-main:0:cache-warmup",
+                Usage {
+                    input_tokens: Some(60_000),
+                    context_input_tokens: Some(60_000),
+                    output_tokens: Some(10),
+                    total_tokens: Some(60_010),
+                    cache_read_tokens: Some(55_000),
+                    ..Usage::default()
+                },
+            )
+            .await
+            .unwrap();
+        let shared_run_before: Vec<String> = sqlx::query_scalar(
+            "SELECT call_id FROM llm_calls WHERE run_id = 'run-main' ORDER BY call_id",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            shared_run_before,
+            [
+                "run-main:0",
+                "run-main:0:cache-warmup",
+                "run-main:0:retry-1",
+                "run-main:0:retry-1:cache-warmup",
+            ]
+        );
+        let preserved_before = preserved_table_counts(&store).await;
+
+        let data_dir = database.path().join("managed");
+        fs::create_dir_all(data_dir.join("cache/web")).unwrap();
+        fs::write(data_dir.join("cache/web/entry"), b"kept").unwrap();
+
+        let first = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
+        assert_eq!(
+            first,
+            CleanupReport {
+                settings_removed: 1,
+                calls_removed: warmups.len() as u64,
+                ..Default::default()
+            }
+        );
+        assert!(first.changed());
+        assert_eq!(setting(&store, "cache_warmup_enabled").await, None);
+        assert_eq!(
+            setting(&store, "llm_detailed_logging").await.as_deref(),
+            Some("true")
+        );
+        assert_eq!(preserved_table_counts(&store).await, preserved_before);
+        assert_eq!(calls_after(&store).await, kept);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, kept, "unexpected {table} rows");
+        }
+        assert_eq!(
+            store
+                .load_checkpoint_messages(preserved_checkpoint)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(fs::read(data_dir.join("cache/web/entry")).unwrap(), b"kept");
+
+        let second = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
+        assert_eq!(second, CleanupReport::default());
+        assert_eq!(calls_after(&store).await, kept);
     }
 
     async fn calls_after(store: &Store) -> Vec<String> {
@@ -1478,10 +1681,11 @@ mod tests {
             ("pi", "{}"),
             ("remote_enabled", "true"),
             ("remote_devices", "[]"),
-            ("cache_warmup_enabled", "true"),
+            ("llm_detailed_logging", "true"),
         ] {
             sqlx::query(
-                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
+                 ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json",
             )
             .bind(key)
             .bind(value)
@@ -1507,7 +1711,7 @@ mod tests {
             assert_eq!(setting(&store, key).await, None, "{key} survived");
         }
         assert_eq!(
-            setting(&store, "cache_warmup_enabled").await.as_deref(),
+            setting(&store, "llm_detailed_logging").await.as_deref(),
             Some("true")
         );
         assert!(blocked.is_dir());
@@ -1774,10 +1978,11 @@ mod tests {
                 "vision",
                 json!({"mode": "model", "model_id": "plugin:dev.example/codex/gpt-test"}),
             ),
-            ("cache_warmup_enabled", json!(true)),
+            ("llm_detailed_logging", json!(true)),
         ] {
             sqlx::query(
-                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
+                 ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json",
             )
             .bind(key)
             .bind(value.to_string())
@@ -1909,7 +2114,7 @@ mod tests {
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision, json!({"mode": "cursor"}));
         assert_eq!(
-            setting(&store, "cache_warmup_enabled").await.as_deref(),
+            setting(&store, "llm_detailed_logging").await.as_deref(),
             Some("true")
         );
 
@@ -1958,7 +2163,7 @@ mod tests {
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision_after, vision);
         assert_eq!(
-            setting(&store, "cache_warmup_enabled").await.as_deref(),
+            setting(&store, "llm_detailed_logging").await.as_deref(),
             Some("true")
         );
         assert!(!plugins.exists());

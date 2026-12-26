@@ -19,6 +19,7 @@
   - 代码检索优化与工作区扩展（代码检索优化开关、SemanticSearch 工具与索引/模型缓存、`semble-core`、`semantic-mcp`、BYOK Workspace Symbols 扩展及安装分发）
   - 通用插件系统（插件页、运行时、SDK、Worker、安装、OAuth、资源导入导出、模型接入与管理 API；保留 Cursor 自有插件接口）
   - 极简模式（内部 Minimal 提示模式、极简提示词与运行时、`Shell.minimal` 工具变体、设置 API 与快照状态、桌面开关与命令；保留 `local_run`、Shell 工具与常规 Agent 模式）
+  - 缓存补热（空闲后自动重放模型请求、设置与快照状态、桌面开关、演示接口与文案；保留普通缓存读取用量统计、常规重试与超时）
 - 其它删除功能请逐项登记
 
 ## 仓库结构

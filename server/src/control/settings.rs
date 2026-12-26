@@ -64,30 +64,6 @@ pub async fn compact_storage(
     Ok(Json(service.compact_storage().await?))
 }
 
-macro_rules! switch_routes {
-    ($get:ident, $put:ident: $view:ident, $read:ident, $write:ident) => {
-        pub async fn $get(State(service): State<ControlService>) -> Result<Json<$view>> {
-            Ok(Json($view {
-                enabled: service.$read().await?,
-            }))
-        }
-        pub async fn $put(
-            State(service): State<ControlService>,
-            Json(value): Json<$view>,
-        ) -> Result<Json<$view>> {
-            service.$write(value.enabled).await?;
-            Ok(Json(value))
-        }
-    };
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct CacheWarmupSettings {
-    pub enabled: bool,
-}
-
-switch_routes!(get_cache_warmup, update_cache_warmup: CacheWarmupSettings, cache_warmup_enabled, set_cache_warmup_enabled);
-
 pub async fn get_vision(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::VisionSettings>> {

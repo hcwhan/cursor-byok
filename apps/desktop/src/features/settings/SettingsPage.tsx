@@ -44,13 +44,10 @@ export function SettingsPage() {
   const [tabDraft, setTabDraft] = useState<TabSettings>({ mode: "public", address: "" });
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
-  const [cacheWarmup, setCacheWarmup] = useState<boolean | null>(null);
-  const [savingCacheWarmup, setSavingCacheWarmup] = useState(false);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
     void api.retentionSettings().then((next) => { setRetention(next); setRetentionDraft(next); }).catch(report);
-    void api.cacheWarmupSettings().then(({ enabled }) => setCacheWarmup(enabled)).catch(report);
     void api.proxySettings().then((next) => {
       setOutboundProxy(next);
       setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
@@ -191,16 +188,6 @@ export function SettingsPage() {
       setSavingTab(false);
     }
   };
-  const updateCacheWarmup = async (enabled: boolean) => {
-    setSavingCacheWarmup(true);
-    try {
-      setCacheWarmup((await api.setCacheWarmup(enabled)).enabled);
-    } catch (cause) {
-      message(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setSavingCacheWarmup(false);
-    }
-  };
   const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
   const clearDescription = clearScope === "all"
     ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
@@ -220,15 +207,6 @@ export function SettingsPage() {
             checked={detailed}
             onChange={(checked) => void appStore.updateDetailed(checked)}
           />
-        </div>
-      </TitledCard>
-      <TitledCard title={t("缓存补热")}>
-        <div className={styles.settingRow}>
-          <div>
-            <strong>{t("空闲后补热")}</strong>
-            <small>{t("本地接管的长对话空闲 15 分钟后最多重放一次请求。补热可能产生额外费用，不会向对话添加消息。")}</small>
-          </div>
-          <Switch label={t("空闲后补热")} checked={cacheWarmup === true} disabled={cacheWarmup === null || savingCacheWarmup} onChange={(checked) => void updateCacheWarmup(checked)} />
         </div>
       </TitledCard>
       <TitledCard title={t("端口设置")} action={editingPorts ? (
