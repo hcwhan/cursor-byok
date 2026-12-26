@@ -11,7 +11,12 @@ server=$root/server
 if [[ $# -gt 0 ]]; then
   revision=$(git -C "$root" rev-parse --verify --end-of-options "$1^{commit}")
   mkdir "$tmp/base"
-  git -C "$root" archive "$revision" server crates/remote-link protocols/cursor Cargo.lock | tar -x -C "$tmp/base"
+  if git -C "$root" cat-file -e "$revision:crates/proxy-tunnel" 2>/dev/null; then
+    tunnel_crate=crates/proxy-tunnel
+  else
+    tunnel_crate=crates/remote-link
+  fi
+  git -C "$root" archive "$revision" server "$tunnel_crate" protocols/cursor Cargo.lock | tar -x -C "$tmp/base"
   server=$tmp/base/server
 fi
 mkdir -p "$tmp/src" "$tmp/home" "$tmp/tmp"

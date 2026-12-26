@@ -63,9 +63,9 @@ test('relative inline paths and later commands in a shell example are checked', 
 
 test('new source roots, missing apps and unlisted or duplicated skills must be reflected in the map', t => {
   const errors = check(t, {
-    'new-root/lib.rs': '', 'apps/mobile/package.json': '{}',
+    'new-root/lib.rs': '', 'apps/new-app/package.json': '{}',
     '.agents/skills/new-skill/SKILL.md': '',
     'AGENTS.md': map + '\n| Other | `storage` |\n| Old | `gone` |',
   });
-  for (const name of ['new-root', 'apps/mobile', 'new-skill', 'storage', 'gone']) assert.ok(errors.includes(name), errors);
+  for (const name of ['new-root', 'apps/new-app', 'new-skill', 'storage', 'gone']) assert.ok(errors.includes(name), errors);
 });

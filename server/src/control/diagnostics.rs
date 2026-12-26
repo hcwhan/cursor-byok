@@ -292,9 +292,6 @@ impl ControlService {
             secrets.observe_headers(&model.custom_headers, true);
             secrets.observe_url(&model.base_url);
         }
-        secrets
-            .values
-            .push(self.store.relay_settings().await?.token);
         let proxy = self.store.proxy_settings_secret().await?;
         secrets.values.push(proxy.password);
         secrets.observe_url(&proxy.address);

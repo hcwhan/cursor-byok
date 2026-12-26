@@ -4,7 +4,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use remote_link::proxy_tunnel::ProxyTunnelClient;
+use proxy_tunnel::ProxyTunnelClient;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -409,7 +409,7 @@ fn format_host_port(host: &str, port: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use remote_link::{proxy_tunnel::ProxyTunnelHost, Identity};
+    use proxy_tunnel::{Identity, ProxyTunnelHost};
 
     async fn mock_byok_proxy(expected_auth: &'static str) -> SocketAddr {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -547,7 +547,6 @@ mod tests {
         let mihomo_addr = mock_local_upstream_proxy().await;
 
         let host = ProxyTunnelHost::start(
-            None,
             &Identity::generate(),
             "tunnel-secret".into(),
             byok_addr,

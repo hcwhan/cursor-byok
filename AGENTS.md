@@ -15,6 +15,7 @@
   - 旧版配置导入（旧版 YAML 配置读取、模型预览、导入与入口）
   - 浏览器 DevTools（浏览器扩展、浏览器工具与桥接、原生消息注册、设置卡片及打包发布）
   - Ago Lite 浏览器扩展推荐文档
+  - 手机遥控（手机 App、浏览器遥控端、配对/中继/手机会话、桌面设备管理、Android 构建与 iroh 中继；保留 SSH 推理反向代理与 `remote-proxy`，共享库改为 `proxy-tunnel` 且只直连）
 - 其它删除功能请逐项登记
 
 ## 仓库结构
@@ -23,12 +24,11 @@
 .
 ├── apps/                   应用与工作区工具
 │   ├── desktop/            React 控制台与 Tauri 桌面壳
-│   ├── mobile/             Tauri 移动端伴侣应用
 │   ├── remote-proxy/       远程工作区 HTTP 代理
 │   ├── semantic-mcp/       工作区搜索 CLI 与 MCP 服务器
 │   └── workspace-symbols/  用于本地与 SSH 工作区搜索的 Cursor 扩展
 ├── crates/                 共享 Rust 库
-│   ├── remote-link/        桌面端与移动端之间的加密消息通信
+│   ├── proxy-tunnel/       推理代理的直连 QUIC 隧道
 │   └── semble-core/        工作区索引与混合检索
 ├── server/                 Cursor 后端、供应商、管理 API 与 SQLite 存储
 ├── protocols/cursor/       源 protobuf 定义

@@ -13,8 +13,17 @@ use crate::Result;
 use super::{now_ms, Store};
 
 /// Setting rows written only by retired features.
-const RETIRED_SETTING_KEYS: &[&str] =
-    &["magpie", "acp", "acp_agent_sessions", "pi", "external_api"];
+const RETIRED_SETTING_KEYS: &[&str] = &[
+    "magpie",
+    "acp",
+    "acp_agent_sessions",
+    "pi",
+    "external_api",
+    "remote_enabled",
+    "remote_identity",
+    "remote_devices",
+    "remote_relay",
+];
 
 /// Model hash prefixes issued only by the retired channels.
 const RETIRED_MODEL_PREFIXES: &[&str] = &["magpie-", "acp-", "pi-"];
@@ -34,6 +43,9 @@ const RETIRED_DATA_DIRS: &[&str] = &[
     "acp-proxy-gemini",
     "acp-agent-gemini",
 ];
+
+/// Managed files written only by the retired phone remote control.
+const RETIRED_MANAGED_FILES: &[&str] = &["ssh-agent-hosts.json"];
 
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const VISION_SETTINGS_KEY: &str = "vision";
@@ -125,8 +137,10 @@ impl Store {
         }
         let (files_removed, file_failures) =
             cleanup_retired_files_with(data_dir, |path| fs::remove_dir_all(path));
-        report.files_removed = files_removed;
-        report.failures += file_failures;
+        let (managed_files_removed, managed_file_failures) =
+            cleanup_retired_managed_files_with(data_dir, |path| fs::remove_file(path));
+        report.files_removed = files_removed + managed_files_removed;
+        report.failures += file_failures + managed_file_failures;
         let (external_removed, external_failures) = cleanup_external(data_dir);
         report.external_items_removed = external_removed;
         report.failures += external_failures;
@@ -286,6 +300,16 @@ where
         .iter()
         .map(|relative| data_dir.join(*relative));
     cleanup_paths_with(paths, remove, "cannot remove retired data")
+}
+
+fn cleanup_retired_managed_files_with(
+    data_dir: &Path,
+    remove: impl FnMut(&Path) -> std::io::Result<()>,
+) -> (usize, usize) {
+    let paths = RETIRED_MANAGED_FILES
+        .iter()
+        .map(|relative| data_dir.join(*relative));
+    cleanup_paths_with(paths, remove, "cannot remove retired feature file")
 }
 
 fn cleanup_paths_with(
@@ -500,6 +524,10 @@ mod tests {
         fs::create_dir_all(root.join("cache/web")).unwrap();
         fs::write(root.join("cache/web/entry"), b"kept").unwrap();
         fs::write(root.join("rules.md"), b"kept").unwrap();
+        fs::write(root.join("ssh-agent-hosts.json"), b"[]").unwrap();
+        fs::write(root.join("ssh-proxy-binding.json"), b"{\"port\":4321}").unwrap();
+        fs::create_dir_all(root.join("ssh")).unwrap();
+        fs::write(root.join("ssh/dev.sock"), b"kept").unwrap();
     }
 
     async fn preserved_table_counts(store: &Store) -> Vec<(&'static str, i64)> {
@@ -599,6 +627,16 @@ mod tests {
                 "external_api",
                 json!({"enabled": true, "api_key": "fixture-local-key"}),
             ),
+            ("remote_enabled", json!(true)),
+            ("remote_identity", json!({"key": [1, 2, 3], "port": 4321})),
+            (
+                "remote_devices",
+                json!([{"id": "phone", "name": "Phone", "paired_at_ms": 1, "token_hash": [4, 5, 6]}]),
+            ),
+            (
+                "remote_relay",
+                json!({"address": "https://relay.invalid", "token": "fixture-relay-token"}),
+            ),
             (
                 "network_ports",
                 json!({"proxy_port": 54321, "service_port": 54322, "inference_port": 3000}),
@@ -659,10 +697,10 @@ mod tests {
         assert_eq!(
             first,
             CleanupReport {
-                settings_removed: 5,
+                settings_removed: 9,
                 settings_reset: 3,
                 calls_removed: 4,
-                files_removed: RETIRED_DATA_DIRS.len(),
+                files_removed: RETIRED_DATA_DIRS.len() + RETIRED_MANAGED_FILES.len(),
                 external_items_removed: 0,
                 failures: 0,
             }
@@ -725,6 +763,14 @@ mod tests {
         assert!(data_dir.join("bin/other/tool").is_file());
         assert!(data_dir.join("cache/web/entry").is_file());
         assert!(data_dir.join("rules.md").is_file());
+        assert_eq!(
+            fs::read(data_dir.join("ssh-proxy-binding.json")).unwrap(),
+            b"{\"port\":4321}"
+        );
+        assert_eq!(
+            fs::read(data_dir.join("ssh").join("dev.sock")).unwrap(),
+            b"kept"
+        );
 
         let second = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
         assert_eq!(second, CleanupReport::default());
@@ -1029,6 +1075,16 @@ mod tests {
                 "network_ports",
                 r#"{"proxy_port":54321,"service_port":54322,"inference_port":3000}"#,
             ),
+            ("remote_enabled", "true"),
+            ("remote_identity", r#"{"key":[1,2,3],"port":4321}"#),
+            (
+                "remote_devices",
+                r#"[{"id":"phone","name":"Phone","paired_at_ms":1,"token_hash":[4,5,6]}]"#,
+            ),
+            (
+                "remote_relay",
+                r#"{"address":"https://relay.invalid","token":"fixture-relay-token"}"#,
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
@@ -1041,6 +1097,10 @@ mod tests {
         }
         fs::create_dir_all(data_dir.join("pi-sandbox")).unwrap();
         fs::write(data_dir.join("pi-sandbox").join("marker"), b"retired").unwrap();
+        fs::write(data_dir.join("ssh-agent-hosts.json"), b"[]").unwrap();
+        fs::create_dir_all(data_dir.join("ssh")).unwrap();
+        fs::write(data_dir.join("ssh").join("dev.sock"), b"kept").unwrap();
+        fs::write(data_dir.join("ssh-proxy-binding.json"), b"{\"port\":4321}").unwrap();
         for (id, run_id, conversation_id, model_hash, provider_url) in [
             (
                 "retired-running",
@@ -1142,10 +1202,27 @@ mod tests {
         );
         assert_eq!(setting(&store, "magpie").await, None);
         assert_eq!(setting(&store, "external_api").await, None);
+        for key in [
+            "remote_enabled",
+            "remote_identity",
+            "remote_devices",
+            "remote_relay",
+        ] {
+            assert_eq!(setting(&store, key).await, None, "{key} survived");
+        }
         let ports: Value =
             serde_json::from_str(&setting(&store, "network_ports").await.unwrap()).unwrap();
         assert_eq!(ports, json!({"proxy_port": 54321, "service_port": 54322}));
         assert!(!data_dir.join("pi-sandbox").exists());
+        assert!(!data_dir.join("ssh-agent-hosts.json").exists());
+        assert_eq!(
+            fs::read(data_dir.join("ssh-proxy-binding.json")).unwrap(),
+            b"{\"port\":4321}"
+        );
+        assert_eq!(
+            fs::read(data_dir.join("ssh").join("dev.sock")).unwrap(),
+            b"kept"
+        );
         assert_eq!(
             store
                 .load_checkpoint_messages(checkpoint)
@@ -1190,6 +1267,105 @@ mod tests {
         let (removed, failure_count) =
             cleanup_retired_files_with(data_dir.path(), |path| fs::remove_dir_all(path));
         assert_eq!((removed, failure_count), (0, 0));
+    }
+
+    #[test]
+    fn retired_phone_hosts_file_is_removed_and_failed_items_retry() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let root = data_dir.path();
+        let retired = root.join("ssh-agent-hosts.json");
+        fs::write(&retired, b"[]").unwrap();
+        fs::write(root.join("ssh-proxy-binding.json"), b"binding").unwrap();
+        fs::create_dir_all(root.join("ssh")).unwrap();
+        fs::write(root.join("ssh").join("dev.sock"), b"socket").unwrap();
+
+        let (removed, failures) = cleanup_retired_managed_files_with(root, |path| {
+            if path == retired.as_path() {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "injected failure",
+                ));
+            }
+            fs::remove_file(path)
+        });
+        assert_eq!((removed, failures), (0, 1));
+        assert!(retired.is_file());
+        assert!(root.join("ssh-proxy-binding.json").is_file());
+        assert!(root.join("ssh").join("dev.sock").is_file());
+
+        let (removed, failures) =
+            cleanup_retired_managed_files_with(root, |path| fs::remove_file(path));
+        assert_eq!((removed, failures), (1, 0));
+        assert!(!retired.exists());
+        assert!(root.join("ssh-proxy-binding.json").is_file());
+        assert!(root.join("ssh").join("dev.sock").is_file());
+
+        let (removed, failures) =
+            cleanup_retired_managed_files_with(root, |path| fs::remove_file(path));
+        assert_eq!((removed, failures), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn failed_phone_hosts_file_does_not_block_other_cleanup_and_retries_next_start() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        for (key, value) in [
+            ("pi", "{}"),
+            ("remote_enabled", "true"),
+            ("remote_devices", "[]"),
+            ("semantic_search_enabled", "true"),
+        ] {
+            sqlx::query(
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+            )
+            .bind(key)
+            .bind(value)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        let data_dir = tempfile::tempdir().unwrap();
+        let root = data_dir.path();
+        let blocked = root.join("ssh-agent-hosts.json");
+        fs::create_dir_all(blocked.join("blocker")).unwrap();
+        fs::create_dir_all(root.join("pi-sandbox")).unwrap();
+        fs::write(root.join("pi-sandbox").join("marker"), b"retired").unwrap();
+        fs::write(root.join("ssh-proxy-binding.json"), b"binding").unwrap();
+        fs::create_dir_all(root.join("ssh")).unwrap();
+        fs::write(root.join("ssh").join("dev.sock"), b"socket").unwrap();
+
+        let first = store.cleanup_retired_state(root, |_| (0, 0)).await;
+        assert_eq!(first.settings_removed, 3);
+        assert_eq!(first.files_removed, 1);
+        assert_eq!(first.failures, 1);
+        for key in ["pi", "remote_enabled", "remote_devices"] {
+            assert_eq!(setting(&store, key).await, None, "{key} survived");
+        }
+        assert_eq!(
+            setting(&store, "semantic_search_enabled").await.as_deref(),
+            Some("true")
+        );
+        assert!(blocked.is_dir());
+        assert_eq!(
+            fs::read(root.join("ssh-proxy-binding.json")).unwrap(),
+            b"binding"
+        );
+        assert_eq!(
+            fs::read(root.join("ssh").join("dev.sock")).unwrap(),
+            b"socket"
+        );
+
+        fs::remove_dir_all(&blocked).unwrap();
+        let second = store.cleanup_retired_state(root, |_| (0, 0)).await;
+        assert!(!blocked.exists());
+        assert_eq!(second, CleanupReport::default());
+        assert_eq!(
+            fs::read(root.join("ssh-proxy-binding.json")).unwrap(),
+            b"binding"
+        );
+        assert_eq!(
+            fs::read(root.join("ssh").join("dev.sock")).unwrap(),
+            b"socket"
+        );
     }
 
     #[tokio::test]

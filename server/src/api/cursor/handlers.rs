@@ -25,7 +25,6 @@ use crate::{
         },
         transport::{TransportParent, TransportRegistry},
     },
-    remote::RemoteControl,
     Result,
 };
 
@@ -37,16 +36,10 @@ const DEFAULT_ROUTE_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::fro
 pub fn router(
     registry: TransportRegistry,
     clients: crate::network::NetworkClients,
-    remote: &RemoteControl,
 ) -> Result<Router> {
     let proxy = CursorProxy::cursor(clients);
     let knowledge = knowledge::KnowledgeService::managed()?;
-    // Cursor RPCs arrive from the renderer's vscode-file:// page through the local proxy.
-    // same_origin only guards the presence routes a browser can reach.
-    let presence = remote
-        .presence_router()
-        .layer(axum::middleware::from_fn(crate::control::same_origin));
-    Ok(router_with_proxy(registry, proxy, knowledge).merge(presence))
+    Ok(router_with_proxy(registry, proxy, knowledge))
 }
 
 fn router_with_proxy(
@@ -760,7 +753,7 @@ mod routing_tests {
     }
 
     #[tokio::test]
-    async fn cursor_rpcs_skip_the_browser_guard_while_presence_keeps_it() {
+    async fn cursor_rpcs_skip_the_browser_guard() {
         let temp = tempfile::tempdir().unwrap();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
@@ -776,11 +769,7 @@ mod routing_tests {
                 crate::cursor::prompting::PromptAssets::embedded().unwrap(),
             ),
         );
-        let runtime = crate::plugin::PluginRuntime::managed().unwrap();
-        let plugins =
-            crate::plugin::PluginRegistry::managed(store.clone(), runtime, "0.1.0".into()).unwrap();
-        let remote = RemoteControl::new(store, plugins, Default::default(), Default::default());
-        let router = router(registry, clients, &remote).unwrap();
+        let router = router(registry, clients).unwrap();
         // Cursor's own RPCs come from the renderer with a remote Host and skip the browser guard.
         for host in ["127.0.0.1:3001", "untrusted.invalid"] {
             let response = router
@@ -794,24 +783,6 @@ mod routing_tests {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::OK, "{host}");
-        }
-        // Presence routes still accept only local same-origin requests.
-        for (host, fetch_site) in [
-            ("127.0.0.1:3001", Some("cross-site")),
-            ("untrusted.invalid", None),
-        ] {
-            let mut request =
-                Request::post("/aiserver.v1.RemoteAgentHostPresenceService/ListSharedTargets")
-                    .header("host", host);
-            if let Some(fetch_site) = fetch_site {
-                request = request.header("sec-fetch-site", fetch_site);
-            }
-            let response = router
-                .clone()
-                .oneshot(request.body(Body::empty()).unwrap())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{host}");
         }
     }
 

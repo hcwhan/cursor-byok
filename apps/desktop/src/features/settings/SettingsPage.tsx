@@ -4,7 +4,6 @@ import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy,
 import { PageContent } from "../../shell/layout/PageContent";
 import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
-import { RemoteControlCard } from "./RemoteControlCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
@@ -287,7 +286,6 @@ export function SettingsPage() {
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <CommitSettingsCard />
       <VisionSettingsCard />
-      <RemoteControlCard />
       <AppLifecycleSettingsCard />
       <MigrationSettingsCard />
       <TitledCard title={t("语言")}>

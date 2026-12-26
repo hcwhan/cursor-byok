@@ -30,7 +30,6 @@ use crate::{
 
 #[derive(Clone)]
 pub struct ControlService {
-    pub(super) remote: crate::remote::RemoteControl,
     pub(super) default_prices: crate::pricing::DefaultPrices,
     pub(super) store: Store,
     pub(super) cursor_harness: CursorHarness,
@@ -137,12 +136,10 @@ impl ControlService {
         plugin_runtime: PluginRuntime,
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
-        remote: crate::remote::RemoteControl,
         app_version: String,
     ) -> Result<Self> {
         Ok(Self {
             cursor_harness: CursorHarness::new(store.clone(), app_version.clone())?,
-            remote,
             default_prices: crate::pricing::DefaultPrices::new(store.clone()),
             store,
             provider,
@@ -159,10 +156,6 @@ impl ControlService {
     pub fn with_faults(mut self, faults: crate::provider::fault::FaultRegistry) -> Self {
         self.faults = faults;
         self
-    }
-
-    pub(crate) fn remote(&self) -> &crate::remote::RemoteControl {
-        &self.remote
     }
 
     pub(crate) fn default_prices(&self) -> &crate::pricing::DefaultPrices {

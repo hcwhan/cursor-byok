@@ -293,7 +293,7 @@ impl TransportRegistry {
                 #[cfg(test)]
                 route_waiters: AtomicUsize::new(0),
                 traces: CursorTraceService::new(store.clone()),
-                message_modes: MessageModes::default(),
+                message_modes: MessageModes,
                 conversations: ConversationRegistry::new(
                     store.clone(),
                     provider,

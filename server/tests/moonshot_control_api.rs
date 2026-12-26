@@ -20,7 +20,6 @@ use cursor_server::{
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
     provider::{fault::FaultRegistry, ModelEvent, Provider, ProviderRouter},
-    remote::RemoteControl,
     store::Store,
     Error,
 };
@@ -95,12 +94,6 @@ fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
     let plugins =
         PluginRegistry::managed(store.clone(), plugins_runtime.clone(), VERSION.into()).unwrap();
     let clients = NetworkClients::new(store.clone());
-    let remote = RemoteControl::new(
-        store.clone(),
-        plugins.clone(),
-        Default::default(),
-        Default::default(),
-    );
     let faults = FaultRegistry::default();
     let provider = Arc::new(
         ProviderRouter::new(
@@ -118,7 +111,6 @@ fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
         plugins_runtime,
         plugins,
         clients,
-        remote,
         VERSION.into(),
     )
     .unwrap()

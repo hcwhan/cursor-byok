@@ -170,6 +170,10 @@ fn local_run_view(settings: LocalRunSettings) -> LocalRunSettingsView {
 }
 
 fn discover_ssh_hosts(saved: &[String]) -> Vec<String> {
+    discover_ssh_hosts_from(saved, dirs::home_dir().as_deref())
+}
+
+fn discover_ssh_hosts_from(saved: &[String], home: Option<&std::path::Path>) -> Vec<String> {
     let mut seen = std::collections::BTreeSet::new();
     let mut hosts = Vec::new();
     let mut push = |host: &str| {
@@ -181,21 +185,10 @@ fn discover_ssh_hosts(saved: &[String]) -> Vec<String> {
             hosts.push(host.to_owned());
         }
     };
-    if let Ok(dir) = crate::config::managed_data_dir() {
-        if let Ok(text) = std::fs::read_to_string(dir.join("ssh-agent-hosts.json")) {
-            if let Ok(entries) = serde_json::from_str::<Vec<serde_json::Value>>(&text) {
-                for entry in entries {
-                    if let Some(host) = entry.get("host").and_then(serde_json::Value::as_str) {
-                        push(host);
-                    }
-                }
-            }
-        }
-    }
     for host in saved {
         push(host);
     }
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = home {
         if let Ok(text) = std::fs::read_to_string(home.join(".ssh").join("config")) {
             for line in text.lines() {
                 let line = line.split('#').next().unwrap_or("").trim();
@@ -291,5 +284,22 @@ mod tests {
 
         headers.insert(header::ACCEPT_LANGUAGE, "pt-BR".parse().unwrap());
         assert_eq!(requested_commit_locale(&headers), CommitPromptLocale::EnUs);
+    }
+
+    #[test]
+    fn local_run_known_hosts_use_saved_entries_and_ssh_config() {
+        let home = tempfile::tempdir().unwrap();
+        let ssh = home.path().join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        std::fs::write(
+            ssh.join("config"),
+            "Host alpha beta\n  HostName example.invalid\nHost gamma-byok-tunnel\nHost *.internal\nHost !excluded\n",
+        )
+        .unwrap();
+        assert_eq!(
+            discover_ssh_hosts_from(&["saved".into(), "ALPHA".into()], Some(home.path())),
+            ["saved", "ALPHA", "beta"]
+        );
+        assert_eq!(discover_ssh_hosts_from(&["saved".into()], None), ["saved"]);
     }
 }

@@ -34,11 +34,8 @@ const LONG_RUNNING_JOBS_GATE: &str = "long_running_jobs";
 // desktop's only record of the agents window pick, so an outage must not turn
 // a network failure into a downgrade to the built-in window.
 const MOLTEN_AGENTS_WINDOW_GATE: &str = "molten_agents_window";
-// Cursor serves remote control from its Agents Window only with both on.
-const REMOTE_GATES: [&str; 2] = ["cursor_agent_host", "remote_agent_host_glass"];
 // On, it holds Cursor's self-hosted worker switch on whatever the user sets, so a
-// cloud worker that skips BYOK runs for every workspace. Remote control itself
-// does not read it.
+// cloud worker that skips BYOK runs for every workspace.
 const SELF_HOSTED_WORKERS_GATE: &str = "internal_cloud_project_remote_control";
 // Cursor filters indexed Grep matches through every `.gitignore` up to the
 // filesystem root. Its own `~/.cursor/.gitignore` ignores everything but a few
@@ -88,9 +85,6 @@ fn patch_upstream(response: proxy::BufferedResponse) -> Result<Response<Body>> {
 }
 
 fn patch_gates(config: &mut Value) -> Result<()> {
-    for name in REMOTE_GATES {
-        force_gate(config, name, true)?;
-    }
     force_gate(config, AGENT_RETRIES_GATE, true)?;
     force_gate(config, LONG_RUNNING_JOBS_GATE, true)?;
     force_gate(config, SELF_HOSTED_WORKERS_GATE, false)?;
@@ -364,21 +358,6 @@ mod tests {
     }
 
     #[test]
-    /// Cursor reads these as its window opens; turning remote control on later
-    /// must not wait for the next window.
-    fn statsig_bootstrap_always_opens_remote_control() {
-        let mut config = json!({ "hash_used": "none", "feature_gates": {} });
-        patch_gates(&mut config).expect("patch config");
-        for name in REMOTE_GATES {
-            assert_eq!(
-                config["feature_gates"][name]["value"],
-                json!(true),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
     /// Cursor ramps this gate on for some accounts, which pins the self-hosted
     /// worker switch on and respawns a worker per workspace that bypasses BYOK.
     fn statsig_bootstrap_lets_self_hosted_workers_be_turned_off() {
@@ -392,12 +371,41 @@ mod tests {
                 json!(false),
                 "{hash_used}"
             );
-            for name in REMOTE_GATES {
-                let key = statsig_key(&config, name);
+        }
+    }
+
+    #[test]
+    fn statsig_bootstrap_leaves_cursor_remote_control_gates_to_upstream() {
+        for hash_used in ["djb2", "sha256", "none"] {
+            let mut absent = json!({ "hash_used": hash_used, "feature_gates": {} });
+            patch_gates(&mut absent).expect("patch config");
+            let mut disabled = json!({ "hash_used": hash_used, "feature_gates": {} });
+            for name in ["cursor_agent_host", "remote_agent_host_glass"] {
+                let key = statsig_key(&disabled, name);
+                disabled["feature_gates"][&key] = gate(&key, false);
+            }
+            patch_gates(&mut disabled).expect("patch config");
+            let mut enabled = json!({ "hash_used": hash_used, "feature_gates": {} });
+            for name in ["cursor_agent_host", "remote_agent_host_glass"] {
+                let key = statsig_key(&enabled, name);
+                enabled["feature_gates"][&key] = gate(&key, true);
+            }
+            patch_gates(&mut enabled).expect("patch config");
+            for name in ["cursor_agent_host", "remote_agent_host_glass"] {
+                let key = statsig_key(&disabled, name);
+                assert!(
+                    absent["feature_gates"].get(&key).is_none(),
+                    "{name} must stay absent under {hash_used}"
+                );
                 assert_eq!(
-                    config["feature_gates"][&key]["value"],
+                    disabled["feature_gates"][&key]["value"],
+                    json!(false),
+                    "{name} must keep its upstream value under {hash_used}"
+                );
+                assert_eq!(
+                    enabled["feature_gates"][&key]["value"],
                     json!(true),
-                    "{name}"
+                    "{name} must keep its upstream value under {hash_used}"
                 );
             }
         }

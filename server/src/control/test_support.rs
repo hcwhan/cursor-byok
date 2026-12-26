@@ -28,19 +28,12 @@ pub(super) fn test_service(store: Store) -> ControlService {
     let plugins =
         PluginRegistry::managed(store.clone(), runtime.clone(), TEST_VERSION.into()).unwrap();
     let clients = crate::network::NetworkClients::new(store.clone());
-    let remote = crate::remote::RemoteControl::new(
-        store.clone(),
-        plugins.clone(),
-        Default::default(),
-        Default::default(),
-    );
     ControlService::new(
         store,
         Arc::new(NoProvider),
         runtime,
         plugins,
         clients,
-        remote,
         TEST_VERSION.into(),
     )
     .unwrap()

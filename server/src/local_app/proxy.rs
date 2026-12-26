@@ -19,8 +19,8 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use parking_lot::RwLock;
 
 use crate::{
-    api::cursor::proxy::UPSTREAM_URL_HEADER, cursor::services::tab::is_tab_path, remote::presence,
-    store::TabMode, Error, Result,
+    api::cursor::proxy::UPSTREAM_URL_HEADER, cursor::services::tab::is_tab_path, store::TabMode,
+    Error, Result,
 };
 
 use super::ca::LoadedCa;
@@ -344,12 +344,8 @@ fn warn_daemon_http2_turn(host: &str) {
     );
 }
 
-/// Cursor's remote control stays here while BYOK is in front of Cursor: handed
-/// back to Cursor's own service, it is told it is not registered and stays away.
 fn should_route_locally(path: &str, tab_mode: TabMode) -> bool {
-    is_local_path(path)
-        || (is_tab_path(path) && tab_mode != TabMode::Direct)
-        || path.starts_with(presence::PATH)
+    is_local_path(path) || (is_tab_path(path) && tab_mode != TabMode::Direct)
 }
 
 #[cfg(test)]
@@ -364,14 +360,18 @@ mod tests {
     }
 
     #[test]
-    fn cursor_remote_control_is_answered_here_whether_or_not_phones_are_let_in() {
-        let path = "/aiserver.v1.RemoteAgentHostPresenceService/ConnectTarget";
-        assert!(should_route_locally(path, TabMode::Direct));
+    fn cursor_native_remote_control_is_not_routed_locally() {
+        for path in [
+            "/aiserver.v1.RemoteAgentHostPresenceService/ConnectTarget",
+            "/aiserver.v1.RemoteAgentHostPresenceService/GetSharedTargetRegistrationState",
+        ] {
+            assert!(!should_route_locally(path, TabMode::Direct), "{path}");
+        }
     }
 
     /// Cursor answers over the body it opened the connection with, long after the response began.
     #[tokio::test]
-    async fn a_remote_control_connection_carries_both_ways_at_once_over_http2() {
+    async fn a_connect_response_carries_both_ways_at_once_over_http2() {
         for authenticated in [false, true] {
             for host in ["api2.cursor.sh", "api.cursor.com"] {
                 round_trip_over_connect(host, authenticated).await;
@@ -393,7 +393,7 @@ mod tests {
 
         let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = backend.local_addr().unwrap();
-        let path = format!("{}ConnectTarget", presence::PATH);
+        let path = "/agent.v1.AgentService/RunSSE".to_owned();
         let echo = post(|request: axum::extract::Request| async {
             axum::body::Body::from_stream(request.into_body().into_data_stream())
         });

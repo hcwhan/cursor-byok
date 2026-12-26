@@ -60,7 +60,6 @@ async fn setup() -> (Router, Store, tempfile::TempDir) {
         runtime,
         plugins,
         NetworkClients::new(store.clone()),
-        fixtures::remote(&store),
         "0.1.0".into(),
     )
     .unwrap();

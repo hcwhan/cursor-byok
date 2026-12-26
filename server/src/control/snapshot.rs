@@ -34,23 +34,15 @@ impl ControlService {
         let mut activity = Store::snapshot_activity(&mut tx, now).await?;
         tx.commit().await?;
 
-        let (
-            remote,
-            presets,
-            detailed_logging,
-            semantic_search,
-            cache_warmup,
-            minimal_mode,
-            mut secrets,
-        ) = tokio::try_join!(
-            self.remote.status(),
-            self.provider_presets(),
-            self.store.detailed_logging(),
-            self.store.semantic_search_enabled(),
-            self.store.cache_warmup_enabled(),
-            self.store.minimal_mode_enabled(),
-            self.diagnostic_secrets(),
-        )?;
+        let (presets, detailed_logging, semantic_search, cache_warmup, minimal_mode, mut secrets) =
+            tokio::try_join!(
+                self.provider_presets(),
+                self.store.detailed_logging(),
+                self.store.semantic_search_enabled(),
+                self.store.cache_warmup_enabled(),
+                self.store.minimal_mode_enabled(),
+                self.diagnostic_secrets(),
+            )?;
         let rules = self.faults.list();
         let modes = rules
             .iter()
@@ -105,8 +97,6 @@ impl ControlService {
             "version": redactor.redact(&self.app_version, false),
             "service": {
                 "uptime_ms": now.saturating_sub(self.started_at_ms).max(0),
-                "remote_enabled": remote.enabled,
-                "remote_devices": remote.devices.len(),
                 "active_fault_rules": rules.len(),
                 "trace_dropped_events": trace_dropped_events(),
             },

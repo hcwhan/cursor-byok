@@ -94,7 +94,7 @@ pub struct CursorHarness {
 struct SshProxyState {
     proxy: ProxyRuntime,
     secret: Option<String>,
-    quic_tunnel: Option<remote_link::proxy_tunnel::ProxyTunnelHost>,
+    quic_tunnel: Option<proxy_tunnel::ProxyTunnelHost>,
 }
 
 struct Inner {
@@ -279,33 +279,19 @@ impl CursorHarness {
         binding.port = port;
 
         let identity = match binding.quic_key {
-            Some(key) => remote_link::Identity {
+            Some(key) => proxy_tunnel::Identity {
                 key,
                 port: binding.quic_port,
             },
             None => {
-                let generated = remote_link::Identity::generate();
+                let generated = proxy_tunnel::Identity::generate();
                 binding.quic_key = Some(generated.key);
                 generated
             }
         };
-        let relay = self
-            .inner
-            .store
-            .relay_settings()
-            .await
-            .ok()
-            .and_then(|settings| {
-                let trimmed = settings.trimmed();
-                (!trimmed.address.is_empty()).then(|| remote_link::Relay {
-                    address: trimmed.address,
-                    token: (!trimmed.token.is_empty()).then_some(trimmed.token),
-                })
-            });
         let local_proxy_addr = SocketAddr::from(([127, 0, 0, 1], port));
         let auth_str = auth_header.to_str().unwrap_or_default().to_owned();
-        let quic_ticket = match remote_link::proxy_tunnel::ProxyTunnelHost::start(
-            relay,
+        let quic_ticket = match proxy_tunnel::ProxyTunnelHost::start(
             &identity,
             binding.secret.clone(),
             local_proxy_addr,
@@ -318,13 +304,13 @@ impl CursorHarness {
                 let ticket = host.ticket().encode();
                 tracing::info!(
                     quic_port = binding.quic_port,
-                    "SSH agent iroh QUIC proxy tunnel ready"
+                    "SSH agent direct QUIC proxy tunnel ready"
                 );
                 ssh.quic_tunnel = Some(host);
                 Some(ticket)
             }
             Err(error) => {
-                tracing::warn!(%error, "failed to start SSH agent iroh QUIC proxy tunnel");
+                tracing::warn!(%error, "failed to start SSH agent direct QUIC proxy tunnel");
                 None
             }
         };

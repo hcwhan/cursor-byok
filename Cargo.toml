@@ -2,8 +2,7 @@
 members = [
     "server",
     "apps/desktop/src-tauri",
-    "apps/mobile/src-tauri",
-    "crates/remote-link",
+    "crates/proxy-tunnel",
     "crates/semble-core",
     "apps/semantic-mcp",
     "apps/remote-proxy",

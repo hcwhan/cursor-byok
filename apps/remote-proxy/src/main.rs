@@ -3,7 +3,7 @@ mod http_proxy;
 
 use std::{env, fs, net::SocketAddr, path::PathBuf, sync::Arc};
 
-use remote_link::proxy_tunnel::{ProxyTicket, ProxyTunnelClient};
+use proxy_tunnel::{ProxyTicket, ProxyTunnelClient};
 use tokio::net::TcpListener;
 
 use crate::http_proxy::{ProxyConfig, UpstreamProxy};

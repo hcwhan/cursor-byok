@@ -25,7 +25,6 @@ pub struct App {
     router: axum::Router,
     registry: TransportRegistry,
     harness: CursorHarness,
-    remote: crate::remote::RemoteControl,
     default_prices: crate::pricing::DefaultPrices,
     store: Store,
 }
@@ -85,24 +84,17 @@ impl App {
             data_dir.join("rules"),
             config.app_version.clone(),
         );
-        let remote = crate::remote::RemoteControl::new(
-            store.clone(),
-            plugins.clone(),
-            registry.message_modes().clone(),
-            registry.conversations().upstream_retries().clone(),
-        );
         let control = control::ControlService::new(
             store.clone(),
             provider,
             plugin_runtime,
             plugins,
             clients.clone(),
-            remote.clone(),
             config.app_version.clone(),
         )?
         .with_faults(faults);
         let harness = control.cursor_harness().clone();
-        let mut router = api::router(registry.clone(), clients, &remote)?;
+        let mut router = api::router(registry.clone(), clients)?;
         router = match &config.console {
             Some(ConsoleSource::Directory(directory)) => {
                 router.merge(control::web_router(control.clone(), directory))
@@ -116,7 +108,6 @@ impl App {
             router,
             registry,
             harness,
-            remote,
             default_prices: control.default_prices().clone(),
             store,
             config,
@@ -168,14 +159,6 @@ impl App {
         self.registry.web_cache().set_service_addr(address);
         self.harness.set_backend_addr(address);
         tracing::info!(%address, "management listener ready");
-        tokio::spawn({
-            let remote = self.remote.clone();
-            async move {
-                if let Err(error) = remote.restore().await {
-                    tracing::warn!(%error, "cannot let phones in again");
-                }
-            }
-        });
         let registry = self.registry;
         let harness = self.harness;
         let local = axum::serve(listener, self.router)
@@ -186,14 +169,12 @@ impl App {
         tokio::select! {
             () = self.default_prices.follow() => unreachable!("price follower runs until shutdown"),
             result = &mut server => {
-                self.remote.close().await;
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
                 result?;
             },
             () = shutdown.cancelled() => {
-                self.remote.close().await;
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }

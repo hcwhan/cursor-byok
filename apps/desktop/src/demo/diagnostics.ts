@@ -159,7 +159,6 @@ export function snapshot(
   faults: FaultRule[],
   presets: Presets,
   gates: Snapshot["gates"],
-  remote: boolean,
   started: number,
 ): Snapshot {
   const day = calls.filter((c) => c.created_at_ms >= now - 86400000),
@@ -170,8 +169,6 @@ export function snapshot(
     version: "1.2.0",
     service: {
       uptime_ms: now - started,
-      remote_enabled: remote,
-      remote_devices: 0,
       active_fault_rules: faults.length,
       trace_dropped_events: 0,
     },

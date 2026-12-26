@@ -87,7 +87,6 @@ export function SnapshotPage() {
                     <StatCard
                       label={t("服务运行时间")}
                       value={uptime(service.uptime_ms)}
-                      detail={t("远程设备：{count}", { count: service.remote_devices })}
                     />
                     <StatCard
                       label={t("运行中的任务")}
@@ -203,7 +202,7 @@ export function SnapshotPage() {
                 <Card className={ui.panel}>
                   <Table
                     label={t("功能开关")}
-                    rows={[...gates(data), [t("手机遥控"), service.remote_enabled] as const]}
+                    rows={[...gates(data)]}
                     rowKey={(r) => r[0]}
                     columns={[
                       { label: t("功能开关"), cell: (r) => r[0] },

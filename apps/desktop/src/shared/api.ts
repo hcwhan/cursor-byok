@@ -205,31 +205,6 @@ export interface CommitSettingsView extends CommitSettings {
   default_prompt: string;
 }
 
-export interface RemoteStatus {
-  enabled: boolean;
-  cloudflared: boolean;
-  cursor: boolean;
-  devices: { id: string; name: string; paired_at_ms: number }[];
-  relay: RelaySettings;
-  public_relay: string;
-  error: string | null;
-}
-
-export interface RelaySettings {
-  address: string;
-  token: string;
-}
-
-export interface PairingLink {
-  app: PairingQr;
-  web: PairingQr | null;
-}
-
-export interface PairingQr {
-  link: string;
-  svg: string;
-}
-
 export interface ModelPrice {
   input_per_million: number;
   output_per_million: number;
@@ -739,11 +714,6 @@ export const api = {
     }
     return request<CallScopeSummary>(`/llm-calls/summary?${params}`, { signal });
   },
-  remote: () => request<RemoteStatus>("/remote"),
-  setRemote: (enabled: boolean) => put<RemoteStatus>("/remote", { enabled }),
-  setRemoteRelay: (relay: RelaySettings) => put<RemoteStatus>("/remote/relay", relay),
-  pairRemote: () => post<PairingLink>("/remote/pairing"),
-  removeRemoteDevice: (id: string) => del<void>(`/remote/devices/${encodeURIComponent(id)}`),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
   openExternalUrl: (url: string) => post<void>("/desktop/open-external-url", { url }),

@@ -12,10 +12,6 @@ const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const AGENT_HOST_GUARD_ENABLED_KEY: &str = "agent_host_guard_enabled";
-const RELAY_SETTINGS_KEY: &str = "remote_relay";
-const REMOTE_ENABLED_KEY: &str = "remote_enabled";
-const REMOTE_IDENTITY_KEY: &str = "remote_identity";
-const REMOTE_DEVICES_KEY: &str = "remote_devices";
 const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
 const MINIMAL_MODE_KEY: &str = "minimal_mode";
@@ -32,56 +28,6 @@ pub const PUBLIC_SERVICE_URL: &str = "https://tab.leokun.cn";
 pub struct PortSettings {
     pub proxy_port: u16,
     pub service_port: u16,
-}
-
-/// An open iroh relay anyone may use; it forwards encrypted traffic it cannot read.
-pub const PUBLIC_RELAY_URL: &str = "https://relay-hk1.baocode.dev";
-
-/// The server that connects phones which cannot reach this computer; none when empty.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub struct RelaySettings {
-    pub address: String,
-    pub token: String,
-}
-
-/// A phone on mobile data reaches a computer that never set a relay up.
-impl Default for RelaySettings {
-    fn default() -> Self {
-        Self {
-            address: PUBLIC_RELAY_URL.into(),
-            token: String::new(),
-        }
-    }
-}
-
-/// What makes this computer the one its phones paired with.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(crate) struct RemoteIdentity {
-    pub key: [u8; 32],
-    pub port: u16,
-}
-
-/// A phone that paired; its token itself is kept only there.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(crate) struct RemoteDevice {
-    pub id: String,
-    pub name: String,
-    pub paired_at_ms: i64,
-    pub token_hash: [u8; 32],
-    /// The install id the phone reports at pairing, by which a re-pairing
-    /// finds this entry instead of adding the same phone again; absent in
-    /// what was kept before there was one.
-    #[serde(default)]
-    pub device_id: Option<String>,
-}
-
-impl RelaySettings {
-    pub fn trimmed(self) -> Self {
-        Self {
-            address: self.address.trim().to_owned(),
-            token: self.token.trim().to_owned(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -412,39 +358,6 @@ fn read_proxy_settings(value: &str) -> ProxySettingsSecret {
 }
 
 impl Store {
-    pub async fn relay_settings(&self) -> Result<RelaySettings> {
-        Ok(self.setting(RELAY_SETTINGS_KEY).await?.unwrap_or_default())
-    }
-
-    pub async fn set_relay_settings(&self, settings: &RelaySettings) -> Result<()> {
-        self.set_setting(RELAY_SETTINGS_KEY, settings).await
-    }
-
-    /// Whether phones were let in when the app last ran.
-    pub(crate) async fn remote_enabled(&self) -> Result<bool> {
-        Ok(self.setting(REMOTE_ENABLED_KEY).await?.unwrap_or(false))
-    }
-
-    pub(crate) async fn set_remote_enabled(&self, enabled: bool) -> Result<()> {
-        self.set_setting(REMOTE_ENABLED_KEY, &enabled).await
-    }
-
-    pub(crate) async fn remote_identity(&self) -> Result<Option<RemoteIdentity>> {
-        self.setting(REMOTE_IDENTITY_KEY).await
-    }
-
-    pub(crate) async fn set_remote_identity(&self, identity: &RemoteIdentity) -> Result<()> {
-        self.set_setting(REMOTE_IDENTITY_KEY, identity).await
-    }
-
-    pub(crate) async fn remote_devices(&self) -> Result<Vec<RemoteDevice>> {
-        Ok(self.setting(REMOTE_DEVICES_KEY).await?.unwrap_or_default())
-    }
-
-    pub(crate) async fn set_remote_devices(&self, devices: &[RemoteDevice]) -> Result<()> {
-        self.set_setting(REMOTE_DEVICES_KEY, devices).await
-    }
-
     async fn raw_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(
             sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")

@@ -31,8 +31,6 @@ jobs:
         run: cargo audit --color never
       - name: Audit desktop production dependencies
         run: npm --prefix apps/desktop audit --omit=dev --audit-level=high
-      - name: Audit mobile production dependencies
-        run: npm --prefix apps/mobile audit --omit=dev --audit-level=high
 
   rust:
     name: Rust (Linux)

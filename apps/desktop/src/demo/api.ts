@@ -1,5 +1,5 @@
 import type {
-  CallDetail, PortSettings, DiagnosticPack, ModelInput, RelaySettings, LocalRunSettingsView,
+  CallDetail, PortSettings, DiagnosticPack, ModelInput, LocalRunSettingsView,
   CursorHarnessStatus,
   DesktopSettings,
   LlmCall,
@@ -42,7 +42,6 @@ const models: Model[] = [
   createModel({ hash: "mock-mistral-small", order: 16, name: "Mistral Small", type: "openai", url: "https://api.mistral.ai", modelId: "mistral-small-latest", endpoint: "/v1/chat/completions" }),
 ];
 
-let remoteEnabled = false;
 let workspaceExtension: WorkspaceExtensionStatus = { state: "missing", installed_version: null, expected_version: "1.1.0", cursor_cli: true };
 const modelPriceMap = new Map<string, ModelPrice>();
 const priceKey = (providerUrl: string, modelId: string) => `${providerUrl}${modelId}`;
@@ -225,8 +224,6 @@ export function installDemoApi() {
   const commit = { mode:"model", model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
   let local: LocalRunSettingsView = {auto_allow_ssh_hosts:[],known_ssh_hosts:["demo-host"]};
   let proxy: ProxySettings = {mode:"default",address:"",auth_enabled:false,username:"",has_password:false};
-  let relay: RelaySettings = {address:"",token:""};
-  const remote = () => ({enabled:remoteEnabled,cloudflared:true,cursor:true,devices:[],relay,public_relay:"https://relay.example.invalid",error:null});
   let storage: StatisticsStorage = {call_count:calls.length,trace_count:calls.length};
   let preferred:string[]=[];
   const allModels = () => {
@@ -287,7 +284,7 @@ export function installDemoApi() {
     },
     "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.rules().rules,controls.presets,{
       detailed_logging:observability.get().detailed,semantic_search:semantic.get().enabled,cache_warmup:warmup.get().enabled,
-      minimal_mode:minimal.get().enabled},remoteEnabled,FIXED_NOW-26*3600000),
+      minimal_mode:minimal.get().enabled},FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,
     "POST /harness/cursor/ca/initialize": () => harnessStatus,
@@ -300,10 +297,6 @@ export function installDemoApi() {
     "GET /harness/cursor/workspace-extension/status": () => workspaceExtension,
     "POST /harness/cursor/workspace-extension/install": () => workspaceExtension={...workspaceExtension,state:"current",installed_version:workspaceExtension.expected_version},
     "POST /harness/cursor/workspace-extension/vsix": () => ({saved_to:"Downloads/byok-workspace-symbols.vsix"}),
-    "GET /remote": remote,
-    "PUT /remote": ({body}) => {remoteEnabled=(body as {enabled:boolean}).enabled;return remote();},
-    "PUT /remote/relay": ({body}) => {relay=body as RelaySettings;return remote();},
-    "POST /remote/pairing": () => ({ app:{link:"https://example.invalid/demo",svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1h3v3H1zM6 1h3v3H6zM1 6h3v3H1z"/></svg>'}, web:null }),
     "GET /settings/local-run": () => local,
     "PUT /settings/local-run": ({body}) => local={...local,auto_allow_ssh_hosts:(body as LocalRunSettingsView).auto_allow_ssh_hosts},
     "GET /settings/proxy": () => proxy,

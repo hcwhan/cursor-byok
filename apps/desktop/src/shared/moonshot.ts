@@ -117,8 +117,6 @@ export interface Snapshot {
   version: string;
   service: {
     uptime_ms: number;
-    remote_enabled: boolean;
-    remote_devices: number;
     active_fault_rules: number;
     trace_dropped_events: number;
   };

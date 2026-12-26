@@ -1,8 +1,8 @@
-//! Multiplexes HTTP proxy CONNECT streams over an authenticated iroh QUIC link.
+//! Multiplexes HTTP proxy CONNECT streams over an authenticated direct QUIC link.
 //!
 //! Each remote CONNECT tunnel opens its own independent QUIC bidirectional stream
-//! on a single persistent connection to the desktop BYOK instance, eliminating
-//! SSH TCP head-of-line blocking and surviving NAT/IP changes.
+//! on a single persistent connection to the desktop BYOK instance. Endpoints use
+//! only addresses carried by the ticket and never contact a relay.
 
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -15,7 +15,7 @@ use std::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use iroh::{
     endpoint::{presets, Connection, RecvStream, SendStream},
-    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMode, SecretKey, TransportAddr,
+    Endpoint, EndpointAddr, EndpointId, RelayMode, SecretKey, TransportAddr,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -24,16 +24,44 @@ use tokio::{
     sync::Mutex,
 };
 
-use crate::{lost, Error, Identity, Relay, Result};
-
 const PROXY_ALPN: &[u8] = b"cursor-byok/proxy-tunnel/1";
 const TICKET_PREFIX: &str = "byok-tunnel://";
-const ONLINE_TIMEOUT: Duration = Duration::from_secs(10);
 const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
 const PORT_TIMEOUT: Duration = Duration::from_secs(5);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_SECRET_BYTES: usize = 256;
 const MAX_TARGET_BYTES: usize = 512;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("proxy ticket is not valid: {0}")]
+    Ticket(String),
+    #[error("remote connection: {0}")]
+    Connection(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn lost(error: impl std::fmt::Display) -> Error {
+    Error::Connection(error.to_string())
+}
+
+/// Stable endpoint identity and UDP port for a desktop inference tunnel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Identity {
+    pub key: [u8; 32],
+    /// Where it was found before; zero for anywhere.
+    pub port: u16,
+}
+
+impl Identity {
+    pub fn generate() -> Self {
+        Self {
+            key: SecretKey::generate().to_bytes(),
+            port: 0,
+        }
+    }
+}
 
 /// Connection information handed to `byok-remote-proxy` on a remote host.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,8 +72,6 @@ pub struct ProxyTicket {
     pub secret: String,
     #[serde(rename = "a", default)]
     pub addresses: Vec<SocketAddr>,
-    #[serde(rename = "r", skip_serializing_if = "Option::is_none", default)]
-    pub relay: Option<Relay>,
 }
 
 impl ProxyTicket {
@@ -115,14 +141,12 @@ impl AsyncWrite for BiStream {
 /// BYOK HTTP CONNECT proxy (e.g. `hudsucker` ssh_proxy on loopback).
 pub struct ProxyTunnelHost {
     endpoint: Endpoint,
-    relay: Option<Relay>,
     secret: String,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl ProxyTunnelHost {
     pub async fn start(
-        relay: Option<Relay>,
         identity: &Identity,
         secret: String,
         local_proxy_addr: SocketAddr,
@@ -130,19 +154,12 @@ impl ProxyTunnelHost {
     ) -> Result<Self> {
         let key = SecretKey::from_bytes(&identity.key);
         let endpoint = match identity.port {
-            0 => bind_proxy_endpoint(relay.as_ref(), key, 0).await?,
-            port => match bind_at_port(relay.as_ref(), &key, port).await {
+            0 => bind_proxy_endpoint(key, 0).await?,
+            port => match bind_at_port(&key, port).await {
                 Some(ep) => ep,
-                None => bind_proxy_endpoint(relay.as_ref(), key, 0).await?,
+                None => bind_proxy_endpoint(key, 0).await?,
             },
         };
-        if relay.is_some()
-            && tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online())
-                .await
-                .is_err()
-        {
-            tracing::warn!("proxy tunnel relay was not reached within timeout");
-        }
         let accept_endpoint = endpoint.clone();
         let expected_secret = Arc::new(secret.clone());
         let auth_header = Arc::new(proxy_authorization);
@@ -164,7 +181,6 @@ impl ProxyTunnelHost {
         });
         Ok(Self {
             endpoint,
-            relay,
             secret,
             task,
         })
@@ -183,7 +199,6 @@ impl ProxyTunnelHost {
             key: self.endpoint.id(),
             secret: self.secret.clone(),
             addresses: self.endpoint.addr().ip_addrs().copied().collect(),
-            relay: self.relay.clone(),
         }
     }
 
@@ -204,14 +219,7 @@ pub struct ProxyTunnelClient {
 
 impl ProxyTunnelClient {
     pub async fn bind(ticket: ProxyTicket) -> Result<Self> {
-        let endpoint = bind_proxy_endpoint(ticket.relay.as_ref(), SecretKey::generate(), 0).await?;
-        if ticket.relay.is_some()
-            && tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online())
-                .await
-                .is_err()
-        {
-            tracing::warn!("remote proxy relay did not come online before timeout");
-        }
+        let endpoint = bind_proxy_endpoint(SecretKey::generate(), 0).await?;
         Ok(Self {
             endpoint,
             ticket,
@@ -271,16 +279,13 @@ impl ProxyTunnelClient {
                 }
             }
         }
-        let mut addresses: Vec<_> = self
+        let addresses: Vec<_> = self
             .ticket
             .addresses
             .iter()
             .copied()
             .map(TransportAddr::Ip)
             .collect();
-        if let Some(relay) = &self.ticket.relay {
-            addresses.push(TransportAddr::Relay(relay.url()?));
-        }
         let addr = EndpointAddr::from_parts(self.ticket.key, addresses);
         let conn = tokio::time::timeout(DIAL_TIMEOUT, self.endpoint.connect(addr, PROXY_ALPN))
             .await
@@ -463,10 +468,10 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-async fn bind_at_port(relay: Option<&Relay>, key: &SecretKey, port: u16) -> Option<Endpoint> {
+async fn bind_at_port(key: &SecretKey, port: u16) -> Option<Endpoint> {
     let deadline = tokio::time::Instant::now() + PORT_TIMEOUT;
     loop {
-        match bind_proxy_endpoint(relay, key.clone(), port).await {
+        match bind_proxy_endpoint(key.clone(), port).await {
             Ok(ep) => return Some(ep),
             Err(error) if tokio::time::Instant::now() >= deadline => {
                 tracing::warn!(%error, port, "proxy tunnel UDP port is busy");
@@ -477,21 +482,11 @@ async fn bind_at_port(relay: Option<&Relay>, key: &SecretKey, port: u16) -> Opti
     }
 }
 
-async fn bind_proxy_endpoint(relay: Option<&Relay>, key: SecretKey, port: u16) -> Result<Endpoint> {
-    let mode = match relay {
-        Some(relay) => {
-            let mut config = RelayConfig::new(relay.url()?, None);
-            if let Some(token) = &relay.token {
-                config = config.with_auth_token(token.clone());
-            }
-            RelayMode::Custom([config].into_iter().collect())
-        }
-        None => RelayMode::Disabled,
-    };
+async fn bind_proxy_endpoint(key: SecretKey, port: u16) -> Result<Endpoint> {
     Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .alpns(vec![PROXY_ALPN.to_vec()])
-        .relay_mode(mode)
+        .relay_mode(RelayMode::Disabled)
         .bind_addr(SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)))
         .map_err(lost)?
         .bind()
@@ -551,13 +546,15 @@ mod tests {
             key: SecretKey::generate().public(),
             secret: "top-secret-token".into(),
             addresses: vec!["127.0.0.1:12345".parse().unwrap()],
-            relay: Some(Relay {
-                address: "https://relay.example".into(),
-                token: None,
-            }),
         };
-        assert_eq!(ProxyTicket::parse(&ticket.encode()).unwrap(), ticket);
-        assert!(ProxyTicket::parse("cursor-byok://pair?d=abc").is_err());
+        let encoded = ticket.encode();
+        let payload = URL_SAFE_NO_PAD
+            .decode(encoded.strip_prefix(TICKET_PREFIX).unwrap())
+            .unwrap();
+        let fields: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert!(fields.get("r").is_none(), "tickets must not carry a relay");
+        assert_eq!(ProxyTicket::parse(&encoded).unwrap(), ticket);
+        assert!(ProxyTicket::parse("https://example.invalid/ticket").is_err());
         assert!(ProxyTicket::parse("byok-tunnel://!!!").is_err());
     }
 
@@ -565,7 +562,6 @@ mod tests {
     async fn multiplexed_quic_streams_bridge_to_local_connect_proxy() {
         let mock_addr = mock_connect_proxy("Basic c2VjcmV0").await;
         let host = ProxyTunnelHost::start(
-            None,
             &Identity::generate(),
             "my-secret".into(),
             mock_addr,
@@ -603,7 +599,6 @@ mod tests {
     async fn wrong_secret_stream_is_rejected_and_closed() {
         let mock_addr = mock_connect_proxy("Basic c2VjcmV0").await;
         let host = ProxyTunnelHost::start(
-            None,
             &Identity::generate(),
             "right-secret".into(),
             mock_addr,

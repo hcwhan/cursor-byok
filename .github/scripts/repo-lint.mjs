@@ -11,7 +11,7 @@ export function repositoryFiles(root) {
 
 const allowedRequirements = {
   rmcp: ['^0.8.5', '^3'], // Server HTTP client and standalone stdio server.
-  tauri: ['^2', '~2.11'], // Desktop and mobile release constraints.
+  tauri: ['^2', '~2.11'], // Desktop Tauri release constraints.
   'tauri-build': ['^2', '~2.6'],
 };
 

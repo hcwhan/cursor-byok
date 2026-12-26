@@ -90,13 +90,10 @@ test("filtered demo calls provide timed phases with or without chunks and a reda
   await assert.rejects(api.conversationCost("missing"));
 });
 
-test("demo settings, remote pairing, and model prices match the desktop client", async (t) => {
+test("demo settings and model prices match the desktop client", async (t) => {
   demo(t);
   assert.equal((await api.setSemanticSearchSettings({ enabled: false })).enabled, false);
   assert.deepEqual((await api.setLocalRunSettings(["demo-host"])).auto_allow_ssh_hosts, ["demo-host"]);
-  assert.equal(typeof (await api.remote()).relay.address, "string");
-  await api.setRemote(true);
-  assert.ok((await api.pairRemote()).app.svg);
   const prices = await api.modelPrices();
   const p = prices.find((p) => p.price);
   assert.equal(
