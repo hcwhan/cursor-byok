@@ -64,11 +64,6 @@ pub async fn compact_storage(
     Ok(Json(service.compact_storage().await?))
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
-pub struct SemanticSearchSettings {
-    pub enabled: bool,
-}
-
 macro_rules! switch_routes {
     ($get:ident, $put:ident: $view:ident, $read:ident, $write:ident) => {
         pub async fn $get(State(service): State<ControlService>) -> Result<Json<$view>> {
@@ -85,8 +80,6 @@ macro_rules! switch_routes {
         }
     };
 }
-
-switch_routes!(get_semantic_search, update_semantic_search: SemanticSearchSettings, semantic_search_enabled, set_semantic_search_enabled);
 
 #[derive(Deserialize, Serialize)]
 pub struct CacheWarmupSettings {

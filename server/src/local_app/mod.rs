@@ -9,11 +9,9 @@ mod proxy;
 mod settings;
 mod ssh_agent;
 pub use ssh_agent::SshAgentSetup;
-pub mod workspace_extension;
 
 use std::{
     net::SocketAddr,
-    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -30,8 +28,6 @@ use crate::{
 };
 
 use self::{ca::CaManager, proxy::ProxyRuntime};
-
-pub use workspace_extension::WorkspaceExtensionStatus;
 
 pub(crate) fn proxy_host_allowed(host: &str) -> bool {
     proxy::is_cursor_host(host)
@@ -112,11 +108,10 @@ struct Inner {
     /// The supervisor that ran first belongs to application start (T1); every
     /// later one is a takeover or guard toggle (T2).
     agent_host_started: AtomicBool,
-    workspace_extensions: workspace_extension::WorkspaceExtensions,
 }
 
 impl CursorHarness {
-    pub fn new(store: Store, app_version: String) -> Result<Self> {
+    pub fn new(store: Store) -> Result<Self> {
         Ok(Self {
             inner: Arc::new(Inner {
                 store: store.clone(),
@@ -129,10 +124,6 @@ impl CursorHarness {
                 agent_host: Mutex::new(None),
                 run_observed: Arc::new(AtomicBool::new(false)),
                 agent_host_started: AtomicBool::new(false),
-                workspace_extensions: workspace_extension::WorkspaceExtensions::managed(
-                    store,
-                    app_version,
-                )?,
             }),
         })
     }
@@ -325,22 +316,6 @@ impl CursorHarness {
         let setup = ssh_agent::setup(port, &binding.secret, ca_pem, quic_ticket);
         ssh.secret = Some(binding.secret);
         Ok(setup)
-    }
-
-    pub async fn workspace_extension_status(
-        &self,
-    ) -> Result<workspace_extension::WorkspaceExtensionStatus> {
-        self.inner.workspace_extensions.status().await
-    }
-
-    pub async fn install_workspace_extension(
-        &self,
-    ) -> Result<workspace_extension::WorkspaceExtensionStatus> {
-        self.inner.workspace_extensions.install().await
-    }
-
-    pub async fn save_workspace_extension_vsix(&self) -> Result<PathBuf> {
-        self.inner.workspace_extensions.save_vsix().await
     }
 
     async fn enable(&self) -> Result<()> {

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelPriceEntry, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type WorkspaceExtensionStatus } from "../api";
+import { api, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelPriceEntry, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export type AppSnapshot = {
@@ -14,9 +14,6 @@ export type AppSnapshot = {
   theme: ThemeId;
   cursorHarness: CursorHarnessStatus | null;
   cursorBusy: boolean;
-  workspaceExtension: WorkspaceExtensionStatus | null;
-  workspaceExtensionBusy: boolean;
-  workspaceExtensionError: string | null;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
 };
@@ -56,9 +53,6 @@ let snapshot: AppSnapshot = {
   theme: savedTheme(),
   cursorHarness: null,
   cursorBusy: false,
-  workspaceExtension: null,
-  workspaceExtensionBusy: false,
-  workspaceExtensionError: null,
   pluginRuntime: null,
   plugins: [],
 };
@@ -89,7 +83,7 @@ export const appStore = {
   async refresh() {
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, modelPrices, cursorHarness, workspaceExtension, pluginRuntime, plugins] = await Promise.all([
+      const [models, calls, overview, settings, ports, modelPrices, cursorHarness, pluginRuntime, plugins] = await Promise.all([
         api.models(),
         api.calls(),
         api.overview(),
@@ -97,11 +91,10 @@ export const appStore = {
         api.ports(),
         api.modelPrices(),
         api.cursorHarness(),
-        api.workspaceExtensionStatus(),
         api.pluginRuntime(),
         api.plugins(),
       ]);
-      update({ models, calls, overview, detailed: settings.detailed, ports, modelPrices, cursorHarness, workspaceExtension, pluginRuntime, plugins });
+      update({ models, calls, overview, detailed: settings.detailed, ports, modelPrices, cursorHarness, pluginRuntime, plugins });
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
     } finally {
@@ -192,29 +185,6 @@ export const appStore = {
       return false;
     } finally {
       update({ cursorBusy: false });
-    }
-  },
-  async installWorkspaceExtension() {
-    update({ workspaceExtensionBusy: true, workspaceExtensionError: null });
-    try {
-      update({ workspaceExtension: await api.installWorkspaceExtension() });
-      return true;
-    } catch (cause) {
-      update({ workspaceExtensionError: cause instanceof Error ? cause.message : String(cause) });
-      return false;
-    } finally {
-      update({ workspaceExtensionBusy: false });
-    }
-  },
-  async saveWorkspaceExtensionVsix() {
-    update({ workspaceExtensionBusy: true, workspaceExtensionError: null });
-    try {
-      return (await api.saveWorkspaceExtensionVsix()).saved_to;
-    } catch (cause) {
-      update({ workspaceExtensionError: cause instanceof Error ? cause.message : String(cause) });
-      return null;
-    } finally {
-      update({ workspaceExtensionBusy: false });
     }
   },
   async createModels(models: ModelInput[]) {

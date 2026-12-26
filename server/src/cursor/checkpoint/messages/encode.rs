@@ -170,7 +170,6 @@ fn tool_identifier(name: &str, dynamic_tools: &HashSet<String>) -> String {
     }
     match name {
         "CallMcpTool" => "MCP".into(),
-        "SemanticSearch" => "SEMANTIC_SEARCH_FULL".into(),
         "CreatePlan" => "CREATE_PLAN_V2".into(),
         "UpdateCurrentStep" => "COMMUNICATE_UPDATE".into(),
         _ => name

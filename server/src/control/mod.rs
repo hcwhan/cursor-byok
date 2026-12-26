@@ -122,7 +122,6 @@ pub fn api_router(service: ControlService) -> Router {
             get(models::list).post(models::create),
         )
         .route("/__byok-api__/api/settings/vision", get(settings::get_vision).put(settings::update_vision))
-        .route("/__byok-api__/api/settings/semantic-search", get(settings::get_semantic_search).put(settings::update_semantic_search))
         .route("/__byok-api__/api/settings/cache-warmup", get(settings::get_cache_warmup).put(settings::update_cache_warmup))
         .route("/__byok-api__/api/settings/minimal-mode", get(settings::get_minimal_mode).put(settings::update_minimal_mode))
         .route("/__byok-api__/api/settings/local-run", get(settings::get_local_run).put(settings::update_local_run))
@@ -270,18 +269,6 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/harness/cursor/stale-daemon/dismiss",
             post(harness::dismiss_stale_daemon),
-        )
-        .route(
-            "/__byok-api__/api/harness/cursor/workspace-extension/status",
-            get(harness::workspace_extension_status),
-        )
-        .route(
-            "/__byok-api__/api/harness/cursor/workspace-extension/install",
-            post(harness::install_workspace_extension),
-        )
-        .route(
-            "/__byok-api__/api/harness/cursor/workspace-extension/vsix",
-            post(harness::save_workspace_extension_vsix),
         )
         .layer(middleware::from_fn(same_origin))
         .with_state(service)

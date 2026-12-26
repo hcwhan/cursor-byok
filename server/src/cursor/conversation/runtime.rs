@@ -256,15 +256,6 @@ impl ConversationRuntime {
                                             Ok(codec::ClientExecEvent::Completed(result)) => {
                                                 generation.results.send(*result)
                                             }
-                                            Ok(codec::ClientExecEvent::Search(reply)) => {
-                                                let handle = handle.clone();
-                                                generation.tools.continue_search(
-                                                    *reply,
-                                                    move |message| {
-                                                        let _ = handle.emit(&message);
-                                                    },
-                                                )
-                                            }
                                             Ok(codec::ClientExecEvent::Pending) => {}
                                             Err(error) => generation.results.send_error(error),
                                         }
@@ -331,9 +322,6 @@ impl ConversationRuntime {
                                                     .take_exec(throw.id)
                                                     .await
                                                 {
-                                                    Some(pending) if pending.stage.is_index_warmup() => {
-                                                        tracing::debug!(id = throw.id, error = %throw.error, "semantic indexing Exec failed");
-                                                    }
                                                     Some(pending) => generation.results.send(
                                                         compat::failure_with_message(
                                                             &pending.call,
@@ -558,7 +546,6 @@ async fn start_generation(
         results.clone(),
         dependencies.store.clone(),
         dependencies.web_cache.clone(),
-        dependencies.semantic.clone(),
     );
     let generation = RunGeneration {
         id: *next_generation,
@@ -800,16 +787,6 @@ fn spawn_run_request(
             )
             .await;
         let cancellation = run_handle.cancellation();
-        if matches!(prepared.action, crate::model::RunAction::Start)
-            && request.subagent_type_name.is_none()
-            && !handle.is_subagent()
-            && !context.compacting
-            && !context.background_completion
-        {
-            for message in generation.tools.warm_semantic_index(&context.exec).await {
-                let _ = handle.emit(&message);
-            }
-        }
         let engine = RunEngine::new(dependencies.store.clone(), dependencies.provider.clone())
             .with_cache_warmup(dependencies.cache_warmup.clone())
             .with_image_readers(

@@ -13,7 +13,6 @@ pub(crate) mod local_run;
 pub(crate) mod registry;
 pub mod runtime;
 mod schedule;
-pub mod semantic_search;
 pub(crate) mod stream;
 mod tool_call_dispatch;
 pub(crate) mod tool_call_result;
@@ -30,7 +29,6 @@ use self::tool_call_result::ToolResultSender;
 pub use self::tool_call_result::{ToolCompletion, ToolResultReceiver};
 use super::protocol::proto::agent::v1 as pb;
 use runtime::{CursorToolRuntime, ExecContext};
-use semantic_search::{SearchReply, SemanticPackage, Step};
 
 #[derive(Clone)]
 pub struct ToolDispatcher {
@@ -40,7 +38,6 @@ pub struct ToolDispatcher {
     fetch: WebFetch,
     /// The store the desktop language is read from, where one is configured.
     store: Option<Store>,
-    semantic: SemanticPackage,
     edit_schedule: Arc<Mutex<EditSchedule>>,
 }
 
@@ -79,15 +76,9 @@ impl ToolDispatcher {
             search: WebSearch::built_in(),
             fetch: WebFetch::built_in(),
             store: None,
-            semantic: SemanticPackage::built_in(),
             edit_schedule: Arc::new(Mutex::new(EditSchedule::default())),
         };
         (dispatcher, receiver)
-    }
-
-    pub fn with_semantic(mut self, semantic: SemanticPackage) -> Self {
-        self.semantic = semantic;
-        self
     }
 
     pub fn with_results(
@@ -95,7 +86,6 @@ impl ToolDispatcher {
         results: ToolResultSender,
         store: Store,
         web_cache: WebCache,
-        semantic: SemanticPackage,
     ) -> Self {
         Self {
             runtime,
@@ -103,7 +93,6 @@ impl ToolDispatcher {
             search: WebSearch::managed(store.clone()),
             fetch: WebFetch::managed(store.clone(), web_cache),
             store: Some(store),
-            semantic,
             edit_schedule: Arc::new(Mutex::new(EditSchedule::default())),
         }
     }
@@ -131,10 +120,7 @@ impl ToolDispatcher {
                 dispatched.push(validation_failure(call, error.clone()));
                 continue;
             }
-            if context.minimal_mode
-                && !matches!(call.name.as_str(), "Shell" | "SemanticSearch")
-                && !dynamic_mcp.contains_key(&call.name)
-            {
+            if context.minimal_mode && call.name != "Shell" {
                 dispatched.push(validation_failure(
                     call,
                     format!("{} is not available in Minimal Mode", call.name),
@@ -216,32 +202,6 @@ impl ToolDispatcher {
         self.runtime.interrupt_for_message().await
     }
 
-    pub async fn warm_semantic_index(&self, context: &ExecContext) -> Vec<pb::AgentServerMessage> {
-        semantic_search::warm(&self.runtime, &self.semantic, context).await
-    }
-
-    /// Continues a search beside the conversation, which must stay responsive
-    /// while the program downloads.
-    pub fn continue_search(
-        &self,
-        reply: SearchReply,
-        emit: impl FnOnce(pb::AgentServerMessage) + Send + 'static,
-    ) {
-        let (runtime, results, semantic) = (
-            self.runtime.clone(),
-            self.results.clone(),
-            self.semantic.clone(),
-        );
-        tokio::spawn(async move {
-            match semantic_search::advance(reply, &runtime, &semantic).await {
-                Ok(Step::Send(message)) => emit(*message),
-                Ok(Step::Complete(completion)) => results.send(*completion),
-                Ok(Step::Interrupted) => {}
-                Err(error) => results.send_error(error),
-            }
-        });
-    }
-
     async fn start(
         &self,
         call: &ToolCall,
@@ -250,12 +210,8 @@ impl ToolDispatcher {
         dynamic_mcp: &BTreeMap<String, pb::McpToolDefinition>,
         context: &ExecContext,
     ) -> Result<DispatchedTool> {
-        let mut call = context.prepare_call(call)?;
-        let mut definition = dynamic_mcp.get(&call.name);
-        if let Some(routed) = definition.and_then(|wire| context.route_minimal_mcp(&call, wire)) {
-            call = routed;
-            definition = None;
-        }
+        let call = context.prepare_call(call)?;
+        let definition = dynamic_mcp.get(&call.name);
         let mut messages = if publish_started && !tool_call_dispatch::is_local_run(&call) {
             vec![codec::tool_started(&call, definition)?]
         } else {
@@ -264,7 +220,6 @@ impl ToolDispatcher {
         let started = tool_call_dispatch::start(
             &self.runtime,
             &self.results,
-            &self.semantic,
             self.store.as_ref(),
             &call,
             message_index,

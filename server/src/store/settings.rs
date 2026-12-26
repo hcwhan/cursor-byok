@@ -12,7 +12,6 @@ const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 const AGENT_HOST_GUARD_ENABLED_KEY: &str = "agent_host_guard_enabled";
-const SEMANTIC_SEARCH_ENABLED_KEY: &str = "semantic_search_enabled";
 const CACHE_WARMUP_ENABLED_KEY: &str = "cache_warmup_enabled";
 const MINIMAL_MODE_KEY: &str = "minimal_mode";
 const RETENTION_SETTINGS_KEY: &str = "retention";
@@ -402,19 +401,6 @@ impl Store {
         let settings = settings.checked()?;
         self.set_setting(RETENTION_SETTINGS_KEY, &settings).await?;
         Ok(settings)
-    }
-
-    /// SemanticSearch is on unless the user turned it off.
-    pub async fn semantic_search_enabled(&self) -> Result<bool> {
-        Ok(self
-            .setting(SEMANTIC_SEARCH_ENABLED_KEY)
-            .await?
-            .unwrap_or(true))
-    }
-
-    pub async fn set_semantic_search_enabled(&self, enabled: bool) -> Result<()> {
-        self.set_setting(SEMANTIC_SEARCH_ENABLED_KEY, &enabled)
-            .await
     }
 
     pub async fn minimal_mode_enabled(&self) -> Result<bool> {

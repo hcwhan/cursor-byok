@@ -23,7 +23,7 @@ fn replay_limit(name: &str) -> Option<usize> {
         "WebSearch" => Some(16 * KIB),
         "Read" => Some(64 * KIB),
         "Shell" => Some(128 * KIB),
-        "Grep" | "Glob" | "SemanticSearch" => Some(32 * KIB),
+        "Grep" | "Glob" => Some(32 * KIB),
         "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" => Some(4 * KIB),
         "Edit" | "EditNotebook" | "Write" | "WebFetch" => Some(32 * KIB),
         "CallMcpTool" | "FetchMcpResource" | "ListMcpResources" | "GetMcpTools" => Some(32 * KIB),
@@ -155,4 +155,19 @@ fn utf8_suffix(value: &str, limit: usize) -> &str {
         start += 1;
     }
     &value[start..]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_search_results_use_generic_replay_rules() {
+        let content = "x".repeat(64 * KIB);
+        assert_eq!(limit_tool_result_text("SemanticSearch", &content), content);
+
+        let grep = limit_tool_result_text("Grep", &content);
+        assert!(grep.len() <= 32 * KIB);
+        assert_ne!(grep, content);
+    }
 }

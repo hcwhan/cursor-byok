@@ -85,14 +85,6 @@
 
 .menuStatusTag { margin-inline-start:auto; }
 .operatorNav { flex:none; display:grid; gap:var(--oa-space-2); padding:var(--oa-space-2); border-top:1px solid var(--oa-line); }
-.menuIndicatorDot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  margin-left: auto;
-  background: var(--oa-danger);
-  border-radius: 50%;
-}
 
 .content {
   width: calc(100% - var(--app-content-left));

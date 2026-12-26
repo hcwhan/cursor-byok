@@ -144,7 +144,6 @@ export interface Snapshot {
   };
   gates: {
     detailed_logging: boolean;
-    semantic_search: boolean;
     cache_warmup: boolean;
     minimal_mode: boolean;
   };

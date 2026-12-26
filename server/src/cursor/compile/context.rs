@@ -1066,7 +1066,7 @@ mod schema_tests {
     }
 
     #[test]
-    fn workspace_symbol_tool_announced_in_both_locations_has_one_unambiguous_route() {
+    fn mcp_tool_announced_in_both_locations_has_one_unambiguous_route() {
         let schema = json!({"type":"object", "properties":{"name_path_pattern":{"type":"string"}}});
         let wire = pb::McpToolDefinition {
             name: "serena_find_symbol".into(),
@@ -1103,11 +1103,9 @@ mod schema_tests {
     fn cursor_extension_tools_fit_the_provider_limit_and_keep_distinct_workspace_routes() {
         let tool_name = "find_referencing_symbols";
         let definitions = ["2e58d47553", "fe58d47553"].map(|root| {
-            let provider_identifier = format!("extension-symbols-syntax-{root}");
+            let provider_identifier = format!("extension-navigation-provider-{root}");
             pb::McpToolDefinition {
-                name: format!(
-                    "user-cursor-byok.byok-workspace-symbols-{provider_identifier}-{tool_name}"
-                ),
+                name: format!("user-example.navigation-tools-{provider_identifier}-{tool_name}"),
                 provider_identifier,
                 tool_name: tool_name.into(),
                 input_schema_json: Some(r#"{"type":"object"}"#.into()),
@@ -1235,10 +1233,7 @@ mod tests {
                             tool("definition", "Find declaration"),
                         ],
                     ),
-                    server(
-                        "semantic-fixture",
-                        vec![tool("search", "Search the workspace")],
-                    ),
+                    server("docs-fixture", vec![tool("search", "Search the workspace")]),
                 ],
                 ..Default::default()
             }),

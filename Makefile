@@ -5,7 +5,6 @@ check: check-repo
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace --all-targets
 	npm --prefix apps/desktop run check
-	npm --prefix apps/workspace-symbols run check
 
 check-repo:
 	node --test .github/scripts/*.test.mjs

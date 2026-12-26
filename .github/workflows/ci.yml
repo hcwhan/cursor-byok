@@ -82,9 +82,6 @@ jobs:
         working-directory: apps/desktop
         run: npm run check
 
-      - name: Check workspace symbol extension
-        run: npm --prefix apps/workspace-symbols run check
-
       - name: Check repository contracts and workflow scripts
         run: make check-repo
 

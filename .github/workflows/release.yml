@@ -194,18 +194,10 @@ jobs:
           path: portable/*
           if-no-files-found: error
 
-  workspace_symbols:
-    name: Build workspace-symbols VSIX
-    needs: prepare
-    if: needs.prepare.outputs.should_publish == 'true'
-    uses: ./.github/workflows/workspace-symbols.yml
-    permissions:
-      contents: read
-
   finalize:
     name: Publish GitHub Release
-    needs: [prepare, publish, workspace_symbols]
-    if: needs.prepare.outputs.should_publish == 'true' && needs.publish.result == 'success' && needs.workspace_symbols.result == 'success'
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.should_publish == 'true' && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -215,22 +207,11 @@ jobs:
           name: windows-portable
           path: portable
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: byok-workspace-symbols-vsix
-          path: vsix
-
       - name: Upload Windows portable package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: gh release upload "v${VERSION}" portable/* --clobber
-
-      - name: Upload workspace-symbols VSIX
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: gh release upload "v${VERSION}" vsix/byok-workspace-symbols-*.vsix vsix/byok-workspace-symbols-*.vsix.sha256 --clobber
 
       - name: Remove forbidden update assets
         env:

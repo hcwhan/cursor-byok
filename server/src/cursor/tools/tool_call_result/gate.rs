@@ -875,4 +875,13 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn retired_search_completion_uses_generic_replay_rules() {
+        let original = "x".repeat(64 * KIB);
+        let mut content = original.clone();
+        let mut tool = pb::tool_call::Tool::McpToolCall(pb::McpToolCall::default());
+        tool_completion("SemanticSearch", &mut tool, &mut content);
+        assert_eq!(content, original);
+    }
 }

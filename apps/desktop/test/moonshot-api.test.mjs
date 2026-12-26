@@ -92,7 +92,6 @@ test("filtered demo calls provide timed phases with or without chunks and a reda
 
 test("demo settings and model prices match the desktop client", async (t) => {
   demo(t);
-  assert.equal((await api.setSemanticSearchSettings({ enabled: false })).enabled, false);
   assert.deepEqual((await api.setLocalRunSettings(["demo-host"])).auto_allow_ssh_hosts, ["demo-host"]);
   const prices = await api.modelPrices();
   const p = prices.find((p) => p.price);

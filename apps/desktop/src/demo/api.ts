@@ -14,7 +14,6 @@ import type {
   StatisticsStorage,
   TabSettings,
   VisionSettings,
-  WorkspaceExtensionStatus,
 } from "../shared/api";
 
 import { fail, installRoutes, type DemoRoutes } from "./router.ts";
@@ -42,7 +41,6 @@ const models: Model[] = [
   createModel({ hash: "mock-mistral-small", order: 16, name: "Mistral Small", type: "openai", url: "https://api.mistral.ai", modelId: "mistral-small-latest", endpoint: "/v1/chat/completions" }),
 ];
 
-let workspaceExtension: WorkspaceExtensionStatus = { state: "missing", installed_version: null, expected_version: "1.1.0", cursor_cli: true };
 const modelPriceMap = new Map<string, ModelPrice>();
 const priceKey = (providerUrl: string, modelId: string) => `${providerUrl}${modelId}`;
 // A default and a user price (one per currency) so the price table and the
@@ -219,7 +217,6 @@ export function installDemoApi() {
   const observability = setting("observability", { detailed:true });
   const minimal = setting("minimal-mode", { enabled:false });
   const warmup = setting("cache-warmup", { enabled:false });
-  const semantic = setting("semantic-search", { enabled:true });
   const desktop = setting<DesktopSettings>("desktop", {silent_start:false,show_dock_icon:true,language:""});
   const commit = { mode:"model", model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
   let local: LocalRunSettingsView = {auto_allow_ssh_hosts:[],known_ssh_hosts:["demo-host"]};
@@ -254,7 +251,7 @@ export function installDemoApi() {
     return model;
   };
   installRoutes({
-    ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...semantic.routes,...desktop.routes,
+    ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...desktop.routes,
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
@@ -283,7 +280,7 @@ export function installDemoApi() {
       return Response.json(pack,{headers:{"Content-Disposition":`attachment; filename="diagnostic-${id.replace(/[^\w-]/g,"_")}.json"`}});
     },
     "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.rules().rules,controls.presets,{
-      detailed_logging:observability.get().detailed,semantic_search:semantic.get().enabled,cache_warmup:warmup.get().enabled,
+      detailed_logging:observability.get().detailed,cache_warmup:warmup.get().enabled,
       minimal_mode:minimal.get().enabled},FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,
@@ -294,9 +291,6 @@ export function installDemoApi() {
       const current=harnessStatus.agent_host;
       return harnessStatus={...harnessStatus,daemon_guard_enabled:enabled,agent_host:current?{...current,state:enabled?"active":"monitoring",plan:enabled?"in_process_only":"allow_daemon",roots:enabled?["/Users/demo/.grok/agent-host-daemon"]:[]}:null};
     },
-    "GET /harness/cursor/workspace-extension/status": () => workspaceExtension,
-    "POST /harness/cursor/workspace-extension/install": () => workspaceExtension={...workspaceExtension,state:"current",installed_version:workspaceExtension.expected_version},
-    "POST /harness/cursor/workspace-extension/vsix": () => ({saved_to:"Downloads/byok-workspace-symbols.vsix"}),
     "GET /settings/local-run": () => local,
     "PUT /settings/local-run": ({body}) => local={...local,auto_allow_ssh_hosts:(body as LocalRunSettingsView).auto_allow_ssh_hosts},
     "GET /settings/proxy": () => proxy,

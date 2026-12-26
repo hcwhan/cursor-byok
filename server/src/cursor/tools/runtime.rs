@@ -7,14 +7,11 @@ use std::{
     },
 };
 
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::Mutex;
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
 
-use super::{
-    edit::EditWrite,
-    semantic_search::{IndexWarmups, SearchStage},
-};
+use super::edit::EditWrite;
 
 type LocalCommandGrant = String;
 
@@ -25,8 +22,6 @@ pub struct CursorToolRuntime {
     interactions: Arc<Mutex<HashMap<u32, PendingInteraction>>>,
     completed: Arc<Mutex<HashMap<u32, String>>>,
     interrupted: Arc<Mutex<HashSet<u32>>>,
-    search_install: Arc<Mutex<()>>,
-    pub(super) index_warmups: IndexWarmups,
     pub(crate) local_command_grants: Arc<Mutex<HashSet<LocalCommandGrant>>>,
 }
 
@@ -44,20 +39,6 @@ pub(crate) enum ExecStage {
     DynamicMcp(pb::McpToolDefinition),
     EditRead,
     EditWrite(EditWrite),
-    Search(SearchStage),
-}
-
-impl ExecStage {
-    pub(crate) fn is_index_warmup(&self) -> bool {
-        matches!(self, Self::Search(stage) if stage.is_warmup())
-    }
-
-    pub(crate) fn into_search(self) -> Option<SearchStage> {
-        match self {
-            Self::Search(stage) => Some(stage),
-            _ => None,
-        }
-    }
 }
 
 /// Machine named by the current composer's workspace URI in Cursor's desktop state.
@@ -80,7 +61,6 @@ pub struct ExecContext {
     /// The user's configured models; the model never sees their ids, so a
     /// subagent model it names must be resolved back to one of these.
     pub subagent_choices: Vec<SubagentChoice>,
-    pub semantic_search_disabled: bool,
     pub terminals_folder: String,
     pub os_version: String,
     pub project_folder: String,
@@ -118,34 +98,6 @@ pub struct SubagentChoice {
 }
 
 impl ExecContext {
-    /// Keep the direct function name in model history, but dispatch descriptor-only
-    /// tools via the existing MCP RPC and tool cards.
-    pub(super) fn route_minimal_mcp(
-        &self,
-        call: &ToolCall,
-        definition: &pb::McpToolDefinition,
-    ) -> Option<ToolCall> {
-        if !self.minimal_mode {
-            return None;
-        }
-        let ((server, tool), _) = self.mcp_routes.iter().find(|(_, route)| {
-            route.name == definition.name
-                && route.provider_identifier == definition.provider_identifier
-                && route.tool_name == definition.tool_name
-        })?;
-        let arguments = serde_json::json!({
-            "server": server,
-            "toolName": tool,
-            "arguments": call.arguments,
-        });
-        Some(ToolCall {
-            name: "CallMcpTool".into(),
-            arguments_text: arguments.to_string(),
-            arguments,
-            ..call.clone()
-        })
-    }
-
     pub fn task_disabled(&self, call: &ToolCall) -> bool {
         if !call.name.eq_ignore_ascii_case("Task") {
             return false;
@@ -267,8 +219,6 @@ impl CursorToolRuntime {
             interactions: Arc::new(Mutex::new(HashMap::new())),
             completed: Arc::new(Mutex::new(HashMap::new())),
             interrupted: self.interrupted.clone(),
-            search_install: self.search_install.clone(),
-            index_warmups: IndexWarmups::default(),
             local_command_grants: self.local_command_grants.clone(),
         }
     }
@@ -316,33 +266,6 @@ impl CursorToolRuntime {
             Some(started_at_ms),
         )
         .await
-    }
-
-    pub(crate) async fn reserve_search(
-        &self,
-        call: &ToolCall,
-        context: &ExecContext,
-        stage: SearchStage,
-        started_at_ms: u64,
-    ) -> Result<u32> {
-        self.reserve_exec_stage(call, context, ExecStage::Search(stage), Some(started_at_ms))
-            .await
-    }
-
-    pub(crate) async fn is_search(&self, id: u32) -> bool {
-        self.execs
-            .lock()
-            .await
-            .get(&id)
-            .is_some_and(|entry| matches!(entry.stage, ExecStage::Search(_)))
-    }
-
-    pub(crate) fn try_install_turn(&self) -> Option<OwnedMutexGuard<()>> {
-        self.search_install.clone().try_lock_owned().ok()
-    }
-
-    pub(crate) async fn install_turn(&self) -> OwnedMutexGuard<()> {
-        self.search_install.clone().lock_owned().await
     }
 
     async fn reserve_exec_stage(

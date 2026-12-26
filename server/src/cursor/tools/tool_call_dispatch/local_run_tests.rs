@@ -106,18 +106,9 @@ async fn start_with_context(
     call: &ToolCall,
     context: &ExecContext,
 ) -> ToolStart {
-    start(
-        runtime,
-        results,
-        &crate::cursor::tools::semantic_search::SemanticPackage::built_in(),
-        store,
-        call,
-        0,
-        None,
-        context,
-    )
-    .await
-    .unwrap()
+    start(runtime, results, store, call, 0, None, context)
+        .await
+        .unwrap()
 }
 
 async fn start_with_store(

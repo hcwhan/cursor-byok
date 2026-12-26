@@ -139,7 +139,7 @@ impl ControlService {
         app_version: String,
     ) -> Result<Self> {
         Ok(Self {
-            cursor_harness: CursorHarness::new(store.clone(), app_version.clone())?,
+            cursor_harness: CursorHarness::new(store.clone())?,
             default_prices: crate::pricing::DefaultPrices::new(store.clone()),
             store,
             provider,
@@ -687,8 +687,6 @@ impl ControlService {
         set_minimal_mode_enabled(enabled: bool) -> Result<()> => set_minimal_mode_enabled;
         cache_warmup_enabled() -> Result<bool> => cache_warmup_enabled;
         set_cache_warmup_enabled(enabled: bool) -> Result<()> => set_cache_warmup_enabled;
-        semantic_search_enabled() -> Result<bool> => semantic_search_enabled;
-        set_semantic_search_enabled(enabled: bool) -> Result<()> => set_semantic_search_enabled;
         vision_settings() -> Result<crate::store::VisionSettings> => vision_settings;
         commit_settings() -> Result<CommitSettings> => commit_settings;
         set_commit_settings(settings: CommitSettings) -> Result<CommitSettings> => set_commit_settings;

@@ -5,7 +5,7 @@ description: Prepare, authorize, publish, troubleshoot, and verify Cursor BYOK d
 
 # Desktop release
 
-Release through `.github/workflows/release.yml`. The workflow builds ordinary platform installers and publishes them with the Windows portable ZIP and workspace-symbols VSIX.
+Release through `.github/workflows/release.yml`. The workflow builds ordinary platform installers and publishes them with the Windows portable ZIP.
 
 ## Publication authority
 
@@ -43,8 +43,6 @@ Keep the desktop version identical in the manifests and their locks:
 │   └── src-tauri/
 │       ├── Cargo.toml
 │       └── tauri.conf.json
-├── apps/workspace-symbols/
-│   └── package.json         # must equal the desktop version (scripts/check-version.mjs)
 ├── protocols/cursor/
 │   ├── agent_v1.proto
 │   └── aiserver_v1.proto
@@ -60,7 +58,7 @@ The two listed Proto files are required build inputs and must be committed. Keep
 1. Inspect `git status`, fetch `origin/main`, and preserve unrelated user changes. Confirm the release commit is based on the current remote head.
 2. Choose stable or beta numbering explicitly. Update the desktop version in both manifests and lockfiles; do not change the independent `cursor-server` version merely to release the desktop app.
 3. Confirm neither the intended tag nor Release already exists.
-   Write the main changes of the version as bullets in `docs/releases/v<version>.md`. The workflow publishes that file as the Release body and refuses to release a version without it.
+   Write the main changes of the version as bullets in `docs/releases/v<version>.md`. The workflow publishes that file as the Release body and refuses to release a version without it. When a release is the first to include a feature removal, link its permanent upgrade note under `docs/upgrades/` from the release notes and carry the manual cleanup steps from that note.
 4. From `apps/desktop`, run:
 
    ```bash
@@ -78,5 +76,5 @@ After the author explicitly authorizes publication:
 2. Create the matching tag on that commit, for example `v0.1.0-beta.1`, and push only that tag. This tag push is the publication trigger.
 3. Follow the triggered `Release desktop app` run through completion. Report the run URL and stop on failure; diagnose locally before asking the author to authorize another live attempt.
 4. Verify `v<version>` exists, is published rather than draft, has `prerelease: false`, and is the repository's Latest release.
-5. Verify the Release contains the Windows NSIS installer and portable ZIP, macOS DMGs, Linux packages, and the workspace-symbols VSIX, and contains no `.app`, `.app.tar.gz`, `.AppImage.tar.gz`, `.nsis.zip`, `.msi.zip`, or `.sig` files and no `latest.json`, `update.json`, or `portable-latest.json`.
+5. Verify the Release contains the Windows NSIS installer and portable ZIP, macOS DMGs, and Linux packages, and contains no `.app`, `.app.tar.gz`, `.AppImage.tar.gz`, `.nsis.zip`, `.msi.zip`, or `.sig` files and no `latest.json`, `update.json`, or `portable-latest.json`.
 6. For a beta, report clearly that it is a test version even though GitHub represents it as a normal Latest Release.

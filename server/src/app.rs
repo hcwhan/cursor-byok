@@ -82,7 +82,6 @@ impl App {
             WebCache::managed()?,
             plugins.clone(),
             data_dir.join("rules"),
-            config.app_version.clone(),
         );
         let control = control::ControlService::new(
             store.clone(),

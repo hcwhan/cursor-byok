@@ -22,7 +22,6 @@ use crate::{
 use super::{
     compat,
     runtime::{CursorToolRuntime, ExecContext, PendingInteraction},
-    semantic_search::{self, SemanticPackage},
     tool_call_result::{ToolCompletion, ToolResultSender},
 };
 
@@ -44,7 +43,6 @@ impl ToolStart {
 pub(super) async fn start(
     runtime: &CursorToolRuntime,
     results: &ToolResultSender,
-    package: &SemanticPackage,
     store: Option<&Store>,
     call: &ToolCall,
     message_index: usize,
@@ -74,30 +72,6 @@ pub(super) async fn start(
         | "callmcptool" | "fetchmcpresource" | "getmcptools" => {
             exec::start(runtime, call, context).await
         }
-        "semanticsearch" if context.semantic_search_disabled => {
-            // The model can still call the tool from a checkpoint prompt that
-            // predates the setting change; refuse it instead of silently
-            // searching an index the user asked to retire.
-            Ok(ToolStart {
-                messages: Vec::new(),
-                completion: Some(compat::failure_with_message(
-                    call,
-                    "SemanticSearch is disabled in the Cursor BYOK settings".into(),
-                )),
-            })
-        }
-        "semanticsearch" => Ok(
-            match semantic_search::start(runtime, package, call, context).await? {
-                Ok(message) => ToolStart {
-                    messages: vec![message],
-                    completion: None,
-                },
-                Err(completion) => ToolStart {
-                    messages: Vec::new(),
-                    completion: Some(completion),
-                },
-            },
-        ),
         "write" | "strreplace" | "editnotebook" => edit::start(runtime, call, context).await,
         "askquestion" | "websearch" | "webfetch" | "switchmode" | "createplan" => {
             interaction::start(runtime, call, context).await

@@ -1,4 +1,4 @@
-//! Dedicated Agent settings page grouping minimal mode, semantic search, and local_run policy.
+//! Dedicated Agent settings page grouping minimal mode and local_run policy.
 import { useEffect, useState } from "react";
 import { api } from "../../shared/api";
 import { publishOperatorChange, useOperatorRevision } from "../../shared/store/operatorViews";
@@ -7,7 +7,6 @@ import { PageContent } from "../../shell/layout/PageContent";
 import { Switch } from "../../shared/ui/Switch";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
-import { WorkspaceSearchEntry } from "../plugins/WorkspaceSearchEntry";
 import { LocalRunSettingsCard } from "./LocalRunSettingsCard";
 import styles from "./SettingsPage.module.scss";
 
@@ -38,7 +37,7 @@ export function AgentSettingsPage() {
         <div className={styles.settingRow}>
           <div>
             <strong>{t("极简模式")}</strong>
-            <small>{t("从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索。")}</small>
+            <small>{t("从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell。")}</small>
           </div>
           <Switch
             label={t("极简模式")}
@@ -47,9 +46,6 @@ export function AgentSettingsPage() {
             onChange={(checked) => void updateMinimalMode(checked)}
           />
         </div>
-      </TitledCard>
-      <TitledCard title={t("语义检索")}>
-        <WorkspaceSearchEntry embedded />
       </TitledCard>
       <LocalRunSettingsCard />
     </div>

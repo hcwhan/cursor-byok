@@ -8,10 +8,6 @@ export type ModelType = "openai" | "anthropic";
 
 export type VisionSettings = { mode: "cursor" } | { mode: "model"; model_id: string } | { mode: "mcp"; url: string; tool: string };
 
-export interface SemanticSearchSettings {
-  enabled: boolean;
-}
-
 export interface Model {
   supports_images: boolean;
   model_hash: string;
@@ -121,14 +117,6 @@ export interface CursorHarnessStatus {
   ca_install_command: string | null;
   daemon_guard_enabled: boolean;
   agent_host: AgentHostStatus | null;
-}
-
-export type WorkspaceExtensionState = "missing" | "outdated" | "current";
-export interface WorkspaceExtensionStatus {
-  state: WorkspaceExtensionState;
-  installed_version: string | null;
-  expected_version: string;
-  cursor_cli: boolean;
 }
 
 export interface PortSettings {
@@ -697,9 +685,6 @@ export const api = {
   setDaemonGuard: (enabled: boolean) => put<CursorHarnessStatus>("/harness/cursor/daemon-guard", { enabled }),
   stopStaleDaemon: () => post<void>("/harness/cursor/stale-daemon/stop"),
   dismissStaleDaemon: () => post<void>("/harness/cursor/stale-daemon/dismiss"),
-  workspaceExtensionStatus: () => request<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/status"),
-  installWorkspaceExtension: () => post<WorkspaceExtensionStatus>("/harness/cursor/workspace-extension/install"),
-  saveWorkspaceExtensionVsix: () => post<{ saved_to: string }>("/harness/cursor/workspace-extension/vsix"),
   calls: (filters: CallFiltersQuery = {}, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: "50" });
     for (const [name, value] of Object.entries(filters)) {
@@ -741,8 +726,6 @@ export const api = {
   setCacheWarmup: (enabled: boolean) => put<{ enabled: boolean }>("/settings/cache-warmup", { enabled }),
   localRunSettings: () => request<LocalRunSettingsView>("/settings/local-run"),
   setLocalRunSettings: (auto_allow_ssh_hosts: string[]) => put<LocalRunSettingsView>("/settings/local-run", { auto_allow_ssh_hosts }),
-  semanticSearchSettings: () => request<SemanticSearchSettings>("/settings/semantic-search"),
-  setSemanticSearchSettings: (settings: SemanticSearchSettings) => put<SemanticSearchSettings>("/settings/semantic-search", settings),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
   setCommitSettings: (settings: CommitSettings) => put<CommitSettingsView>("/settings/commit", settings),
   modelPrices: () => request<ModelPriceEntry[]>("/model-prices"),

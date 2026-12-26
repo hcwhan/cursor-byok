@@ -17,23 +17,6 @@
   padding: 16px 16px 0;
 }
 
-.embeddedCard {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-}
-
-.embeddedFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--vscode-sideBar-border) 60%, transparent);
-}
-
 .pluginCardTop {
   min-width: 0;
   display: flex;
@@ -52,46 +35,12 @@
   border-radius: 10px;
 }
 
-.pluginGlyph {
-  color: var(--vscode-foreground);
-  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
-}
-
 .pluginIdentity {
   min-width: 0;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 3px;
-}
-
-.pluginTitle {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.builtinTag {
-  flex: none;
-  padding: 1px 6px;
-  color: var(--vscode-descriptionForeground);
-  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
-  border-radius: 4px;
-  font-size: type.$font-size-2xs;
-  line-height: 1.5;
-}
-
-// Descriptions are the only explanation a built-in entry has, so they wrap
-// instead of being cut off.
-.pluginDescription {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-xs;
-  line-height: 1.5;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .pluginName,
@@ -120,17 +69,6 @@
   gap: 8px;
 }
 
-.entryError {
-  padding: 8px 10px;
-  color: var(--oa-danger);
-  background: color-mix(in srgb, var(--oa-danger) 8%, transparent);
-  border-radius: 6px;
-  font-size: type.$font-size-2xs;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 // Status on the left, actions on the right, separated from the identity block.
 .cardFooter {
   min-height: 52px;
@@ -140,25 +78,6 @@
   margin: 0 -16px;
   padding: 10px 16px;
   border-top: 1px solid color-mix(in srgb, var(--vscode-sideBar-border) 70%, transparent);
-}
-
-.footerNote {
-  min-width: 0;
-  flex: 1 1 auto;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-2xs;
-  line-height: 1.4;
-}
-
-.footerWarning {
-  color: var(--oa-warn);
-}
-
-.footerActions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .pluginMeta {

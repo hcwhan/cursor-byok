@@ -5,7 +5,6 @@ mod break_messages;
 mod context;
 mod images;
 mod insert_messages;
-mod minimal;
 mod model;
 mod run;
 

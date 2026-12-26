@@ -140,7 +140,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             .as_path(),
     )
     .unwrap();
-    assert_eq!(assets.mode(Mode::Agent).tools.len(), 19);
+    assert_eq!(assets.mode(Mode::Agent).tools.len(), 18);
     assert_eq!(
         assets
             .mode(Mode::Agent)
@@ -150,7 +150,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             .collect::<Vec<_>>(),
         vec![
             "Shell",
-            "SemanticSearch",
             "Grep",
             "Delete",
             "WebSearch",
@@ -179,7 +178,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "FetchMcpResource",
             "Glob",
-            "SemanticSearch",
             "Grep",
             "Read",
             "ReadLints",
@@ -191,7 +189,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "174d0250cf1f678ec557e0201f0e9ef758e9a57e9dd5df25e16f0e07a62eccca",
+        "ca50e72422a714b8223689fb113f121c66f906bbf49ece2bf1277acd1985eff0",
     );
     assert_mode(
         &assets,
@@ -199,7 +197,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         &[
             "Shell",
             "Glob",
-            "SemanticSearch",
             "Grep",
             "Read",
             "TodoWrite",
@@ -212,7 +209,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "FetchMcpResource",
             "CallMcpTool",
         ],
-        "809c6724b14b68b6befa46005795c388a0999df9881c1b8632be94a523902ad0",
+        "ade99d2eb2525dcb2c9f8db3cca76e3ca621be1aa84ea77c59a9ffc6552202c1",
     );
     assert_mode(
         &assets,
@@ -223,7 +220,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "FetchMcpResource",
             "Glob",
-            "SemanticSearch",
             "Grep",
             "Read",
             "ReadLints",
@@ -235,7 +231,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "174d0250cf1f678ec557e0201f0e9ef758e9a57e9dd5df25e16f0e07a62eccca",
+        "ca50e72422a714b8223689fb113f121c66f906bbf49ece2bf1277acd1985eff0",
     );
     assert_mode(
         &assets,
@@ -246,7 +242,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Delete",
             "FetchMcpResource",
             "Glob",
-            "SemanticSearch",
             "Grep",
             "Read",
             "ReadLints",
@@ -259,14 +254,13 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "WebSearch",
             "Write",
         ],
-        "ee6bd808fec0d2c929526f9de09a4c1432a1b7d9775527ef7ab50b5fb0a0a7ea",
+        "0fc09d8ed7da7f6035cacf98097663b5fa9f2ed641f2290bf81c9f44622fa93d",
     );
     assert_mode(
         &assets,
         Mode::Subagent,
         &[
             "Shell",
-            "SemanticSearch",
             "Grep",
             "Delete",
             "WebSearch",
@@ -284,17 +278,17 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateCurrentStep",
             "CallMcpTool",
         ],
-        "10d3997c04c18659dbd86e8f13375dea9e5aa9e23f88e6ccf229a2320327c3af",
+        "9e4168ed044fbf81172caa58e4e7a07699db728dc242b6b4ebd3ddb5765b9abf",
     );
     assert_mode(
         &assets,
         Mode::Minimal,
-        &["Shell", "SemanticSearch"],
-        "7f918d6b94672ddd9f4b44397ced3e6c781453951822f5512c7cc5679c63fccd",
+        &["Shell"],
+        "9b3a9baf64b6e25ef8b98fc54cae03af6a598e907c08fb20d5dde0511b18a82f",
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "2be1a822f0251ff5ff4c0130867c4a3f66d43197888828161bc90d7ffa9b7426"
+        "b234fac6578a1dbe19940532818ca628982a2632eb90d26dac4382bb52bbd3be"
     );
     let task = assets
         .mode(Mode::Agent)
@@ -501,7 +495,6 @@ fn subagent_uses_the_agent_prompt_and_only_the_captured_tool_delta() {
             .collect::<Vec<_>>(),
         vec![
             "Shell",
-            "SemanticSearch",
             "Grep",
             "Delete",
             "WebSearch",

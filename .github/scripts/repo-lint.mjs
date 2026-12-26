@@ -10,21 +10,16 @@ export function repositoryFiles(root) {
 }
 
 const allowedRequirements = {
-  rmcp: ['^0.8.5', '^3'], // Server HTTP client and standalone stdio server.
   tauri: ['^2', '~2.11'], // Desktop Tauri release constraints.
   'tauri-build': ['^2', '~2.6'],
 };
-
-const forbiddenLayers = { 'crates/semble-core': ['server', 'apps'] };
 
 export function lintDependencies(root, packages) {
   const errors = [];
   const localPath = path => relative(root, path).split(sep).join('/');
   const requirements = new Map();
-  const edges = new Map();
   for (const pkg of packages) {
     const owner = localPath(dirname(pkg.manifest_path));
-    edges.set(owner, pkg.dependencies.filter(dep => dep.path).map(dep => localPath(dep.path)));
     for (const dep of pkg.dependencies) {
       if (!dep.source) continue;
       if (!requirements.has(dep.name)) requirements.set(dep.name, new Map());
@@ -38,19 +33,6 @@ export function lintDependencies(root, packages) {
     const details = [...versions].map(([req, owners]) => `${req} (${[...owners].sort().join(', ')})`);
     errors.push(`Cargo manifests: ${name} has split requirements: ${details.sort().join('; ')}`);
   }
-  for (const [owner, forbidden] of Object.entries(forbiddenLayers)) {
-    const seen = new Set();
-    function visit(dir, trail) {
-      if (seen.has(dir)) return;
-      seen.add(dir);
-      if (forbidden.some(layer => dir === layer || dir.startsWith(layer + '/'))) {
-        errors.push(`${owner}/Cargo.toml: forbidden dependency: ${trail.join(' -> ')}`);
-        return;
-      }
-      for (const next of edges.get(dir) ?? []) visit(next, [...trail, next]);
-    }
-    visit(owner, [owner]);
-  }
   return errors;
 }
 
@@ -61,7 +43,7 @@ export function lintRepository(root, files, packages) {
   const modes = new Set();
   const prefix = 'server/prompt/cursor/';
   for (const file of files) {
-    if (/^(server\/src|crates|apps\/semantic-mcp)\/.*\.rs$/.test(file)) {
+    if (/^(server\/src|crates)\/.*\.rs$/.test(file)) {
       const source = read(file);
       if (!/^\/\/![ \t]+\S/.test(source)) errors.push(`${file}:1: expected a //! module responsibility`);
       if (file.startsWith('server/src/')) {
@@ -100,7 +82,7 @@ export function lintRepository(root, files, packages) {
   }
   if (!numbers.size) errors.push('server/migrations: no numbered migrations found');
 
-  const manifests = ['apps/desktop/package.json', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/workspace-symbols/package.json'];
+  const manifests = ['apps/desktop/package.json', 'apps/desktop/src-tauri/tauri.conf.json'];
   const versions = manifests.map(file => paths.has(file) ? JSON.parse(read(file)).version : null);
   for (const [i, version] of versions.entries()) {
     if (typeof version !== 'string' || !version.trim() || version !== versions[0]) {

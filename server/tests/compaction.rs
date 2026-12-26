@@ -379,7 +379,7 @@ async fn automatic_compaction_preflights_provider_input_and_records_rebuilt_toke
 }
 
 #[tokio::test]
-async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history() {
+async fn minimal_agent_runs_shell_only_and_preserves_settled_history() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let assets = PromptAssets::embedded().unwrap();
@@ -394,38 +394,29 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
             unreachable!()
         };
         run.mcp_tools = Some(pb::McpTools {
-            mcp_tools: [
-                (
-                    "extension-symbols-fixture-123456abcd-find_symbol",
-                    "extension-symbols-fixture-123456abcd",
-                    "find_symbol",
-                ),
-                ("unrelated_search", "unrelated", "search"),
-            ]
-            .map(|(name, provider, tool)| pb::McpToolDefinition {
-                name: name.into(),
-                provider_identifier: provider.into(),
-                tool_name: tool.into(),
-                input_schema_json: Some(r#"{"type":"object"}"#.into()),
-                ..Default::default()
-            })
-            .to_vec(),
+            mcp_tools: [("unrelated_search", "unrelated", "search")]
+                .map(|(name, provider, tool)| pb::McpToolDefinition {
+                    name: name.into(),
+                    provider_identifier: provider.into(),
+                    tool_name: tool.into(),
+                    input_schema_json: Some(r#"{"type":"object"}"#.into()),
+                    ..Default::default()
+                })
+                .to_vec(),
         });
         let Some(pb::conversation_action::Action::UserMessageAction(action)) =
             run.action.as_mut().unwrap().action.as_mut()
         else {
             unreachable!()
         };
-        action
-            .request_context
-            .as_mut()
-            .unwrap()
-            .mcp_meta_tool_options = Some(pb::McpMetaToolOptions {
+        let request_context = action.request_context.as_mut().unwrap();
+        request_context.mcp_meta_tool_options = Some(pb::McpMetaToolOptions {
             mcp_descriptors: vec![pb::McpDescriptor {
-                server_identifier: "semble".into(),
-                server_name: "Semble for this workspace".into(),
+                server_identifier: "fixture-docs".into(),
+                server_name: "Fixture docs".into(),
                 tools: vec![pb::McpToolDescriptor {
-                    tool_name: "search".into(),
+                    tool_name: "lookup_fixture_docs".into(),
+                    description: Some("Look up fixture documentation".into()),
                     input_schema_json: Some(r#"{"type":"object"}"#.into()),
                     ..Default::default()
                 }],
@@ -433,6 +424,11 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
             }],
             ..Default::default()
         });
+        request_context.custom_subagents = vec![pb::CustomSubagent {
+            name: "fixture-reviewer".into(),
+            description: "Fixture review subagent".into(),
+            ..Default::default()
+        }];
         message
     };
 
@@ -461,8 +457,8 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
         ModelEvent::ToolCallEnd { index: 0 },
         ModelEvent::ToolCallStart {
             index: 1,
-            call_id: "minimal-search".into(),
-            name: "semble-search".into(),
+            call_id: "minimal-unavailable".into(),
+            name: "unrelated_search".into(),
         },
         ModelEvent::ToolCallArgumentsDelta {
             index: 1,
@@ -495,24 +491,6 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
                         })
                     })
                     .collect::<Vec<_>>()
-                }
-                pb::exec_server_message::Message::McpArgs(args) => {
-                    assert_eq!(args.server_identifier, "semble");
-                    assert_eq!(args.provider_identifier, "Semble for this workspace");
-                    assert_eq!(args.tool_name, "search");
-                    vec![pb::exec_client_message::Message::McpResult(pb::McpResult {
-                        result: Some(pb::mcp_result::Result::Success(pb::McpSuccess {
-                            content: vec![pb::McpToolResultContentItem {
-                                content: Some(pb::mcp_tool_result_content_item::Content::Text(
-                                    pb::McpTextContent {
-                                        text: "search fixture result".into(),
-                                        ..Default::default()
-                                    },
-                                )),
-                            }],
-                            ..Default::default()
-                        })),
-                    })]
                 }
                 other => panic!("unexpected exec request: {other:?}"),
             };
@@ -573,6 +551,35 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
         .tools
         .iter()
         .any(|tool| tool.name == "unrelated_search"));
+    let context_texts = |request: &cursor_server::model::ModelRequest| {
+        request
+            .history
+            .iter()
+            .filter(|message| message.message_id.starts_with("request-context:"))
+            .map(|message| {
+                let ProjectedContent::Parts(parts) = &message.content else {
+                    panic!("request context message must be parts")
+                };
+                let [ContentPart::Text { text }] = parts.as_slice() else {
+                    panic!("request context message must be one text part")
+                };
+                text.clone()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let default_context = context_texts(default);
+    for marker in [
+        "<mcp_meta_tools>",
+        "lookup_fixture_docs",
+        "<subagents>",
+        "fixture-reviewer",
+    ] {
+        assert!(
+            default_context.contains(marker),
+            "regular Agent mode request-context must keep {marker}: {default_context}"
+        );
+    }
     assert!(start.prompt.instructions.len() * 4 < default.prompt.instructions.len());
     assert_eq!(
         start
@@ -581,12 +588,7 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
             .iter()
             .map(|tool| tool.name.as_str())
             .collect::<Vec<_>>(),
-        [
-            "Shell",
-            "SemanticSearch",
-            "extension-symbols-fixture-123456abcd-find_symbol",
-            "semble-search"
-        ]
+        ["Shell"]
     );
     assert!(continued.history.iter().any(|message| matches!(
         &message.content, ProjectedContent::ToolResult(result)
@@ -594,8 +596,36 @@ async fn minimal_agent_keeps_only_workspace_tools_and_preserves_settled_history(
     )));
     assert!(continued.history.iter().any(|message| matches!(
         &message.content, ProjectedContent::ToolResult(result)
-            if result.call_id == "minimal-search" && result.content.contains("search fixture result")
+            if result.call_id == "minimal-unavailable"
+                && result.content.contains("not available in Minimal Mode")
     )));
+    for request in [start, continued, second] {
+        let context = context_texts(request);
+        for leaked in [
+            "<mcp_meta_tools>",
+            "lookup_fixture_docs",
+            "Fixture docs",
+            "<subagents>",
+            "fixture-reviewer",
+            "CallMcpTool",
+        ] {
+            assert!(
+                !context.contains(leaked),
+                "Minimal Mode request-context must not contain {leaked}: {context}"
+            );
+        }
+    }
+    for marker in [
+        "<mcp_meta_tools>",
+        "lookup_fixture_docs",
+        "<subagents>",
+        "fixture-reviewer",
+    ] {
+        assert!(
+            context_texts(restored).contains(marker),
+            "restored Agent mode request-context must keep {marker}"
+        );
+    }
     for (earlier, later) in [(start, continued), (continued, second)] {
         assert_shares_prefix(earlier, later);
         assert_eq!(

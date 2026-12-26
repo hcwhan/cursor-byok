@@ -14,7 +14,6 @@ import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { flatColorComboChartIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorDataConfigurationIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
-import { workspaceExtensionNeedsAttention } from "../features/models/workspaceExtension";
 import styles from "./AppLayout.module.scss";
 import { PageActionsTarget } from "./PageActions";
 
@@ -25,7 +24,7 @@ type MenuItem =
 const keptAlivePages = ["/", "/snapshot", "/calls", "/agent", "/settings", "/harness/cursor", "/plugins"];
 
 export function AppLayout() {
-  const { busy, cursorHarness, workspaceExtension } = useAppStore();
+  const { busy, cursorHarness } = useAppStore();
   const location = useLocation();
   const [titleTarget, setTitleTarget] = useState<HTMLDivElement | null>(null);
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
@@ -41,8 +40,6 @@ export function AppLayout() {
     { kind: "page", path: "/plugins", label: t("插件配置"), icon: flatColorCrystalOscillatorIcon },
     { kind: "page", path: "/settings", label: t("系统设置"), icon: flatColorSettingsIcon },
   ];
-  const agentNeedsAttention = workspaceExtensionNeedsAttention(workspaceExtension);
-
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
       <nav className={styles.navigation} aria-label={t("主菜单")}>
@@ -64,7 +61,6 @@ export function AppLayout() {
               {item.path === "/harness/cursor" && cursorHarness && <span className={styles.menuStatusTag}><StatusBadge tone={cursorHarness.settings_applied?"success":"neutral"}>
                 {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
               </StatusBadge></span>}
-              {item.path === "/agent" && agentNeedsAttention && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
             </NavLink>
           </div>}
         </VirtualList>

@@ -3,10 +3,7 @@ members = [
     "server",
     "apps/desktop/src-tauri",
     "crates/proxy-tunnel",
-    "crates/semble-core",
-    "apps/semantic-mcp",
     "apps/remote-proxy",
-    "support/benchmarks/semble",
 ]
 resolver = "2"
 
@@ -29,12 +26,3 @@ debug = 0
 
 [profile.release]
 strip = "symbols"
-
-# byok-semantic ships inside the workspace-symbols VSIX, so its release build
-# also trades build time for binary size.
-[profile.vsix]
-inherits = "release"
-strip = true
-lto = true
-codegen-units = 1
-opt-level = "z"

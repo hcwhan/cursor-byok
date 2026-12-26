@@ -59,7 +59,6 @@ fn exec_context() -> ExecContext {
         allow_subagents: true,
         subagents_disabled: false,
         subagent_choices: Vec::new(),
-        semantic_search_disabled: false,
         mcp_routes: std::collections::HashMap::new(),
         minimal_mode: false,
     }

@@ -16,6 +16,7 @@
   - 浏览器 DevTools（浏览器扩展、浏览器工具与桥接、原生消息注册、设置卡片及打包发布）
   - Ago Lite 浏览器扩展推荐文档
   - 手机遥控（手机 App、浏览器遥控端、配对/中继/手机会话、桌面设备管理、Android 构建与 iroh 中继；保留 SSH 推理反向代理与 `remote-proxy`，共享库改为 `proxy-tunnel` 且只直连）
+  - 代码检索优化与工作区扩展（代码检索优化开关、SemanticSearch 工具与索引/模型缓存、`semble-core`、`semantic-mcp`、BYOK Workspace Symbols 扩展及安装分发）
 - 其它删除功能请逐项登记
 
 ## 仓库结构
@@ -24,12 +25,9 @@
 .
 ├── apps/                   应用与工作区工具
 │   ├── desktop/            React 控制台与 Tauri 桌面壳
-│   ├── remote-proxy/       远程工作区 HTTP 代理
-│   ├── semantic-mcp/       工作区搜索 CLI 与 MCP 服务器
-│   └── workspace-symbols/  用于本地与 SSH 工作区搜索的 Cursor 扩展
+│   └── remote-proxy/       远程工作区 HTTP 代理
 ├── crates/                 共享 Rust 库
-│   ├── proxy-tunnel/       推理代理的直连 QUIC 隧道
-│   └── semble-core/        工作区索引与混合检索
+│   └── proxy-tunnel/       推理代理的直连 QUIC 隧道
 ├── server/                 Cursor 后端、供应商、管理 API 与 SQLite 存储
 ├── protocols/cursor/       源 protobuf 定义
 ├── support/                协议工具与基准测试

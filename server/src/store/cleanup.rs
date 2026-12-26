@@ -23,6 +23,7 @@ const RETIRED_SETTING_KEYS: &[&str] = &[
     "remote_identity",
     "remote_devices",
     "remote_relay",
+    "semantic_search_enabled",
 ];
 
 /// Model hash prefixes issued only by the retired channels.
@@ -34,7 +35,7 @@ const RETIRED_PROVIDER_URLS: &[&str] = &["acp://antigravity", "pi://google-ai-ul
 /// Call run ids issued only by the retired external API.
 const RETIRED_CALL_RUN_PREFIXES: &[&str] = &["external-api:"];
 
-/// Managed data subtrees owned only by the retired channels.
+/// Managed data subtrees owned only by retired features.
 const RETIRED_DATA_DIRS: &[&str] = &[
     "bin/pi",
     "pi-agent",
@@ -42,6 +43,9 @@ const RETIRED_DATA_DIRS: &[&str] = &[
     "acp-sandbox",
     "acp-proxy-gemini",
     "acp-agent-gemini",
+    "semantic",
+    "cache/semantic",
+    "cache/semble",
 ];
 
 /// Managed files written only by the retired phone remote control.
@@ -697,7 +701,7 @@ mod tests {
         assert_eq!(
             first,
             CleanupReport {
-                settings_removed: 9,
+                settings_removed: 10,
                 settings_reset: 3,
                 calls_removed: 4,
                 files_removed: RETIRED_DATA_DIRS.len() + RETIRED_MANAGED_FILES.len(),
@@ -713,10 +717,6 @@ mod tests {
         let ports: Value =
             serde_json::from_str(&setting(&store, "network_ports").await.unwrap()).unwrap();
         assert_eq!(ports, json!({"proxy_port": 54321, "service_port": 54322}));
-        assert_eq!(
-            setting(&store, "semantic_search_enabled").await.as_deref(),
-            Some("true")
-        );
         let commit: Value =
             serde_json::from_str(&setting(&store, "commit_settings").await.unwrap()).unwrap();
         assert_eq!(
@@ -1312,7 +1312,7 @@ mod tests {
             ("pi", "{}"),
             ("remote_enabled", "true"),
             ("remote_devices", "[]"),
-            ("semantic_search_enabled", "true"),
+            ("minimal_mode", "true"),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
@@ -1341,7 +1341,7 @@ mod tests {
             assert_eq!(setting(&store, key).await, None, "{key} survived");
         }
         assert_eq!(
-            setting(&store, "semantic_search_enabled").await.as_deref(),
+            setting(&store, "minimal_mode").await.as_deref(),
             Some("true")
         );
         assert!(blocked.is_dir());

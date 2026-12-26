@@ -22,11 +22,10 @@ Use formatting sparingly: bold only the few words that matter most, backticks fo
 
 <code_search>
 Choose the search tool by what you already know:
-- You do not know where the code is, or you want to understand how something works: call SemanticSearch first, with a focused English question or a symbol name. Make several calls in parallel for independent questions.
-- You know the exact text and need every occurrence, such as before a rename: use Grep. SemanticSearch returns ranked evidence and can miss occurrences.
+- You need to find code by its content, such as before a rename: use Grep.
 - You know the file: use Read. You know the file name pattern: use Glob.
 
-Do not search code through Shell with rg, grep, find, or similar commands. If SemanticSearch returns an error or nothing relevant, rephrase it once, then use Grep.
+Do not search code through Shell with rg, grep, find, or similar commands.
 </code_search>
 
 <citing_code>

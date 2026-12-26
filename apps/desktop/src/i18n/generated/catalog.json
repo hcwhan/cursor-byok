@@ -22,7 +22,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 218,
+          "line": 217,
           "column": 22
         }
       ]
@@ -228,7 +228,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 174,
+          "line": 173,
           "column": 32
         }
       ]
@@ -731,7 +731,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 150,
+          "line": 149,
           "column": 32
         }
       ]
@@ -767,7 +767,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 45,
+          "line": 44,
           "column": 14
         }
       ]
@@ -781,18 +781,6 @@
           "file": "features/models/StaleDaemonPrompt.tsx",
           "line": 143,
           "column": 27
-        }
-      ]
-    },
-    "156219e305f6cebc": {
-      "source": "未安装",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 76,
-          "column": 33
         }
       ]
     },
@@ -954,7 +942,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 96,
+          "line": 95,
           "column": 28
         }
       ]
@@ -966,20 +954,8 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 179,
+          "line": 178,
           "column": 32
-        }
-      ]
-    },
-    "19658d9fa9aa8de4": {
-      "source": "安装中…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 123,
-          "column": 41
         }
       ]
     },
@@ -1210,7 +1186,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 83,
+          "line": 82,
           "column": 93
         }
       ]
@@ -1334,12 +1310,12 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 204,
+          "line": 203,
           "column": 28
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 208,
+          "line": 207,
           "column": 32
         }
       ]
@@ -1553,12 +1529,12 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 167,
+          "line": 166,
           "column": 28
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 172,
+          "line": 171,
           "column": 32
         }
       ]
@@ -1835,18 +1811,6 @@
         }
       ]
     },
-    "2dfd9ac9fcd54e3f": {
-      "source": "已开启代码检索优化，新的对话生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 41,
-          "column": 22
-        }
-      ]
-    },
     "2e429deb24d4b3be": {
       "source": "{count} 个分块",
       "kind": "template",
@@ -2013,18 +1977,6 @@
         }
       ]
     },
-    "3055a035f0eb7a8b": {
-      "source": "更新",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 123,
-          "column": 81
-        }
-      ]
-    },
     "307f3ccdeaa9a964": {
       "source": "输出价（每百万）",
       "kind": "text",
@@ -2056,7 +2008,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 88,
+          "line": 87,
           "column": 30
         }
       ]
@@ -2221,18 +2173,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 460,
           "column": 137
-        }
-      ]
-    },
-    "372de251576d4cc0": {
-      "source": "重载 Grok Build 窗口后生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 82,
-          "column": 9
         }
       ]
     },
@@ -2453,21 +2393,6 @@
         }
       ]
     },
-    "3c716c4c14734b9f": {
-      "source": "可更新 v{installed} → v{expected}",
-      "kind": "template",
-      "placeholders": [
-        "installed",
-        "expected"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 70,
-          "column": 10
-        }
-      ]
-    },
     "3c94b4c75940c178": {
       "source": "输入 Token",
       "kind": "text",
@@ -2524,20 +2449,6 @@
         {
           "file": "features/settings/SettingsPage.tsx",
           "line": 300,
-          "column": 26
-        }
-      ]
-    },
-    "3f024307eca66962": {
-      "source": "已导出到 {path}",
-      "kind": "template",
-      "placeholders": [
-        "path"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 57,
           "column": 26
         }
       ]
@@ -2719,18 +2630,6 @@
         }
       ]
     },
-    "43551022eafe2af3": {
-      "source": "从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell 和可用的代码检索。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 41,
-          "column": 21
-        }
-      ]
-    },
     "43cb41d62de2d179": {
       "source": "代理需要认证",
       "kind": "text",
@@ -2743,6 +2642,18 @@
         }
       ]
     },
+    "44b1c26fbfc7c049": {
+      "source": "从下一轮 Agent 请求开始使用精简提示词，仅保留 Shell。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AgentSettingsPage.tsx",
+          "line": 40,
+          "column": 21
+        }
+      ]
+    },
     "44cdace20e3ea610": {
       "source": "有 {count} 条活动故障规则",
       "kind": "template",
@@ -2752,7 +2663,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 82,
+          "line": 81,
           "column": 32
         }
       ]
@@ -2764,7 +2675,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 109,
+          "line": 108,
           "column": 30
         }
       ]
@@ -2804,7 +2715,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 111,
+          "line": 110,
           "column": 31
         }
       ]
@@ -2840,20 +2751,8 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 140,
+          "line": 139,
           "column": 32
-        }
-      ]
-    },
-    "48269dff9f6154e7": {
-      "source": "语义搜索",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 32,
-          "column": 6
         }
       ]
     },
@@ -2946,12 +2845,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 266,
+          "line": 263,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 267,
+          "line": 264,
           "column": 119
         },
         {
@@ -3338,7 +3237,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 65,
+          "line": 62,
           "column": 51
         }
       ]
@@ -3673,7 +3572,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 170,
+          "line": 169,
           "column": 28
         }
       ]
@@ -3878,7 +3777,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 210,
+          "line": 209,
           "column": 32
         }
       ]
@@ -3938,7 +3837,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 692,
+          "line": 680,
           "column": 43
         }
       ]
@@ -4053,7 +3952,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 212,
+          "line": 211,
           "column": 95
         }
       ]
@@ -4111,23 +4010,6 @@
         }
       ]
     },
-    "6817123d40b3e00e": {
-      "source": "代码检索优化",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 93,
-          "column": 50
-        },
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 103,
-          "column": 20
-        }
-      ]
-    },
     "68ea5dd4d7af20e6": {
       "source": "系统设置",
       "kind": "text",
@@ -4145,7 +4027,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 42,
+          "line": 41,
           "column": 47
         }
       ]
@@ -4169,7 +4051,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 101,
+          "line": 100,
           "column": 30
         }
       ]
@@ -4278,7 +4160,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 53,
+          "line": 52,
           "column": 76
         }
       ]
@@ -4307,7 +4189,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 71,
+          "line": 70,
           "column": 69
         }
       ]
@@ -4419,7 +4301,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 75,
+          "line": 74,
           "column": 24
         }
       ]
@@ -4448,12 +4330,12 @@
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 246,
+          "line": 216,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 253,
+          "line": 223,
           "column": 25
         }
       ]
@@ -4638,7 +4520,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 688,
+          "line": 676,
           "column": 43
         }
       ]
@@ -4688,18 +4570,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 399,
           "column": 23
-        }
-      ]
-    },
-    "7bb419cfbb77b421": {
-      "source": "另存 VSIX",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 119,
-          "column": 14
         }
       ]
     },
@@ -4894,7 +4764,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 612,
+          "line": 600,
           "column": 21
         }
       ]
@@ -4959,7 +4829,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 59,
+          "line": 58,
           "column": 16
         },
         {
@@ -4969,7 +4839,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 35,
+          "line": 34,
           "column": 47
         }
       ]
@@ -5119,7 +4989,7 @@
       "refs": [
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 58,
+          "line": 54,
           "column": 30
         },
         {
@@ -5129,7 +4999,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 40,
+          "line": 39,
           "column": 44
         }
       ]
@@ -5143,18 +5013,6 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 69,
           "column": 25
-        }
-      ]
-    },
-    "866f816d9734fb22": {
-      "source": "如果安装因 SSH Agent 失败，可先运行 eval $(ssh-agent) 与 ssh-add 再重试。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 112,
-          "column": 12
         }
       ]
     },
@@ -5254,7 +5112,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 212,
+          "line": 211,
           "column": 84
         }
       ]
@@ -5375,7 +5233,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 37,
+          "line": 36,
           "column": 29
         }
       ]
@@ -5399,7 +5257,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 124,
+          "line": 123,
           "column": 28
         }
       ]
@@ -5483,7 +5341,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 34,
+          "line": 33,
           "column": 39
         }
       ]
@@ -5553,7 +5411,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 65,
+          "line": 62,
           "column": 62
         }
       ]
@@ -5639,18 +5497,6 @@
           "file": "features/models/StaleDaemonPrompt.tsx",
           "line": 171,
           "column": 13
-        }
-      ]
-    },
-    "95e35aabd9a9ffa8": {
-      "source": "内置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 94,
-          "column": 50
         }
       ]
     },
@@ -6271,12 +6117,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 245,
+          "line": 242,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 248,
+          "line": 245,
           "column": 77
         },
         {
@@ -6599,7 +6445,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 138,
+          "line": 137,
           "column": 32
         }
       ]
@@ -6640,7 +6486,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 33,
+          "line": 32,
           "column": 6
         }
       ]
@@ -6763,12 +6609,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 79,
+          "line": 75,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 79,
+          "line": 75,
           "column": 125
         }
       ]
@@ -7319,7 +7165,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 183,
+          "line": 182,
           "column": 32
         }
       ]
@@ -7546,7 +7392,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 103,
+          "line": 102,
           "column": 31
         }
       ]
@@ -7719,22 +7565,22 @@
       "refs": [
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 37,
+          "line": 36,
           "column": 26
         },
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 40,
+          "line": 39,
           "column": 22
         },
         {
           "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 44,
+          "line": 43,
           "column": 20
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 34,
+          "line": 33,
           "column": 6
         }
       ]
@@ -7945,18 +7791,6 @@
         }
       ]
     },
-    "ce4ea26520f99579": {
-      "source": "已关闭代码检索优化，新的对话生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 41,
-          "column": 46
-        }
-      ]
-    },
     "cfae1a14d2120c57": {
       "source": "详细模式",
       "kind": "text",
@@ -8044,18 +7878,6 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 38,
           "column": 30
-        }
-      ]
-    },
-    "d0e71511c384cc6a": {
-      "source": "Grok Build 扩展，安装后重载窗口生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 83,
-          "column": 9
         }
       ]
     },
@@ -8167,18 +7989,6 @@
         }
       ]
     },
-    "d3b1a48d68e44490": {
-      "source": "语义检索",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AgentSettingsPage.tsx",
-          "line": 51,
-          "column": 26
-        }
-      ]
-    },
     "d3bea962e06bc358": {
       "source": "{days} 天 {hours} 小时",
       "kind": "template",
@@ -8220,18 +8030,6 @@
           "file": "shared/ui/FormControls.tsx",
           "line": 15,
           "column": 95
-        }
-      ]
-    },
-    "d579af1094fd6455": {
-      "source": "未检测到 Grok Build 命令行，无法自动安装；可另存 VSIX 后在 Grok Build 里手动安装。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 80,
-          "column": 7
         }
       ]
     },
@@ -8362,7 +8160,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 129,
+          "line": 128,
           "column": 32
         }
       ]
@@ -8398,7 +8196,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 48,
+          "line": 45,
           "column": 54
         }
       ]
@@ -8426,20 +8224,6 @@
           "file": "shared/ui/CommandPalette.tsx",
           "line": 45,
           "column": 66
-        }
-      ]
-    },
-    "d9dc6cb2d139cee2": {
-      "source": "已安装 v{version}",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 66,
-          "column": 10
         }
       ]
     },
@@ -8556,18 +8340,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 164,
           "column": 69
-        }
-      ]
-    },
-    "dbe29c0362ef8452": {
-      "source": "让 Agent 按函数名和描述找代码、查引用",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 96,
-          "column": 55
         }
       ]
     },
@@ -8761,7 +8533,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 39,
+          "line": 38,
           "column": 29
         }
       ]
@@ -8936,7 +8708,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 36,
+          "line": 35,
           "column": 44
         }
       ]
@@ -9143,18 +8915,6 @@
         }
       ]
     },
-    "e7675a4365e241ec": {
-      "source": "安装完成，重载 Grok Build 窗口后生效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 51,
-          "column": 15
-        }
-      ]
-    },
     "e77e3d58b0dcffaa": {
       "source": "耗时",
       "kind": "text",
@@ -9242,20 +9002,8 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 152,
+          "line": 151,
           "column": 32
-        }
-      ]
-    },
-    "e8f88f51ccb085ea": {
-      "source": "安装",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/WorkspaceSearchEntry.tsx",
-          "line": 123,
-          "column": 91
         }
       ]
     },
@@ -9696,7 +9444,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 41,
+          "line": 40,
           "column": 46
         }
       ]
@@ -9746,7 +9494,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 70,
+          "line": 69,
           "column": 52
         }
       ]
@@ -9801,7 +9549,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 92,
+          "line": 91,
           "column": 30
         }
       ]
@@ -9900,7 +9648,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 55,
+          "line": 54,
           "column": 12
         }
       ]
@@ -10050,7 +9798,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 220,
+          "line": 219,
           "column": 64
         }
       ]

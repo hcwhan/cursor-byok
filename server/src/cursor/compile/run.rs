@@ -24,7 +24,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{break_messages, context, insert_messages, minimal, model};
+use super::{break_messages, context, insert_messages, model};
 
 struct ActionProjection {
     mode: i32,
@@ -179,7 +179,9 @@ pub(crate) async fn prepare(
         };
     let checkpoint_mode = if minimal_mode { Mode::Minimal } else { mode };
     let (dynamic, mcp_routes) = if minimal_mode {
-        minimal::tools(request, &mut request_context)?
+        request_context.mcp_meta_tool_options = None;
+        request_context.custom_subagents.clear();
+        (BTreeMap::new(), McpRoutes::new())
     } else {
         local_run::inject(&mut request_context);
         (
@@ -209,12 +211,6 @@ pub(crate) async fn prepare(
     )?;
     if subagents_disabled {
         checkpoint_prompt.tools.retain(|tool| tool.name != "Task");
-    }
-    let semantic_search_enabled = store.semantic_search_enabled().await?;
-    if !semantic_search_enabled {
-        checkpoint_prompt
-            .tools
-            .retain(|tool| tool.name != "SemanticSearch");
     }
     // Compaction repeats the conversation's own prompt so its cached prefix is
     // read back instead of written again.
@@ -408,7 +404,6 @@ pub(crate) async fn prepare(
         &conversation_id,
         &model.model_id,
         subagents_disabled,
-        !semantic_search_enabled,
         is_subagent,
         &subagent_model_overrides,
         &subagents,
@@ -719,7 +714,6 @@ fn exec_context(
     conversation_id: &ConversationId,
     model_id: &str,
     subagents_disabled: bool,
-    semantic_search_disabled: bool,
     is_subagent: bool,
     overrides: &[(
         crate::model::SubagentKind,
@@ -749,7 +743,6 @@ fn exec_context(
         allow_subagents: !is_subagent && !subagents_disabled,
         subagents_disabled,
         subagent_choices: subagent_choices.to_vec(),
-        semantic_search_disabled,
         terminals_folder: env.terminals_folder,
         os_version: env.os_version,
         project_folder: env.project_folder,
