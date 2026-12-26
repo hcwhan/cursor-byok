@@ -69,7 +69,7 @@ impl Store {
             .iter()
             .map(normalize_model_input)
             .collect::<Result<Vec<_>>>()?;
-        let ids = self.insert_new_models(&inputs, false).await?;
+        let ids = self.insert_new_models(&inputs).await?;
         let mut saved = Vec::with_capacity(ids.len());
         for id in ids {
             saved.push(self.model(&id).await?.expect("inserted model must exist"));
@@ -77,19 +77,7 @@ impl Store {
         Ok(saved)
     }
 
-    pub async fn create_models_if_missing(&self, inputs: &[ModelConfigInput]) -> Result<usize> {
-        let inputs = inputs
-            .iter()
-            .map(normalize_model_input)
-            .collect::<Result<Vec<_>>>()?;
-        Ok(self.insert_new_models(&inputs, true).await?.len())
-    }
-
-    async fn insert_new_models(
-        &self,
-        inputs: &[ModelConfigInput],
-        skip_existing: bool,
-    ) -> Result<Vec<String>> {
+    async fn insert_new_models(&self, inputs: &[ModelConfigInput]) -> Result<Vec<String>> {
         let now = now_ms();
         let mut session = self.write_session().await?;
         let mut transaction = session.begin().await?;
@@ -98,9 +86,6 @@ impl Store {
         for input in inputs {
             let fingerprint = model_fingerprint(input)?;
             if fingerprints.contains_key(&fingerprint) {
-                if skip_existing {
-                    continue;
-                }
                 return Err(Error::Config("model configurations must be unique".into()));
             }
             let id = format!("{MANUAL_MODEL_PREFIX}{}", uuid::Uuid::new_v4());
@@ -439,7 +424,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_model_edits_keep_the_existing_id_and_import_does_not_duplicate_it() {
+    async fn manual_model_edits_keep_the_existing_id() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::connect(&format!(
             "sqlite://{}",
@@ -465,8 +450,6 @@ mod tests {
                 .api_key,
             "rotated"
         );
-        assert_eq!(store.create_models_if_missing(&[edited]).await.unwrap(), 0);
-        assert_eq!(store.models().await.unwrap().len(), 1);
     }
 
     /// 分组名是纯展示字段:入库时去除首尾空白、空串归一为 NULL,

@@ -27,20 +27,6 @@
         }
       ]
     },
-    "00ef8a3bd5a12855": {
-      "source": "将导入 {models} 个模型。已有配置保持不变。",
-      "kind": "template",
-      "placeholders": [
-        "models"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 92,
-          "column": 16
-        }
-      ]
-    },
     "0164f80178a2f12a": {
       "source": "全部模型",
       "kind": "text",
@@ -91,18 +77,6 @@
         }
       ]
     },
-    "01baa4664ad2bfe7": {
-      "source": "把模型配置（含 API Key）打包成一个文件。文件包含密钥，请妥善保存。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 67,
-          "column": 19
-        }
-      ]
-    },
     "01f3e69a5a9b2c9b": {
       "source": "访问模型服务所需的密钥。",
       "kind": "text",
@@ -141,7 +115,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 121,
+          "line": 120,
           "column": 15
         }
       ]
@@ -173,7 +147,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 218,
+          "line": 217,
           "column": 43
         },
         {
@@ -469,7 +443,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 106,
+          "line": 105,
           "column": 38
         }
       ]
@@ -517,7 +491,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 303,
+          "line": 301,
           "column": 26
         }
       ]
@@ -1008,7 +982,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 307,
+          "line": 305,
           "column": 131
         }
       ]
@@ -1046,17 +1020,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 76,
+          "line": 75,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 222,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 250,
+          "line": 249,
           "column": 58
         }
       ]
@@ -1276,7 +1250,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 280,
+          "line": 278,
           "column": 43
         }
       ]
@@ -1317,7 +1291,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 159,
           "column": 15
         }
       ]
@@ -1344,7 +1318,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 384,
+          "line": 382,
           "column": 24
         }
       ]
@@ -1356,7 +1330,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 319,
+          "line": 317,
           "column": 22
         }
       ]
@@ -1392,7 +1366,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 320,
+          "line": 318,
           "column": 265
         }
       ]
@@ -1458,7 +1432,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 134,
+          "line": 133,
           "column": 11
         }
       ]
@@ -1482,7 +1456,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 368,
+          "line": 366,
           "column": 27
         }
       ]
@@ -1599,23 +1573,18 @@
           "column": 21
         },
         {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 86,
-          "column": 20
-        },
-        {
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 32,
           "column": 66
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 214,
+          "line": 213,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 376,
+          "line": 374,
           "column": 22
         },
         {
@@ -1716,25 +1685,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 184,
+          "line": 183,
           "column": 15
-        }
-      ]
-    },
-    "2f58b6eddc087df1": {
-      "source": "导入中…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 77,
-          "column": 24
-        },
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 87,
-          "column": 33
         }
       ]
     },
@@ -1988,7 +1940,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 386,
+          "line": 384,
           "column": 42
         }
       ]
@@ -2036,7 +1988,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 135,
+          "line": 134,
           "column": 11
         }
       ]
@@ -2125,7 +2077,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 314,
+          "line": 312,
           "column": 14
         }
       ]
@@ -2221,12 +2173,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 272,
+          "line": 270,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 278,
+          "line": 276,
           "column": 26
         }
       ]
@@ -2335,7 +2287,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 191,
+          "line": 190,
           "column": 66
         }
       ]
@@ -2347,7 +2299,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 298,
+          "line": 296,
           "column": 52
         }
       ]
@@ -2371,18 +2323,6 @@
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 152,
           "column": 15
-        }
-      ]
-    },
-    "429ea3af443dd80b": {
-      "source": "导出配置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 66,
-          "column": 20
         }
       ]
     },
@@ -2759,7 +2699,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 329,
+          "line": 327,
           "column": 43
         },
         {
@@ -2947,7 +2887,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 212,
+          "line": 211,
           "column": 26
         }
       ]
@@ -3092,23 +3032,6 @@
         }
       ]
     },
-    "576d81bb0631b165": {
-      "source": "导入",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 77,
-          "column": 36
-        },
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 87,
-          "column": 45
-        }
-      ]
-    },
     "586abc1b9aefef97": {
       "source": "故障规则无效",
       "kind": "text",
@@ -3188,7 +3111,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 320,
+          "line": 318,
           "column": 139
         },
         {
@@ -3439,7 +3362,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 487,
+          "line": 472,
           "column": 43
         }
       ]
@@ -3559,18 +3482,6 @@
         }
       ]
     },
-    "67b5ca9b62f36c21": {
-      "source": "这不是 cursor-byok 的迁移文件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 39,
-          "column": 17
-        }
-      ]
-    },
     "680680288a6d2ad2": {
       "source": "在 Dock 栏显示",
       "kind": "text",
@@ -3595,7 +3506,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 106,
+          "line": 105,
           "column": 55
         }
       ]
@@ -3643,18 +3554,6 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 98,
           "column": 30
-        }
-      ]
-    },
-    "6a7e935768008698": {
-      "source": "文件里没有可导入的内容",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 96,
-          "column": 45
         }
       ]
     },
@@ -3908,7 +3807,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 202,
+          "line": 201,
           "column": 16
         }
       ]
@@ -3946,18 +3845,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 72,
           "column": 6
-        }
-      ]
-    },
-    "76420433f22d1c80": {
-      "source": "导出",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 69,
-          "column": 72
         }
       ]
     },
@@ -4021,7 +3908,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 290,
+          "line": 288,
           "column": 26
         }
       ]
@@ -4081,7 +3968,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 483,
+          "line": 468,
           "column": 43
         }
       ]
@@ -4129,7 +4016,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 377,
+          "line": 375,
           "column": 23
         }
       ]
@@ -4192,18 +4079,6 @@
         }
       ]
     },
-    "7d0acfbe540b98ac": {
-      "source": "设备迁移",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 62,
-          "column": 29
-        }
-      ]
-    },
     "7d494b0106026248": {
       "source": "首字 / 耗时",
       "kind": "text",
@@ -4223,7 +4098,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 178,
+          "line": 177,
           "column": 83
         }
       ]
@@ -4286,7 +4161,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 421,
+          "line": 408,
           "column": 21
         }
       ]
@@ -4298,7 +4173,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 328,
+          "line": 326,
           "column": 45
         }
       ]
@@ -4499,18 +4374,6 @@
         }
       ]
     },
-    "8694d7ad8bd788a6": {
-      "source": "在另一台设备上恢复模型配置。已有配置不会被覆盖，只补充缺失的部分。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 74,
-          "column": 19
-        }
-      ]
-    },
     "878a8ab176429a86": {
       "source": "查看说明",
       "kind": "text",
@@ -4687,7 +4550,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 224,
+          "line": 223,
           "column": 21
         }
       ]
@@ -4764,21 +4627,6 @@
         }
       ]
     },
-    "900e58da0cadd068": {
-      "source": "导入完成：新增 {added} 个模型（共 {total} 个）",
-      "kind": "template",
-      "placeholders": [
-        "added",
-        "total"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 104,
-          "column": 10
-        }
-      ]
-    },
     "90800c48a1dd0655": {
       "source": "{label} 必须是 JSON 对象",
       "kind": "template",
@@ -4829,7 +4677,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 194,
+          "line": 193,
           "column": 7
         }
       ]
@@ -5170,7 +5018,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 330,
+          "line": 328,
           "column": 46
         }
       ]
@@ -5184,7 +5032,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 320,
+          "line": 318,
           "column": 33
         }
       ]
@@ -5196,7 +5044,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 269,
+          "line": 267,
           "column": 26
         }
       ]
@@ -5246,7 +5094,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 68,
+          "line": 67,
           "column": 34
         }
       ]
@@ -5325,7 +5173,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 368,
+          "line": 366,
           "column": 39
         }
       ]
@@ -5367,12 +5215,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 215,
+          "line": 214,
           "column": 133
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 353,
+          "line": 351,
           "column": 46
         },
         {
@@ -5712,7 +5560,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 327,
+          "line": 325,
           "column": 44
         }
       ]
@@ -5758,18 +5606,6 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 135,
           "column": 32
-        }
-      ]
-    },
-    "ab17d141d44c1048": {
-      "source": "已在浏览器中开始导出，请选择保存位置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 26,
-          "column": 15
         }
       ]
     },
@@ -5864,7 +5700,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 359,
+          "line": 357,
           "column": 22
         }
       ]
@@ -6002,18 +5838,6 @@
         }
       ]
     },
-    "b48b6518293a604e": {
-      "source": "导入配置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 73,
-          "column": 20
-        }
-      ]
-    },
     "b4de26e01a0514db": {
       "source": "全部代理",
       "kind": "text",
@@ -6144,7 +5968,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 191,
+          "line": 190,
           "column": 45
         }
       ]
@@ -6182,7 +6006,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 304,
           "column": 22
         }
       ]
@@ -6327,7 +6151,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 307,
+          "line": 305,
           "column": 31
         }
       ]
@@ -6339,7 +6163,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 298,
+          "line": 296,
           "column": 40
         }
       ]
@@ -6493,18 +6317,6 @@
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 101,
           "column": 16
-        }
-      ]
-    },
-    "c19d4b2bd8f39f22": {
-      "source": "迁移文件无法读取，可能已损坏",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 44,
-          "column": 15
         }
       ]
     },
@@ -6823,7 +6635,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 339,
+          "line": 337,
           "column": 29
         }
       ]
@@ -6907,12 +6719,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 200,
+          "line": 199,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 206,
+          "line": 205,
           "column": 20
         },
         {
@@ -6929,7 +6741,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 237,
+          "line": 236,
           "column": 21
         }
       ]
@@ -6994,7 +6806,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 192,
           "column": 7
         }
       ]
@@ -7358,7 +7170,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 325,
+          "line": 323,
           "column": 26
         }
       ]
@@ -7536,7 +7348,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 396,
+          "line": 394,
           "column": 30
         },
         {
@@ -7810,7 +7622,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 82,
+          "line": 81,
           "column": 17
         }
       ]
@@ -7969,7 +7781,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 197,
+          "line": 196,
           "column": 26
         }
       ]
@@ -8039,18 +7851,6 @@
         }
       ]
     },
-    "ed42e5cb8bcb573f": {
-      "source": "导入迁移文件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 85,
-          "column": 14
-        }
-      ]
-    },
     "edc70de18c6da1a6": {
       "source": "安装本地 CA",
       "kind": "text",
@@ -8082,7 +7882,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 256,
+          "line": 255,
           "column": 16
         }
       ]
@@ -8106,7 +7906,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 360,
+          "line": 358,
           "column": 21
         }
       ]
@@ -8300,7 +8100,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 273,
+          "line": 271,
           "column": 21
         }
       ]
@@ -8596,7 +8396,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 387,
+          "line": 385,
           "column": 38
         }
       ]
@@ -8618,12 +8418,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 215,
+          "line": 214,
           "column": 121
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 353,
+          "line": 351,
           "column": 34
         },
         {
@@ -8652,17 +8452,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 77,
+          "line": 76,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 236,
+          "line": 235,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 251,
+          "line": 250,
           "column": 58
         }
       ]

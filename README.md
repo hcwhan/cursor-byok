@@ -30,7 +30,7 @@ API Key 和设置只存在本机。模型流量仍会发往你选择的上游。
 - **自定义模型通道：** 每个模型独立配置地址、凭据、模型 ID、Header 和额外参数。
 - **多种协议：** OpenAI Responses、OpenAI Chat Completions、Anthropic Messages。
 - **Agent 循环：** 工具调用、Skills、MCP、子代理、多轮对话。
-- **本地存储：** SQLite 检查点、启动时清理死血统、单文件设备迁移导出。
+- **本地存储：** SQLite 检查点、启动时清理死血统。
 - **管理界面：** 模型编辑、连接测试、用量与缓存、系统设置。
 - **桌面应用：** macOS / Windows / Linux，安装包通过本仓库的 GitHub Releases 发布。
 

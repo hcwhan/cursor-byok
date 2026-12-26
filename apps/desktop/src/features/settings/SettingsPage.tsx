@@ -2,7 +2,6 @@ import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
 import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy, type RetentionSettings, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
-import { MigrationSettingsCard } from "./MigrationSettingsCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
@@ -265,7 +264,6 @@ export function SettingsPage() {
       <CommitSettingsCard />
       <VisionSettingsCard />
       <AppLifecycleSettingsCard />
-      <MigrationSettingsCard />
       <TitledCard title={t("语言")}>
         <div className={styles.settingRow}>
           <div>

@@ -49,19 +49,6 @@ export interface ModelDiscoveryInput {
   custom_headers: Record<string, string> | null;
 }
 
-export interface MigrationFile {
-  format: string;
-  version: number;
-  app_version: string;
-  exported_at_ms: number;
-  models: ModelInput[];
-}
-
-export interface MigrationResult {
-  models_added: number;
-  models_total: number;
-}
-
 export interface ModelConnectivityResult {
   duration_ms: number;
   first_valid_response_ms: number | null;
@@ -462,8 +449,6 @@ export const api = {
   discoverModels: (input: ModelDiscoveryInput) => post<{ models: string[] }>("/models/discover", input),
   updateModel: (hash: string, model: ModelInput) => put<Model>(`/models/${idPart(hash)}`, model),
   deleteModel: (hash: string) => del<void>(`/models/${idPart(hash)}`),
-  migrationExportUrl: () => `${API_ROOT}/migration/export`,
-  migrationImport: (file: MigrationFile) => post<MigrationResult>("/migration/import", file),
   testModel: (hash: string, testId: string, signal?: AbortSignal) => post<ModelConnectivityResult>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, undefined, signal),
   cancelModelTest: (hash: string, testId: string) => del<void>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`),
   overview: (filter?: { startMs: number; endMs: number; modelHashes?: string[]; bucketMs?: number }) => {
@@ -508,7 +493,6 @@ export const api = {
   },
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
-  openExternalUrl: (url: string) => post<void>("/desktop/open-external-url", { url }),
   observability: () => request<{ detailed: boolean }>("/settings/observability"),
   setObservability: (detailed: boolean) => put<{ detailed: boolean }>("/settings/observability", { detailed }),
   ports: () => request<PortSettings>("/settings/ports"),

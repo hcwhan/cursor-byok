@@ -313,10 +313,6 @@ export function installDemoApi() {
       const p=body as ModelPriceInput, key=priceKey(p.provider_url,p.model_id), fallback=defaultPriceMap.get(key);
       if(fallback) modelPriceMap.set(key,fallback);else modelPriceMap.delete(key);
     },
-    "POST /desktop/open-external-url": ({body}) => {
-      const url=new URL((body as {url:string}).url,window.location.href);
-      if(url.origin===window.location.origin && url.hash) window.location.hash=url.hash;
-    },
   });
 }
 

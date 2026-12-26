@@ -3,7 +3,6 @@ mod calls;
 mod diagnostics;
 mod faults;
 mod harness;
-mod migration;
 mod model_prices;
 mod models;
 mod overview;
@@ -186,11 +185,6 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/llm-calls/{call_id}/diagnostic",
             get(calls::diagnostic),
-        )
-        .route("/__byok-api__/api/migration/export", get(migration::export))
-        .route(
-            "/__byok-api__/api/migration/import",
-            post(migration::import),
         )
         .route(
             "/__byok-api__/api/settings/observability",

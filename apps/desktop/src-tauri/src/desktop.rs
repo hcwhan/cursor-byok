@@ -7,17 +7,10 @@ use std::{
     time::Duration,
 };
 
-use axum::{
-    extract::{Extension, Json},
-    http::StatusCode,
-    routing::post,
-    Router,
-};
 use tauri::{
     async_runtime::JoinHandle, webview::Color, AppHandle, Manager, RunEvent, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
 };
-use tauri_plugin_opener::OpenerExt;
 use tokio_util::sync::CancellationToken;
 
 #[cfg(dev)]
@@ -81,40 +74,6 @@ fn open_terminal_with_command(command: String) -> tauri::Result<()> {
             "no supported terminal emulator found",
         )))
     }
-}
-
-#[derive(serde::Deserialize)]
-struct OpenExternalUrlRequest {
-    url: String,
-}
-
-fn open_external_url(app: &AppHandle, url: &str) -> std::result::Result<(), String> {
-    let parsed = url::Url::parse(url).map_err(|error| format!("invalid URL: {error}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-        return Err("only absolute HTTP and HTTPS URLs are allowed".into());
-    }
-
-    app.opener()
-        .open_url(parsed.as_str(), None::<&str>)
-        .map_err(|error| format!("failed to open URL: {error}"))
-}
-
-async fn open_external_url_handler(
-    Extension(app): Extension<AppHandle>,
-    Json(request): Json<OpenExternalUrlRequest>,
-) -> std::result::Result<StatusCode, (StatusCode, String)> {
-    open_external_url(&app, &request.url)
-        .map(|_| StatusCode::NO_CONTENT)
-        .map_err(|error| (StatusCode::BAD_REQUEST, error))
-}
-
-fn desktop_api_router(app: AppHandle) -> Router {
-    Router::new()
-        .route(
-            "/__byok-api__/api/desktop/open-external-url",
-            post(open_external_url_handler),
-        )
-        .layer(Extension(app))
 }
 
 fn create_main_window(
@@ -264,7 +223,6 @@ pub fn run() -> ExitCode {
             }
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             app.handle().plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -272,7 +230,7 @@ pub fn run() -> ExitCode {
             ))?;
             let config = {
                 let mut config = Config::desktop()?;
-                // 设备迁移导出与诊断信息使用桌面应用版本,而不是内嵌 server 库的版本。
+                // 诊断信息使用桌面应用版本,而不是内嵌 server 库的版本。
                 config.app_version = env!("CARGO_PKG_VERSION").into();
                 config
             };
@@ -286,8 +244,7 @@ pub fn run() -> ExitCode {
                 ));
                 config
             };
-            let server = tauri::async_runtime::block_on(App::new(config))?
-                .merge_router(desktop_api_router(app.handle().clone()));
+            let server = tauri::async_runtime::block_on(App::new(config))?;
             #[cfg(not(dev))]
             let server = server.merge_router(frontend::router(app.handle().clone()));
             let listener = tauri::async_runtime::block_on(server.bind())?;

@@ -158,53 +158,6 @@ impl ControlService {
         &self.cursor_harness
     }
 
-    pub async fn migration_export(&self) -> Result<super::migration::MigrationFile> {
-        use super::migration::{MigrationFile, FORMAT, VERSION};
-
-        let models = self
-            .store
-            .models()
-            .await?
-            .iter()
-            .map(crate::model::ModelConfigInput::from)
-            .collect();
-        Ok(MigrationFile {
-            format: FORMAT.into(),
-            version: VERSION,
-            app_version: self.app_version.clone(),
-            exported_at_ms: chrono::Utc::now().timestamp_millis(),
-            models,
-        })
-    }
-
-    /// Applies an exported file. Duplicate models are skipped so importing onto
-    /// a machine that is already partly configured is safe to repeat.
-    pub async fn migration_import(
-        &self,
-        file: super::migration::MigrationFile,
-    ) -> Result<super::migration::MigrationResult> {
-        use super::migration::{MigrationResult, FORMAT, VERSION};
-
-        if file.format != FORMAT {
-            return Err(Error::Config(format!(
-                "not a {FORMAT} file: {}",
-                file.format
-            )));
-        }
-        if file.version > VERSION {
-            return Err(Error::Config(format!(
-                "migration file version {} is newer than this app supports ({VERSION})",
-                file.version
-            )));
-        }
-        let models_total = file.models.len();
-        let models_added = self.store.create_models_if_missing(&file.models).await?;
-        Ok(MigrationResult {
-            models_added,
-            models_total,
-        })
-    }
-
     pub async fn models(&self) -> Result<Vec<ModelConfig>> {
         self.store.configured_models().await
     }
