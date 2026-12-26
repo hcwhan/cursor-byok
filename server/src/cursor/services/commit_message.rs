@@ -30,7 +30,6 @@ use crate::{
         ContentPart, ModelInvocation, ModelRequest, ModelSpec, ProjectedContent, ProjectedMessage,
         PromptSpec, Role,
     },
-    plugin::ADAPTER_ID_PREFIX,
     provider::{ModelEvent, Provider},
     store::{CommitMode, CommitSettings, PUBLIC_SERVICE_URL},
     Error, Result,
@@ -107,13 +106,6 @@ async fn ensure_configured_model(registry: &TransportRegistry, model_id: &str) -
         return Err(Error::Provider(
             "commit model is not configured; select a model in the commit settings".into(),
         ));
-    }
-    if model_id.starts_with(ADAPTER_ID_PREFIX) {
-        let plugins = registry.plugins().ok_or_else(|| {
-            Error::Provider(format!("commit plugin model {model_id} is unavailable"))
-        })?;
-        plugins.model_descriptor(model_id).await?;
-        return Ok(());
     }
     if registry.store().configured_model(model_id).await?.is_some() {
         return Ok(());

@@ -11,8 +11,8 @@ use crate::{
 };
 
 use super::{
-    apply_body_allowlist, apply_openai_prompt_cache_key, attempt::Attempt, event_json,
-    merge_extra_params, send_json, sse_events, FinishReason, ModelEvent, Provider, ProviderStream,
+    apply_openai_prompt_cache_key, attempt::Attempt, event_json, merge_extra_params, send_json,
+    sse_events, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
 #[derive(Default)]
@@ -59,7 +59,6 @@ impl Provider for OpenAiResponsesProvider {
             }
             apply_model(&mut body, &request.model, config.max_output_tokens)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, &conversation_id)?;
-            apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
             let attempt = send_json(ProviderKind::OpenAiResponses, &client, &config, &body, &cancellation, recorder.as_ref()).await?;
             let Attempt::Response(response) = attempt else { return };
             yield ModelEvent::Start { model_call_id: call_id };

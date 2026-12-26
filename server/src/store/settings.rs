@@ -249,7 +249,7 @@ pub enum CommitMode {
 ///
 /// `direct` and `public` forward the original Cursor RPC unchanged and keep
 /// `model_id` empty. `model` carries the stable identifier of a configured
-/// built-in or plugin model, and the request is generated locally through it.
+/// built-in model, and the request is generated locally through it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(from = "CommitSettingsRow")]
 pub struct CommitSettings {

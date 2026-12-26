@@ -211,7 +211,7 @@ fn discover_ssh_hosts_from(saved: &[String], home: Option<&std::path::Path>) -> 
 /// Settings view for commit message generation. `mode` selects the backend:
 /// `direct` forwards the original Cursor RPC to the Cursor backend, `public`
 /// forwards it to the shared public service, and `model` generates locally
-/// through the configured built-in or plugin model in `model_id`. Empty
+/// through the configured built-in model in `model_id`. Empty
 /// `prompt` means "use the built-in default".
 #[derive(Serialize)]
 pub struct CommitSettingsView {

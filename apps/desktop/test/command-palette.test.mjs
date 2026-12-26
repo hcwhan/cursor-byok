@@ -38,6 +38,14 @@ test("commands run only on selection, omit the active preset, and preserve opaqu
     activePreset: "a",
   });
   assert.deepEqual(log, []);
+  assert.deepEqual(cmds.filter((c) => c.id.startsWith("/")).map((c) => c.id), [
+    "/",
+    "/calls",
+    "/snapshot",
+    "/harness/cursor",
+    "/agent",
+    "/settings",
+  ]);
   assert.ok(!cmds.some((c) => c.id === "preset:a"));
   for (const id of ["/snapshot", "minimal", "preset:b", "clear-drills", "refresh"]) {
     await cmds.find((c) => c.id === id).run();

@@ -31,7 +31,7 @@ API Key 和设置只存在本机。模型流量仍会发往你选择的上游。
 - **多种协议：** OpenAI Responses、OpenAI Chat Completions、Anthropic Messages。
 - **Agent 循环：** 工具调用、Skills、MCP、子代理、多轮对话。
 - **本地存储：** SQLite 检查点、启动时清理死血统、单文件设备迁移导出。
-- **管理界面：** 模型编辑、连接测试、用量与缓存、插件与系统设置。
+- **管理界面：** 模型编辑、连接测试、用量与缓存、系统设置。
 - **桌面应用：** macOS / Windows / Linux，安装包通过本仓库的 GitHub Releases 发布。
 
 ## 快速开始
@@ -125,7 +125,7 @@ cursor-byok（本机本应用）
 ```text
 .
 ├── apps/desktop/          桌面 UI（React）与 Tauri 壳
-├── server/                本地 Cursor 后端、存储、插件、管理 API
+├── server/                本地 Cursor 后端、存储、管理 API
 ├── protocols/cursor/      捕获的 Cursor protobuf（唯一来源）
 ├── support/               协议提取、抓包、基准测试
 ├── .agents/skills/        各区域贡献规则

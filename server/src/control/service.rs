@@ -19,7 +19,6 @@ use crate::{
         ModelInvocation, ModelPrice, ModelPriceEntry, ModelRequest, ModelSpec, ModelType, Overview,
         ProjectedContent, ProjectedMessage, PromptSpec, ProviderType, Role,
     },
-    plugin::{PluginDescriptor, PluginRegistry, PluginRuntime, PluginRuntimeStatus},
     provider::{is_valid_response_event, ModelEvent, Provider},
     store::{
         CommitSettings, DesktopSettings, PortSettings, ProxySettings, ProxySettingsInput,
@@ -34,8 +33,6 @@ pub struct ControlService {
     pub(super) store: Store,
     pub(super) cursor_harness: CursorHarness,
     pub(super) provider: Arc<dyn Provider>,
-    pub(super) plugin_runtime: PluginRuntime,
-    pub(super) plugins: PluginRegistry,
     pub(super) clients: crate::network::NetworkClients,
     pub(super) app_version: String,
     pub(super) faults: crate::provider::fault::FaultRegistry,
@@ -129,12 +126,9 @@ macro_rules! forward {
 }
 
 impl ControlService {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
-        plugin_runtime: PluginRuntime,
-        plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
         app_version: String,
     ) -> Result<Self> {
@@ -143,8 +137,6 @@ impl ControlService {
             default_prices: crate::pricing::DefaultPrices::new(store.clone()),
             store,
             provider,
-            plugin_runtime,
-            plugins,
             clients,
             app_version,
             faults: crate::provider::fault::FaultRegistry::default(),
@@ -166,22 +158,8 @@ impl ControlService {
         &self.cursor_harness
     }
 
-    forward! { plugins;
-        plugins() -> Vec<PluginDescriptor> => plugins;
-        plugin_oauth_begin(plugin_id: &str, resource_type: &str, method_id: &str) -> Result<crate::plugin::OAuthBeginResponse> => oauth_begin;
-        plugin_oauth_poll(session_id: &str) -> Result<crate::plugin::OAuthPollResponse> => oauth_poll;
-        plugin_import(plugin_id: &str, resource_type: &str, files: serde_json::Value) -> Result<crate::plugin::ImportResponse> => import_resources;
-        plugin_export_resources(plugin_id: &str, resource_type: &str) -> Result<serde_json::Value> => export_resources;
-        plugin_refresh_resource(plugin_id: &str, resource_type: &str, resource_id: &str) -> Result<()> => refresh_resource;
-        plugin_resource_action(plugin_id: &str, resource_type: &str, resource_id: &str, action_id: &str, input: serde_json::Value) -> Result<serde_json::Value> => resource_action;
-        plugin_delete_resource(plugin_id: &str, resource_type: &str, resource_id: &str) -> Result<()> => delete_resource;
-        plugin_sync_models(plugin_id: &str, provider_id: &str) -> Result<usize> => sync_models;
-        plugin_set_model_enabled(plugin_id: &str, provider_id: &str, model_id: &str, enabled: bool) -> Result<()> => set_model_enabled;
-        remove_plugin_configuration(plugin_id: &str) -> Result<()> => remove;
-    }
-
     pub async fn migration_export(&self) -> Result<super::migration::MigrationFile> {
-        use super::migration::{MigrationFile, MigrationPluginResources, FORMAT, VERSION};
+        use super::migration::{MigrationFile, FORMAT, VERSION};
 
         let models = self
             .store
@@ -190,35 +168,12 @@ impl ControlService {
             .iter()
             .map(crate::model::ModelConfigInput::from)
             .collect();
-        let mut plugin_resources = Vec::new();
-        for plugin in self.plugins.plugins().await {
-            for resource in &plugin.resources {
-                let value = self
-                    .plugins
-                    .export_resources(&plugin.id, &resource.resource_type)
-                    .await?;
-                let accounts = value
-                    .get("accounts")
-                    .and_then(serde_json::Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                if accounts.is_empty() {
-                    continue;
-                }
-                plugin_resources.push(MigrationPluginResources {
-                    plugin_id: plugin.id.clone(),
-                    resource_type: resource.resource_type.clone(),
-                    accounts,
-                });
-            }
-        }
         Ok(MigrationFile {
             format: FORMAT.into(),
             version: VERSION,
             app_version: self.app_version.clone(),
             exported_at_ms: chrono::Utc::now().timestamp_millis(),
             models,
-            plugin_resources,
         })
     }
 
@@ -244,51 +199,10 @@ impl ControlService {
         }
         let models_total = file.models.len();
         let models_added = self.store.create_models_if_missing(&file.models).await?;
-        let mut resources_added = 0;
-        let mut resources_updated = 0;
-        let mut warnings = Vec::new();
-        for group in &file.plugin_resources {
-            // Feed the accounts back through the plugin's own import parser,
-            // so the destination applies the same validation as a hand import.
-            let files = serde_json::json!([{
-                "name": format!("{}-{}.json", group.plugin_id, group.resource_type),
-                "content": serde_json::to_string(&serde_json::json!({"accounts": group.accounts}))?,
-            }]);
-            match self
-                .plugins
-                .import_resources(&group.plugin_id, &group.resource_type, files)
-                .await
-            {
-                Ok(response) => {
-                    resources_added += response.added;
-                    resources_updated += response.updated;
-                    warnings.extend(response.warnings);
-                    if let Some(error) = response.model_sync_error {
-                        warnings.push(format!("{}: {error}", group.plugin_id));
-                    }
-                }
-                Err(error) => warnings.push(format!("{}: {error}", group.plugin_id)),
-            }
-        }
         Ok(MigrationResult {
             models_added,
             models_total,
-            resources_added,
-            resources_updated,
-            warnings,
         })
-    }
-
-    pub fn plugin_runtime_status(&self) -> PluginRuntimeStatus {
-        self.plugin_runtime.status()
-    }
-
-    pub fn initialize_plugin_runtime(&self) -> PluginRuntimeStatus {
-        self.plugin_runtime.initialize(self.store.clone())
-    }
-
-    pub fn cancel_plugin_runtime_initialization(&self) -> PluginRuntimeStatus {
-        self.plugin_runtime.cancel_initialization()
     }
 
     pub async fn models(&self) -> Result<Vec<ModelConfig>> {
@@ -373,19 +287,13 @@ impl ControlService {
         const TEST_PROMPT: &str = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation.";
 
         let mut model = ModelSpec::new(model_hash);
-        if model_hash.starts_with(crate::plugin::ADAPTER_ID_PREFIX) {
-            let descriptor = self.plugins.model_descriptor(model_hash).await?;
-            model.display_name = Some(descriptor.display_name);
-            model.max_output_tokens = Some(descriptor.max_output_tokens.unwrap_or(65_536));
-        } else {
-            let configured = self
-                .store
-                .configured_model(model_hash)
-                .await?
-                .ok_or_else(|| Error::RunNotFound(format!("model {model_hash}")))?;
-            configured.configure(&mut model);
-            model.max_output_tokens = Some(configured.max_output_tokens().unwrap_or(65_536));
-        }
+        let configured = self
+            .store
+            .configured_model(model_hash)
+            .await?
+            .ok_or_else(|| Error::RunNotFound(format!("model {model_hash}")))?;
+        configured.configure(&mut model);
+        model.max_output_tokens = Some(configured.max_output_tokens().unwrap_or(65_536));
         let call_id = format!(
             "{}{}",
             crate::store::MODEL_TEST_CALL_PREFIX,
@@ -729,7 +637,7 @@ impl ControlService {
 
     pub async fn set_vision_settings(&self, settings: &crate::store::VisionSettings) -> Result<()> {
         if let crate::store::VisionSettings::Model { model_id } = settings {
-            if !crate::run::vision::model_image_support(&self.store, Some(&self.plugins), model_id)
+            if !crate::run::vision::model_image_support(&self.store, model_id)
                 .await?
                 .0
             {
@@ -938,11 +846,6 @@ async fn discover_models_from_endpoint(
         }
         ProviderType::Anthropic => {
             anthropic_models(client, base_url, api_key, custom_headers).await?
-        }
-        ProviderType::Plugin => {
-            return Err(Error::Config(
-                "plugin providers discover models through their plugin".into(),
-            ))
         }
     };
     models.sort();

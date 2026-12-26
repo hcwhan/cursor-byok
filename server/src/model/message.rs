@@ -50,7 +50,7 @@ pub struct ProviderReplayState {
 impl ProviderReplayState {
     /// Merges a replay state describing the next reasoning segment of the same
     /// turn. Thinking Claude emits one signature per thinking block and
-    /// providers or plugins can report their reasoning as several items, so a
+    /// providers can report their reasoning as several items, so a
     /// turn's replay data is an ordered list of segments rather than a single
     /// blob: the blocks of `{"blocks": [...]}`, the items of `{"items": [...]}`
     /// and opaque Cursor signatures concatenate in the order they arrived. A

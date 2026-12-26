@@ -479,13 +479,13 @@ mod tests {
         let entries = store.model_price_entries().await.unwrap();
         assert_eq!(entries[0].channel_name, "api.example.com");
 
-        // Plugin-style URLs without an http host fall back to the host segment.
-        record_call(&store, "p", "plugin://dev.example/codex", "gpt-x").await;
+        // URLs without an http host fall back to the host segment.
+        record_call(&store, "p", "custom://dev.example/channel", "gpt-x").await;
         let entries = store.model_price_entries().await.unwrap();
-        let plugin = entries
+        let fallback = entries
             .iter()
             .find(|entry| entry.model_id == "gpt-x")
             .unwrap();
-        assert_eq!(plugin.channel_name, "dev.example");
+        assert_eq!(fallback.channel_name, "dev.example");
     }
 }

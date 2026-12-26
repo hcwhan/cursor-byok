@@ -1,9 +1,8 @@
-//! Exports and imports a device's configuration as one portable file.
+//! Exports and imports a device's model configuration as one portable file.
 //!
-//! Moving to another machine used to mean dragging the whole SQLite database
-//! across. What actually needs to move is the configuration — model entries
-//! with their keys and the plugin credentials — so that is what this file
-//! carries. Secrets live in it, so it is written by hand and never committed.
+//! Moving to another machine only needs the model entries with their keys, so
+//! that is what this file carries. Secrets live in it, so it is written by
+//! hand and never committed.
 
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
@@ -14,16 +13,6 @@ use crate::{model::ModelConfigInput, Result};
 pub const FORMAT: &str = "cursor-byok-migration";
 pub const VERSION: u32 = 1;
 
-/// The plugin's resource accounts, kept in the shape the plugin's own import
-/// parser already understands so import reuses that path instead of growing a
-/// second one.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct MigrationPluginResources {
-    pub plugin_id: String,
-    pub resource_type: String,
-    pub accounts: Vec<serde_json::Value>,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MigrationFile {
     pub format: String,
@@ -31,16 +20,12 @@ pub struct MigrationFile {
     pub app_version: String,
     pub exported_at_ms: i64,
     pub models: Vec<ModelConfigInput>,
-    pub plugin_resources: Vec<MigrationPluginResources>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct MigrationResult {
     pub models_added: usize,
     pub models_total: usize,
-    pub resources_added: usize,
-    pub resources_updated: usize,
-    pub warnings: Vec<String>,
 }
 
 pub async fn export(State(service): State<ControlService>) -> Result<axum::response::Response> {
@@ -125,10 +110,47 @@ mod tests {
             app_version: "1.0.2".into(),
             exported_at_ms: 0,
             models: Vec::new(),
-            plugin_resources: Vec::new(),
         };
         let json = serde_json::to_value(&file).unwrap();
         assert_eq!(json["format"], FORMAT);
         assert_eq!(json["version"], VERSION);
+    }
+
+    #[tokio::test]
+    async fn legacy_exports_with_plugin_credentials_still_import_their_models() {
+        let legacy_model = ModelConfigInput::from(&model());
+        let legacy = serde_json::json!({
+            "format": FORMAT,
+            "version": 1,
+            "app_version": "1.0.2",
+            "exported_at_ms": 0,
+            "models": [legacy_model],
+            "plugin_resources": [{
+                "plugin_id": "dev.example.codex",
+                "resource_type": "account",
+                "accounts": [{"token": "fixture"}],
+            }],
+        });
+        let file: MigrationFile = serde_json::from_value(legacy).unwrap();
+        assert_eq!(file.models.len(), 1);
+        assert_eq!(file.models[0].api_key, "sk-secret");
+        assert_eq!(file.models[0].model_id, "glm-5.3");
+        assert_eq!(file.models[0].display_name, "glm-5.3-官方");
+        let exported = serde_json::to_value(&file).unwrap();
+        assert!(
+            exported.get("plugin_resources").is_none(),
+            "new exports carry only models"
+        );
+
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let service = crate::control::test_support::test_service(store.clone());
+        let result = service.migration_import(file).await.unwrap();
+        assert_eq!(result.models_added, 1);
+        assert_eq!(result.models_total, 1);
+        let saved = store.models().await.unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].api_key, "sk-secret");
+        assert_eq!(saved[0].model_id, "glm-5.3");
+        assert_eq!(saved[0].display_name, "glm-5.3-官方");
     }
 }

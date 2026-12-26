@@ -18,7 +18,6 @@ use cursor_server::{
         ProviderType, Usage,
     },
     network::NetworkClients,
-    plugin::{PluginRegistry, PluginRuntime},
     provider::{fault::FaultRegistry, ModelEvent, Provider, ProviderRouter},
     store::Store,
     Error,
@@ -90,31 +89,20 @@ impl Fixture {
 }
 
 fn router(store: &Store) -> (Arc<ProviderRouter>, Router) {
-    let plugins_runtime = PluginRuntime::managed().unwrap();
-    let plugins =
-        PluginRegistry::managed(store.clone(), plugins_runtime.clone(), VERSION.into()).unwrap();
     let clients = NetworkClients::new(store.clone());
     let faults = FaultRegistry::default();
     let provider = Arc::new(
         ProviderRouter::new(
             store.clone(),
-            plugins.clone(),
             clients.clone(),
             Duration::from_secs(2),
             Duration::from_millis(30),
         )
         .with_faults(faults.clone()),
     );
-    let control = ControlService::new(
-        store.clone(),
-        provider.clone(),
-        plugins_runtime,
-        plugins,
-        clients,
-        VERSION.into(),
-    )
-    .unwrap()
-    .with_faults(faults);
+    let control = ControlService::new(store.clone(), provider.clone(), clients, VERSION.into())
+        .unwrap()
+        .with_faults(faults);
     (provider, api_router(control))
 }
 

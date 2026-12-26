@@ -14,7 +14,6 @@ import { EmptyState } from "./shared/ui/EmptyState";
 const SnapshotPage=lazy(()=>import("./features/snapshot/SnapshotPage").then(m=>({default:m.SnapshotPage})));
 const CallsPage=lazy(()=>import("./features/calls/CallsPage").then(m=>({default:m.CallsPage})));
 const CursorSettingsPage=lazy(()=>import("./features/models/CursorSettingsPage").then(m=>({default:m.CursorSettingsPage})));
-const PluginManagementPage=lazy(()=>import("./features/plugins/PluginManagementPage").then(m=>({default:m.PluginManagementPage})));
 const AgentSettingsPage=lazy(()=>import("./features/settings/AgentSettingsPage").then(m=>({default:m.AgentSettingsPage})));
 const SettingsPage=lazy(()=>import("./features/settings/SettingsPage").then(m=>({default:m.SettingsPage})));
 
@@ -32,7 +31,6 @@ export function App() {
               <Route path="calls" element={deferred(<CallsPage />)} />
               <Route path="harness/cursor" element={deferred(<CursorSettingsPage />)} />
               <Route path="agent" element={deferred(<AgentSettingsPage />)} />
-              <Route path="plugins" element={deferred(<PluginManagementPage />)} />
               <Route path="settings" element={deferred(<SettingsPage />)} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

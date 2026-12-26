@@ -6,7 +6,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::ModelInvocation,
-    plugin::{PluginRegistry, PluginRuntime},
     provider::{Provider, ProviderStream},
     store::Store,
 };
@@ -24,17 +23,6 @@ impl Provider for NoProvider {
 }
 
 pub(super) fn test_service(store: Store) -> ControlService {
-    let runtime = PluginRuntime::managed().unwrap();
-    let plugins =
-        PluginRegistry::managed(store.clone(), runtime.clone(), TEST_VERSION.into()).unwrap();
     let clients = crate::network::NetworkClients::new(store.clone());
-    ControlService::new(
-        store,
-        Arc::new(NoProvider),
-        runtime,
-        plugins,
-        clients,
-        TEST_VERSION.into(),
-    )
-    .unwrap()
+    ControlService::new(store, Arc::new(NoProvider), clients, TEST_VERSION.into()).unwrap()
 }

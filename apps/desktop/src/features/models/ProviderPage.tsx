@@ -1,4 +1,4 @@
-//! An open manual or plugin provider: its models, sortable for manual ones, each testable and, when manual, editable.
+//! An open manual provider: its models, sortable, each testable and editable.
 import { useEffect, useRef } from "react";
 import Sortable from "sortablejs";
 import type { Model } from "../../shared/api";
@@ -8,7 +8,7 @@ import { Icon } from "../../shared/ui/Icon";
 import { dragIcon } from "../../shared/ui/icons";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
-import type { CursorProvider, ManualProvider } from "./cursorProviders";
+import type { ManualProvider } from "./cursorProviders";
 import { ModelRow, ProviderIcon } from "./ProviderParts";
 import styles from "./Providers.module.scss";
 
@@ -23,29 +23,7 @@ type ModelActions = {
   onReorder: (modelHashes: string[]) => void;
 };
 
-export function ProviderPage({ provider, ...actions }: ModelActions & { provider: CursorProvider }) {
-  if (provider.kind === "manual") return <ManualModels provider={provider} {...actions} />;
-  const icon = <ProviderIcon provider={provider} />;
-  return <Card className={styles.list}>
-    {provider.models.map(model => {
-      const testing = actions.testing.has(model.id);
-      return <ModelRow
-        key={model.id}
-        modelId={model.modelId}
-        name={model.displayName}
-        fallback={icon}
-        badges={model.images ? [] : [t("不支持图片")]}
-        context={null}
-        trailing={<div className={styles.actions}>
-          <CursorModelTestResult compact state={actions.testResults.get(model.id)} testing={testing} />
-          <TruncatedButton size="small" disabled={actions.busy && !testing} label={testing ? t("取消测试") : t("测试")} onClick={() => actions.onTest({ model_hash: model.id, display_name: model.displayName })} />
-        </div>}
-      />;
-    })}
-  </Card>;
-}
-
-function ManualModels({ provider, busy, testing, testResults, onTest, onEdit, onDuplicate, onDelete, onReorder }: ModelActions & { provider: ManualProvider }) {
+export function ProviderPage({ provider, busy, testing, testResults, onTest, onEdit, onDuplicate, onDelete, onReorder }: ModelActions & { provider: ManualProvider }) {
   const list = useRef<HTMLDivElement>(null);
   const sortable = useRef<Sortable | null>(null);
   const current = useRef(provider.models);

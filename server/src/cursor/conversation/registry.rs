@@ -27,7 +27,6 @@ pub struct ConversationRegistry {
 #[derive(Clone)]
 pub(crate) struct ConversationDependencies {
     pub store: Store,
-    pub plugins: Option<crate::plugin::PluginRegistry>,
     pub provider: Arc<dyn Provider>,
     pub cache_warmup: crate::run::CacheWarmup,
     pub tool_runtime_factory: crate::cursor::tools::runtime::CursorToolRuntime,
@@ -53,14 +52,12 @@ struct ActiveRun {
 }
 
 impl ConversationRegistry {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
         compiler: PromptCompiler,
         web_cache: WebCache,
         local_rules_dir: Option<std::path::PathBuf>,
-        plugins: Option<crate::plugin::PluginRegistry>,
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
@@ -73,7 +70,6 @@ impl ConversationRegistry {
                     tool_runtime_factory: Default::default(),
                     store,
                     provider,
-                    plugins,
                     compiler,
                     web_cache,
                     local_rules_dir,

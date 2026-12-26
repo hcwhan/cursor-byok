@@ -7,9 +7,8 @@ import { useMessage } from "../../shared/ui/message";
 import styles from "./MigrationSettingsCard.module.scss";
 
 /**
- * Moves a device's configuration — model entries with their keys and plugin
- * credentials — across machines as one file, so migration does not mean
- * dragging the whole database over.
+ * Moves a device's model entries with their keys across machines as one file,
+ * so migration does not mean dragging the whole database over.
  */
 export function MigrationSettingsCard() {
   const message = useMessage();
@@ -21,7 +20,7 @@ export function MigrationSettingsCard() {
     // The app window is a WKWebView without a download handler, so an
     // `<a download>` click is cancelled before the request is even sent and
     // the save dialog never appears. Hand the URL to the system browser
-    // instead, like the plugin resource export does.
+    // instead.
     try {
       await api.openExternalUrl(api.migrationExportUrl());
       message(t("已在浏览器中开始导出，请选择保存位置"));
@@ -65,14 +64,14 @@ export function MigrationSettingsCard() {
       <div className={styles.row}>
         <div className={styles.description}>
           <strong>{t("导出配置")}</strong>
-          <small>{t("把模型配置（含 API Key）和插件凭证打包成一个文件。文件包含密钥，请妥善保存。")}</small>
+          <small>{t("把模型配置（含 API Key）打包成一个文件。文件包含密钥，请妥善保存。")}</small>
         </div>
         <Button variant="secondary" onClick={() => void exportFile()}>{t("导出")}</Button>
       </div>
       <div className={styles.row}>
         <div className={styles.description}>
           <strong>{t("导入配置")}</strong>
-          <small>{t("在另一台设备上恢复模型与插件凭证。已有配置不会被覆盖，只补充缺失的部分。")}</small>
+          <small>{t("在另一台设备上恢复模型配置。已有配置不会被覆盖，只补充缺失的部分。")}</small>
         </div>
         <Button variant="secondary" disabled={importing} onClick={() => fileInput.current?.click()}>
           {importing ? t("导入中…") : t("导入")}
@@ -90,11 +89,10 @@ export function MigrationSettingsCard() {
       onConfirm={() => void confirmImport()}
     >
       <div className={styles.preview}>
-        <span>{t("将导入 {models} 个模型和 {resources} 组插件凭证。已有配置保持不变。", {
+        <span>{t("将导入 {models} 个模型。已有配置保持不变。", {
           models: pending?.models.length ?? 0,
-          resources: pending?.plugin_resources.length ?? 0,
         })}</span>
-        {(pending?.models.length ?? 0) === 0 && (pending?.plugin_resources.length ?? 0) === 0 && (
+        {(pending?.models.length ?? 0) === 0 && (
           <span className={styles.warning}>{t("文件里没有可导入的内容")}</span>
         )}
       </div>
@@ -103,13 +101,10 @@ export function MigrationSettingsCard() {
 }
 
 function summary(result: MigrationResult): string {
-  const parts = [t("导入完成：新增 {added} 个模型（共 {total} 个），插件凭证新增 {resources} 条", {
+  return t("导入完成：新增 {added} 个模型（共 {total} 个）", {
     added: result.models_added,
     total: result.models_total,
-    resources: result.resources_added,
-  })];
-  if (result.warnings.length > 0) parts.push(result.warnings.join("; "));
-  return parts.join(" · ");
+  });
 }
 
 function errorText(cause: unknown): string {

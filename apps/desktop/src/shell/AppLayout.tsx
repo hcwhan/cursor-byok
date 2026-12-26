@@ -11,7 +11,7 @@ import { Card } from "../shared/ui/Card";
 import controls from "../shared/ui/Controls.module.scss";
 import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
-import { flatColorComboChartIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorDataConfigurationIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
+import { flatColorComboChartIcon, flatColorAreaChartIcon, flatColorDataConfigurationIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
 import styles from "./AppLayout.module.scss";
@@ -21,7 +21,7 @@ type MenuItem =
   | { kind: "page"; path: string; label: string; icon: IconifyIcon | string }
   | { kind: "group"; label: string };
 
-const keptAlivePages = ["/", "/snapshot", "/calls", "/agent", "/settings", "/harness/cursor", "/plugins"];
+const keptAlivePages = ["/", "/snapshot", "/calls", "/agent", "/settings", "/harness/cursor"];
 
 export function AppLayout() {
   const { busy, cursorHarness } = useAppStore();
@@ -37,7 +37,6 @@ export function AppLayout() {
     { kind: "page", path: "/harness/cursor", label: "Grok Build", icon: cursorIconUrl },
     { kind: "group", label: t("设置") },
     { kind: "page", path: "/agent", label: t("Agent 设置"), icon: flatColorDataConfigurationIcon },
-    { kind: "page", path: "/plugins", label: t("插件配置"), icon: flatColorCrystalOscillatorIcon },
     { kind: "page", path: "/settings", label: t("系统设置"), icon: flatColorSettingsIcon },
   ];
   return <PageLayout className={styles.root}>

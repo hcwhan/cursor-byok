@@ -1,11 +1,10 @@
-//! Derives the providers the Cursor page lists from configured models: manual ones by supplier name, plugin ones by plugin.
-import type { Model, ModelType, PluginModelDescriptor } from "../../shared/api";
+//! Derives the providers the Cursor page lists from configured models by supplier name.
+import type { Model, ModelType } from "../../shared/api";
 import { modelBrand, providerBrand } from "../../shared/utils/modelBrand.ts";
 import { modelProviderName } from "../../shared/utils/modelProvider.ts";
 import type { CursorModelTestState } from "./CursorModelTestResult";
 
 export type ManualProvider = {
-  kind: "manual";
   key: string;
   name: string;
   host: string;
@@ -13,16 +12,6 @@ export type ManualProvider = {
   types: ModelType[];
   models: Model[];
 };
-
-export type PluginProvider = {
-  kind: "plugin";
-  key: string;
-  name: string;
-  iconSrc: string;
-  models: PluginModelDescriptor[];
-};
-
-export type CursorProvider = ManualProvider | PluginProvider;
 
 export type ProviderStatus = "ready" | "failed" | "idle";
 
@@ -37,7 +26,7 @@ export function manualProviders(models: Model[]): ManualProvider[] {
       if (!provider.types.includes(model.type)) provider.types.push(model.type);
       continue;
     }
-    providers.set(name, { kind: "manual", key: `manual:${name}`, name, host: hostOf(model.base_url), brand: null, types: [model.type], models: [model] });
+    providers.set(name, { key: `manual:${name}`, name, host: hostOf(model.base_url), brand: null, types: [model.type], models: [model] });
   }
   for (const provider of providers.values()) {
     const model = provider.models[0];
@@ -51,16 +40,6 @@ export function manualProviders(models: Model[]): ManualProvider[] {
     // A relay of no maker's shows its models' maker when they all share one.
     const makers = new Set(provider.models.map(model => modelBrand(model.model_id)));
     provider.brand = brand ?? (makers.size === 1 ? [...makers][0] : null);
-  }
-  return [...providers.values()];
-}
-
-export function pluginProviders(models: PluginModelDescriptor[]): PluginProvider[] {
-  const providers = new Map<string, PluginProvider>();
-  for (const model of models) {
-    const provider = providers.get(model.pluginId);
-    if (provider) provider.models.push(model);
-    else providers.set(model.pluginId, { kind: "plugin", key: `plugin:${model.pluginId}`, name: model.pluginName, iconSrc: model.icon, models: [model] });
   }
   return [...providers.values()];
 }

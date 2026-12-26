@@ -5,17 +5,16 @@ import controls from "../../shared/ui/Controls.module.scss";
 import { Icon } from "../../shared/ui/Icon";
 import { addIcon, chevronRightIcon } from "../../shared/ui/icons";
 import type { CursorModelTestState } from "./CursorModelTestResult";
-import { testStatus, type CursorProvider, type ProviderStatus } from "./cursorProviders";
+import { testStatus, type ManualProvider, type ProviderStatus } from "./cursorProviders";
 import { ProviderIcon } from "./ProviderParts";
 import styles from "./Providers.module.scss";
 
-export function protocolLabel(provider: CursorProvider) {
-  if (provider.kind === "plugin") return t("插件");
+export function protocolLabel(provider: ManualProvider) {
   return provider.types.map(type => type === "anthropic" ? "Anthropic" : "OpenAI").join(" / ");
 }
 
 export function ProviderList({ providers, testResults, busy, onOpen, onAdd }: {
-  providers: CursorProvider[];
+  providers: ManualProvider[];
   testResults: Map<string, CursorModelTestState>;
   busy: boolean;
   onOpen: (key: string) => void;
@@ -23,21 +22,21 @@ export function ProviderList({ providers, testResults, busy, onOpen, onAdd }: {
 }) {
   return <Card className={`${styles.list} ${styles.providerList}`}>
     {providers.map(provider => {
-      const ids = provider.kind === "manual" ? provider.models.map(model => model.model_hash) : provider.models.map(model => model.id);
+      const ids = provider.models.map(model => model.model_hash);
       const count = t("{count} 个模型", { count: provider.models.length });
       return <ProviderRow
         key={provider.key}
         icon={<ProviderIcon provider={provider} size="1.6em" />}
         name={provider.name}
         badge={protocolLabel(provider)}
-        detail={provider.kind === "manual" && provider.host !== provider.name ? `${provider.host} · ${count}` : count}
+        detail={provider.host !== provider.name ? `${provider.host} · ${count}` : count}
         status={testStatus(ids, testResults)}
         onOpen={() => onOpen(provider.key)}
       />;
     })}
     <div className={`${styles.row} ${styles.providerFooter}`}>
       <div className={styles.text}>
-        <span className={styles.name}>{providers.some(provider => provider.kind === "manual") ? t("添加自定义供应商") : t("还没有自定义供应商")}</span>
+        <span className={styles.name}>{providers.length > 0 ? t("添加自定义供应商") : t("还没有自定义供应商")}</span>
         <span className={styles.detail}>{t("填写 OpenAI 或 Anthropic 兼容接口的地址、API Key 和模型。")}</span>
       </div>
       <div className={styles.actions}>

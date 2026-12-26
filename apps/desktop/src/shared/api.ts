@@ -55,15 +55,11 @@ export interface MigrationFile {
   app_version: string;
   exported_at_ms: number;
   models: ModelInput[];
-  plugin_resources: { plugin_id: string; resource_type: string; accounts: unknown[] }[];
 }
 
 export interface MigrationResult {
   models_added: number;
   models_total: number;
-  resources_added: number;
-  resources_updated: number;
-  warnings: string[];
 }
 
 export interface ModelConnectivityResult {
@@ -220,181 +216,6 @@ export interface ModelPriceInput {
   cache_read_per_million?: number | null;
   cache_write_per_million?: number | null;
   currency: "USD" | "CNY";
-}
-
-export type PluginRuntimeState = "uninitialized" | "initializing" | "ready" | "failed" | "unsupported";
-export type PluginRuntimePhase = "checking" | "downloading" | "verifying" | "installing" | "validating";
-
-export interface PluginRuntimeStatus {
-  state: PluginRuntimeState;
-  version: string;
-  target: string | null;
-  phase: PluginRuntimePhase | null;
-  downloaded_bytes: number;
-  total_bytes: number | null;
-  error: string | null;
-}
-
-/** 插件提供的显示文本:纯字符串或 locale → 文本映射。 */
-export type PluginLocalizedText = string | Record<string, string>;
-
-export function pluginText(value: PluginLocalizedText | null | undefined, locale: string): string {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  if (value[locale]) return value[locale];
-  const language = locale.split("-")[0].toLowerCase();
-  for (const [key, text] of Object.entries(value)) {
-    const normalized = key.toLowerCase();
-    if (normalized === language || normalized.startsWith(`${language}-`)) return text;
-  }
-  return value["en-US"] ?? value["en"] ?? Object.values(value)[0] ?? "";
-}
-
-export interface PluginResourceState {
-  status: "ready" | "cooling" | "invalid";
-  retryAtMs?: number | null;
-  message?: string | null;
-}
-
-export interface PluginResourceMetric {
-  id: string;
-  label: PluginLocalizedText;
-  unit: "percent" | "count";
-  value: number;
-  resetAtMs?: number | null;
-}
-
-export interface PluginResourceView {
-  id: string;
-  state: PluginResourceState;
-  displayName: string;
-  description: PluginLocalizedText | null;
-  metrics: PluginResourceMetric[];
-  createdAtMs: number;
-}
-
-export interface PluginAddMethod {
-  type: "oauth2.0" | "oauth2.authorization-code";
-  id: string;
-  displayName: PluginLocalizedText;
-  description: PluginLocalizedText | null;
-  callback?: { port: number | null; path: string | null };
-}
-
-export interface PluginImportDescriptor {
-  displayName: PluginLocalizedText;
-  description: PluginLocalizedText | null;
-  accept: string[];
-  multiple: boolean;
-}
-
-export interface PluginResourceAction {
-  id: string;
-  displayName: PluginLocalizedText;
-  description: PluginLocalizedText | null;
-  target: "resource" | "card";
-  destructive: boolean;
-}
-
-export interface PluginResourceActionField {
-  id: string;
-  label: PluginLocalizedText;
-  value: string;
-}
-
-export interface PluginResourceActionCard {
-  id: string;
-  title: PluginLocalizedText;
-  status: PluginLocalizedText | null;
-  grantedAtMs: number | null;
-  expiresAtMs: number | null;
-  fields: PluginResourceActionField[];
-}
-
-export interface PluginResourceActionResult {
-  title: PluginLocalizedText;
-  description: PluginLocalizedText | null;
-  cards: PluginResourceActionCard[];
-}
-
-export interface PluginResourceDescriptor {
-  type: string;
-  displayName: PluginLocalizedText;
-  add: PluginAddMethod[];
-  import: PluginImportDescriptor | null;
-  canRefresh: boolean;
-  canRemove: boolean;
-  actions: PluginResourceAction[];
-  resources: PluginResourceView[];
-}
-
-export interface PluginModelDescriptor {
-  id: string;
-  pluginId: string;
-  pluginName: string;
-  providerId: string;
-  modelId: string;
-  displayName: string;
-  description: string | null;
-  icon: string;
-  providerType: string;
-  maxOutputTokens: number | null;
-  images: boolean;
-  enabled: boolean;
-}
-
-export interface PluginProviderDescriptor {
-  id: string;
-  pluginId: string;
-  displayName: PluginLocalizedText;
-  description: PluginLocalizedText | null;
-  providerType: string;
-  resourceType: string | null;
-  hasModels: boolean;
-  configured: boolean;
-  models: PluginModelDescriptor[];
-}
-
-export interface PluginDescriptor {
-  id: string;
-  name: string;
-  version: string;
-  author: string | null;
-  icon: string;
-  providers: PluginProviderDescriptor[];
-  resources: PluginResourceDescriptor[];
-}
-
-export interface PluginOAuthBegin {
-  sessionId: string;
-  userCode: string | null;
-  verificationUrl: string;
-  verificationUrlComplete: string | null;
-  expiresAtMs: number;
-  pollIntervalMs: number;
-}
-
-export type PluginOAuthPoll =
-  | { status: "pending"; pollIntervalMs: number }
-  | { status: "completed"; added: number; updated: number; modelSyncError: string | null }
-  | { status: "denied"; message: string | null }
-  | { status: "failed"; message: string };
-
-export interface PluginImportFile {
-  name: string;
-  content: string;
-}
-
-export interface PluginImportResult {
-  added: number;
-  updated: number;
-  warnings: string[];
-  modelSyncError: string | null;
-}
-
-export function configuredPluginModels(plugins: PluginDescriptor[]): PluginModelDescriptor[] {
-  return plugins.flatMap((plugin) =>
-    plugin.providers.flatMap((provider) => provider.configured ? provider.models.filter((model) => model.enabled) : []));
 }
 
 export interface OverviewMetrics {
@@ -658,20 +479,6 @@ export const api = {
   },
   cursorHarness: () => request<CursorHarnessStatus>("/harness/cursor/status"),
   initializeCursorCa: () => post<CursorHarnessStatus>("/harness/cursor/ca/initialize"),
-  plugins: () => request<PluginDescriptor[]>("/plugins"),
-  pluginOAuthBegin: (pluginId: string, resourceType: string, methodId: string) => post<PluginOAuthBegin>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/add/${encodeURIComponent(methodId)}/begin`),
-  pluginOAuthPoll: (sessionId: string, signal?: AbortSignal) => post<PluginOAuthPoll>(`/plugins/oauth/${encodeURIComponent(sessionId)}/poll`, undefined, signal),
-  importPluginResources: (pluginId: string, resourceType: string, files: PluginImportFile[]) => post<PluginImportResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/import`, files),
-  refreshPluginResource: (pluginId: string, resourceType: string, resourceId: string) => post<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/refresh`),
-  pluginResourceAction: (pluginId: string, resourceType: string, resourceId: string, actionId: string, input: unknown = {}) => post<PluginResourceActionResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}`, input),
-  deletePluginResource: (pluginId: string, resourceType: string, resourceId: string) => del<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`),
-  syncPluginModels: (pluginId: string, providerId: string) => post<{ models: number }>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/sync`),
-  setPluginModelEnabled: (pluginId: string, providerId: string, modelId: string, enabled: boolean) => put<void>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/enabled`, { modelId, enabled }),
-  pluginResourceExportUrl: (servicePort: number, pluginId: string, resourceType: string) => `http://127.0.0.1:${servicePort}${API_ROOT}/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/export`,
-  removePluginConfiguration: (pluginId: string) => del<void>(`/plugins/${encodeURIComponent(pluginId)}`),
-  pluginRuntime: () => request<PluginRuntimeStatus>("/plugins/runtime"),
-  initializePluginRuntime: () => post<PluginRuntimeStatus>("/plugins/runtime"),
-  cancelPluginRuntimeInitialization: () => del<PluginRuntimeStatus>("/plugins/runtime"),
   openCursorCaInstallTerminal: async (command: string) => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中打开终端安装 CA"));
     await invoke("open_terminal_with_command", { command });

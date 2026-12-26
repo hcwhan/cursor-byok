@@ -15,7 +15,6 @@ use cursor_server::{
     control::{self, ControlService},
     model::{ModelConfigInput, ModelType, OPENAI_CHAT_ENDPOINT},
     network::NetworkClients,
-    plugin::{PluginRegistry, PluginRuntime},
     store::Store,
 };
 use serde_json::{json, Value};
@@ -52,13 +51,9 @@ fn model_input() -> ModelConfigInput {
 async fn setup() -> (Router, Store, tempfile::TempDir) {
     let (directory, store) = fixtures::temp_store().await;
     store.create_model(&model_input()).await.unwrap();
-    let runtime = PluginRuntime::managed().unwrap();
-    let plugins = PluginRegistry::managed(store.clone(), runtime.clone(), "0.1.0".into()).unwrap();
     let control = ControlService::new(
         store.clone(),
         Arc::new(fake_provider::FakeProvider::default()),
-        runtime,
-        plugins,
         NetworkClients::new(store.clone()),
         "0.1.0".into(),
     )

@@ -113,7 +113,7 @@ impl ControlService {
     }
 
     async fn snapshot_providers(&self) -> Result<Vec<ProviderLabel>> {
-        let mut providers = self
+        Ok(self
             .store
             .configured_models()
             .await?
@@ -127,19 +127,6 @@ impl ControlService {
                     group_name: model.group_name,
                 }
             })
-            .collect::<Vec<_>>();
-        providers.extend(
-            self.plugins
-                .configured_models()
-                .await
-                .into_iter()
-                .map(|model| ProviderLabel {
-                    hash: model.id,
-                    name: model.display_name,
-                    provider_type: model.provider_type.replace('-', "_"),
-                    group_name: Some(model.plugin_name),
-                }),
-        );
-        Ok(providers)
+            .collect())
     }
 }

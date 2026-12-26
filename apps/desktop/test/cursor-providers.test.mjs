@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { manualProviders, mergeOrder, pluginProviders, testStatus } from '../src/features/models/cursorProviders.ts';
+import { manualProviders, mergeOrder, testStatus } from '../src/features/models/cursorProviders.ts';
 import { modelBrand, providerBrand } from '../src/shared/utils/modelBrand.ts';
 
 const model = (hash, base_url, model_id, extra = {}) => ({ model_hash: hash, base_url, model_id, type: 'openai', group_name: null, ...extra });
@@ -69,12 +69,6 @@ test('a configured supplier name splits models of one host into their own provid
     model('b', 'https://relay.example.com', 'gpt-5'),
   ]);
   assert.deepEqual(providers.map(p => p.name), ['Work', 'relay.example.com']);
-});
-
-test('plugin models group by plugin', () => {
-  const descriptor = (id, pluginId) => ({ id, pluginId, pluginName: pluginId, icon: `${pluginId}.svg` });
-  assert.deepEqual(pluginProviders([descriptor('1', 'codex'), descriptor('2', 'other'), descriptor('3', 'codex')])
-    .map(p => [p.key, p.models.map(m => m.id)]), [['plugin:codex', ['1', '3']], ['plugin:other', ['2']]]);
 });
 
 test('one failed test marks the provider failed even after others passed; untested stays idle', () => {

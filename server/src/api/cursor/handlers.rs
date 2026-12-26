@@ -275,10 +275,7 @@ async fn bidi_handler(
         decoded.trace_metadata()
     };
     let local = if let Some(model_id) = decoded.model_id() {
-        // 插件模型 ID 只在本地有意义,永远不转发到 Cursor 官方上游。
-        if model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX)
-            || crate::cursor::compile::is_local_config_model_id(model_id)
-        {
+        if crate::cursor::compile::is_local_config_model_id(model_id) {
             tracing::info!(
                 request_id = decoded.request_id,
                 model_id,
@@ -934,6 +931,78 @@ mod routing_tests {
             assert!(String::from_utf8_lossy(&body).contains("BYOK model is unavailable"));
         }
         assert_eq!(counter.load(Ordering::Relaxed), 0);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn legacy_plugin_model_requests_are_forwarded_to_cursor_upstream() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::connect(&format!(
+            "sqlite://{}",
+            temp.path().join("state.db").display()
+        ))
+        .await
+        .unwrap();
+        let counter = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new().fallback({
+            let counter = counter.clone();
+            move || {
+                let counter = counter.clone();
+                async move {
+                    counter.fetch_add(1, Ordering::Relaxed);
+                    StatusCode::IM_A_TEAPOT
+                }
+            }
+        });
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let upstream_task =
+            tokio::spawn(async move { axum::serve(socket, upstream).await.unwrap() });
+        let registry = TransportRegistry::new(
+            store.clone(),
+            Arc::new(NoProvider),
+            crate::cursor::prompting::PromptCompiler::new(
+                crate::cursor::prompting::PromptAssets::embedded().unwrap(),
+            ),
+        );
+        let proxy = CursorProxy::testing(
+            crate::network::NetworkClients::new(store),
+            format!("http://{addr}"),
+        );
+        let knowledge = knowledge::KnowledgeService::with_root(temp.path().join("rules")).unwrap();
+        let router = router_with_proxy(registry, proxy, knowledge);
+        let message = agent::AgentClientMessage {
+            message: Some(agent::agent_client_message::Message::RunRequest(
+                agent::AgentRunRequest {
+                    requested_model: Some(agent::RequestedModel {
+                        model_id: "plugin:dev.example/codex/gpt-test".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )),
+        };
+        let append = ai::BidiAppendRequest {
+            request_id: Some(ai::BidiRequestId {
+                request_id: "legacy-plugin-model".into(),
+            }),
+            data_binary: message.encode_to_vec(),
+            ..Default::default()
+        };
+        let response = router
+            .oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .body(Body::from(append.encode_to_vec()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::IM_A_TEAPOT,
+            "legacy plugin model requests must use the Cursor upstream route"
+        );
+        assert_eq!(counter.load(Ordering::Relaxed), 1);
         upstream_task.abort();
     }
 

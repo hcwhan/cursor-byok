@@ -485,7 +485,7 @@ mod tests {
         ));
     }
 
-    /// Providers and plugins that stream reasoning as several items emit one
+    /// Providers that stream reasoning as several items emit one
     /// replay state per item. They describe consecutive segments of the same
     /// turn, so the cycle must merge them in order instead of failing the run.
     #[tokio::test]

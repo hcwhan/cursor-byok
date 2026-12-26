@@ -1,7 +1,6 @@
 import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
-import { api, pluginText, type VisionSettings } from "../../shared/api";
-import { useI18n } from "../../i18n/store";
+import { api, type VisionSettings } from "../../shared/api";
 import { useAppStore } from "../../shared/store/appStore";
 import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
 import { Select } from "../../shared/ui/Select";
@@ -15,8 +14,7 @@ import { modelLogo } from "../../shared/utils/brandIcons";
 import styles from "./CommitSettingsCard.module.scss";
 
 export function VisionSettingsCard() {
-  const { models, plugins } = useAppStore();
-  const { locale } = useI18n();
+  const { models } = useAppStore();
   const message = useMessage();
   const [saved, setSaved] = useState<VisionSettings | null>(null);
   const [draft, setDraft] = useState<VisionSettings | null>(null);
@@ -37,13 +35,6 @@ export function VisionSettingsCard() {
     iconMask: modelLogo(m),
     icon: providerIcon,
   }));
-  for (const plugin of plugins) {
-    for (const provider of plugin.providers.filter(p => p.configured)) {
-      for (const model of provider.models.filter(m => m.enabled && m.images)) {
-        options.push({ value: model.id, label: model.displayName, group: pluginText(provider.displayName, locale) || plugin.name, iconSrc: model.icon || undefined });
-      }
-    }
-  }
   const canSave = draft && (draft.mode === "cursor" || (draft.mode === "model" ? options.some(o => o.value === draft.model_id) : draft.url.trim() && draft.tool.trim()));
   async function save() {
     if (!draft) return;

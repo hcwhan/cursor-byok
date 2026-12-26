@@ -220,19 +220,6 @@ fn merge_extra_params(body: &mut serde_json::Value, extra: &serde_json::Value) -
     Ok(())
 }
 
-fn apply_body_allowlist(
-    body: &mut serde_json::Value,
-    allowed: Option<&std::collections::HashSet<String>>,
-) -> Result<()> {
-    let Some(allowed) = allowed else {
-        return Ok(());
-    };
-    body.as_object_mut()
-        .ok_or_else(|| crate::Error::Provider("provider request body must be an object".into()))?
-        .retain(|name, _| allowed.contains(name));
-    Ok(())
-}
-
 /// Pins a conversation to the machine that holds its prefix. The key is the
 /// conversation's own, because a shared one mixes unrelated histories upstream.
 fn apply_openai_prompt_cache_key(
@@ -286,7 +273,6 @@ mod tests {
             custom_headers: Default::default(),
             max_output_tokens: Some(2048),
             request_timeout: std::time::Duration::from_secs(2),
-            allowed_body_fields: None,
         };
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let client = reqwest::Client::builder().no_proxy().build().unwrap();

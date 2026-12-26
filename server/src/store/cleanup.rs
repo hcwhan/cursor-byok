@@ -29,6 +29,10 @@ const RETIRED_SETTING_KEYS: &[&str] = &[
 /// Model hash prefixes issued only by the retired channels.
 const RETIRED_MODEL_PREFIXES: &[&str] = &["magpie-", "acp-", "pi-"];
 
+/// Namespaces issued only by the retired general plugin system.
+const PLUGIN_MODEL_PREFIX: &str = "plugin:";
+const PLUGIN_URL_PREFIX: &str = "plugin://";
+
 /// Provider URLs recorded only by the retired channels.
 const RETIRED_PROVIDER_URLS: &[&str] = &["acp://antigravity", "pi://google-ai-ultra"];
 
@@ -46,6 +50,7 @@ const RETIRED_DATA_DIRS: &[&str] = &[
     "semantic",
     "cache/semantic",
     "cache/semble",
+    "plugins",
 ];
 
 /// Managed files written only by the retired phone remote control.
@@ -97,6 +102,7 @@ pub(crate) struct CleanupReport {
     pub(crate) settings_removed: u64,
     pub(crate) settings_reset: usize,
     pub(crate) calls_removed: u64,
+    pub(crate) prices_removed: u64,
     pub(crate) files_removed: usize,
     pub(crate) external_items_removed: usize,
     pub(crate) failures: usize,
@@ -107,6 +113,7 @@ impl CleanupReport {
         self.settings_removed > 0
             || self.settings_reset > 0
             || self.calls_removed > 0
+            || self.prices_removed > 0
             || self.files_removed > 0
             || self.external_items_removed > 0
     }
@@ -133,7 +140,10 @@ impl Store {
             }
         }
         match self.cleanup_retired_call_history().await {
-            Ok(removed) => report.calls_removed = removed,
+            Ok((removed, prices_removed)) => {
+                report.calls_removed = removed;
+                report.prices_removed = prices_removed;
+            }
             Err(error) => {
                 report.failures += 1;
                 tracing::warn!(%error, "retired call history cleanup failed");
@@ -198,7 +208,7 @@ impl Store {
         Ok((removed, resets, unreadable))
     }
 
-    async fn cleanup_retired_call_history(&self) -> Result<u64> {
+    async fn cleanup_retired_call_history(&self) -> Result<(u64, u64)> {
         let (predicate, args) = retired_call_predicate();
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
@@ -212,6 +222,13 @@ impl Store {
             }
             delete.execute(&mut *tx).await?;
         }
+        let prices_removed =
+            sqlx::query("DELETE FROM model_prices WHERE substr(provider_url, 1, length(?)) = ?")
+                .bind(PLUGIN_URL_PREFIX)
+                .bind(PLUGIN_URL_PREFIX)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
         let sql = format!("DELETE FROM llm_calls WHERE {predicate}");
         let mut delete_calls = sqlx::query(&sql);
         for arg in &args {
@@ -220,7 +237,7 @@ impl Store {
         let removed = delete_calls.execute(&mut *tx).await?.rows_affected();
         tx.commit().await?;
         session.committed();
-        Ok(removed)
+        Ok((removed, prices_removed))
     }
 }
 
@@ -242,13 +259,25 @@ fn retired_call_predicate() -> (String, Vec<String>) {
     }
     clauses.push("provider_type = 'acp'");
     clauses.push("request_type = 'acp'");
+    clauses.push("provider_type = 'plugin'");
+    clauses.push("request_type = 'plugin'");
+    for (clause, prefix) in [
+        ("substr(provider_url, 1, length(?)) = ?", PLUGIN_URL_PREFIX),
+        ("substr(request_url, 1, length(?)) = ?", PLUGIN_URL_PREFIX),
+        ("substr(model_hash, 1, length(?)) = ?", PLUGIN_MODEL_PREFIX),
+    ] {
+        clauses.push(clause);
+        args.push(prefix.to_owned());
+        args.push(prefix.to_owned());
+    }
     (format!("({})", clauses.join(" OR ")), args)
 }
 
 fn retired_model_id(id: &str) -> bool {
-    RETIRED_MODEL_PREFIXES
-        .iter()
-        .any(|prefix| id.starts_with(prefix))
+    id.starts_with(PLUGIN_MODEL_PREFIX)
+        || RETIRED_MODEL_PREFIXES
+            .iter()
+            .any(|prefix| id.starts_with(prefix))
 }
 
 fn reset_commit_settings(raw: &str) -> serde_json::Result<Option<String>> {
@@ -704,6 +733,7 @@ mod tests {
                 settings_removed: 10,
                 settings_reset: 3,
                 calls_removed: 4,
+                prices_removed: 0,
                 files_removed: RETIRED_DATA_DIRS.len() + RETIRED_MANAGED_FILES.len(),
                 external_items_removed: 0,
                 failures: 0,
@@ -784,6 +814,15 @@ mod tests {
             .unwrap()
     }
 
+    async fn price_rows(store: &Store) -> Vec<(String, String)> {
+        sqlx::query_as(
+            "SELECT provider_url, model_id FROM model_prices ORDER BY provider_url, model_id",
+        )
+        .fetch_all(store.pool())
+        .await
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn retained_settings_for_other_models_are_not_rewritten() {
         let (_database, store) = crate::store::testing::temp_store().await;
@@ -848,6 +887,7 @@ mod tests {
                 settings_removed: 0,
                 settings_reset: 2,
                 calls_removed: 0,
+                prices_removed: 0,
                 files_removed: 0,
                 external_items_removed: 0,
                 failures: 0,
@@ -915,6 +955,7 @@ mod tests {
                 settings_removed: 0,
                 settings_reset: 0,
                 calls_removed: 0,
+                prices_removed: 0,
                 files_removed: 0,
                 external_items_removed: 0,
                 failures: 3,
@@ -1035,6 +1076,7 @@ mod tests {
                 settings_removed: 0,
                 settings_reset: 0,
                 calls_removed: 9,
+                prices_removed: 0,
                 files_removed: 0,
                 external_items_removed: 0,
                 failures: 0,
@@ -1085,6 +1127,14 @@ mod tests {
                 "remote_relay",
                 r#"{"address":"https://relay.invalid","token":"fixture-relay-token"}"#,
             ),
+            (
+                "commit_settings",
+                r#"{"mode":"model","model_id":"plugin:dev.example/codex/gpt-test","prompt":"keep this prompt","prompt_locale":"zh-CN"}"#,
+            ),
+            (
+                "vision",
+                r#"{"mode":"model","model_id":"plugin:dev.example/codex/gpt-test"}"#,
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
@@ -1097,6 +1147,8 @@ mod tests {
         }
         fs::create_dir_all(data_dir.join("pi-sandbox")).unwrap();
         fs::write(data_dir.join("pi-sandbox").join("marker"), b"retired").unwrap();
+        fs::create_dir_all(data_dir.join("plugins/installed")).unwrap();
+        fs::write(data_dir.join("plugins/installed/plugin.json"), b"retired").unwrap();
         fs::write(data_dir.join("ssh-agent-hosts.json"), b"[]").unwrap();
         fs::create_dir_all(data_dir.join("ssh")).unwrap();
         fs::write(data_dir.join("ssh").join("dev.sock"), b"kept").unwrap();
@@ -1115,6 +1167,13 @@ mod tests {
                 "external-api:0001",
                 "byok-manual",
                 "https://api.example.com/v1/chat/completions",
+            ),
+            (
+                "plugin-running",
+                "run-plugin-running",
+                "conversation",
+                "plugin:dev.example/codex/gpt-test",
+                "plugin://dev.example/codex",
             ),
             (
                 "manual-running",
@@ -1141,6 +1200,15 @@ mod tests {
             .await
             .unwrap();
         }
+        sqlx::query(
+            "INSERT INTO model_prices(
+                provider_url, model_id, input_per_million, output_per_million,
+                currency, updated_at_ms)
+             VALUES ('plugin://dev.example/codex', 'gpt-test', 1.0, 2.0, 'USD', 0)",
+        )
+        .execute(seeded.pool())
+        .await
+        .unwrap();
         let conversation = ConversationId::new("conversation");
         let checkpoint = seeded
             .import_checkpoint(
@@ -1213,7 +1281,31 @@ mod tests {
         let ports: Value =
             serde_json::from_str(&setting(&store, "network_ports").await.unwrap()).unwrap();
         assert_eq!(ports, json!({"proxy_port": 54321, "service_port": 54322}));
+        let commit: Value =
+            serde_json::from_str(&setting(&store, "commit_settings").await.unwrap()).unwrap();
+        assert_eq!(
+            commit,
+            json!({
+                "mode": "direct",
+                "model_id": "",
+                "prompt": "keep this prompt",
+                "prompt_locale": "zh-CN",
+            })
+        );
+        let vision: Value =
+            serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
+        assert_eq!(vision, json!({"mode": "cursor"}));
         assert!(!data_dir.join("pi-sandbox").exists());
+        assert!(!data_dir.join("plugins").exists());
+        let prices: Vec<(String, String)> =
+            sqlx::query_as("SELECT provider_url, model_id FROM model_prices")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert!(
+            prices.is_empty(),
+            "plugin prices survived startup cleanup: {prices:?}"
+        );
         assert!(!data_dir.join("ssh-agent-hosts.json").exists());
         assert_eq!(
             fs::read(data_dir.join("ssh-proxy-binding.json")).unwrap(),
@@ -1372,6 +1464,10 @@ mod tests {
     async fn cleanup_on_a_fresh_install_changes_nothing() {
         let (_database, store) = crate::store::testing::temp_store().await;
         let data_dir = tempfile::tempdir().unwrap();
+        let prices_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM model_prices")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
         let before: Vec<(String, String)> = sqlx::query(
             "SELECT setting_key, value_json FROM service_settings ORDER BY setting_key",
         )
@@ -1406,6 +1502,14 @@ mod tests {
         .collect();
         assert_eq!(before, after);
         assert!(calls_after(&store).await.is_empty());
+        let prices_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM model_prices")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(prices_before, prices_after);
+        assert_eq!(prices_after, 0);
+        assert!(!data_dir.path().join("plugins").exists());
+        assert!(fs::read_dir(data_dir.path()).unwrap().next().is_none());
     }
 
     #[test]
@@ -1577,5 +1681,430 @@ mod tests {
         assert_eq!(report.external_items_removed, 2);
         assert_eq!(report.failures, 1);
         assert!(report.changed());
+    }
+
+    #[tokio::test]
+    async fn plugin_state_is_removed_with_its_calls_and_prices_while_other_data_survives() {
+        let (database, store) = crate::store::testing::temp_store().await;
+        for (key, value) in [
+            (
+                "commit_settings",
+                json!({
+                    "mode": "model",
+                    "model_id": "plugin:dev.example/codex/gpt-test",
+                    "prompt": "keep this prompt",
+                    "prompt_locale": "en-US",
+                }),
+            ),
+            (
+                "vision",
+                json!({"mode": "model", "model_id": "plugin:dev.example/codex/gpt-test"}),
+            ),
+            ("minimal_mode", json!(true)),
+        ] {
+            sqlx::query(
+                "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+            )
+            .bind(key)
+            .bind(value.to_string())
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+
+        let manual = call(
+            "manual-call",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        let model_prefix = call(
+            "model-prefix",
+            "plugin:dev.example/codex/gpt-test",
+            "https://gateway.test/v1",
+        );
+        let provider_typed = call("provider-typed", "byok-manual", "https://gateway.test/v1");
+        let mut provider_url = call("provider-url", "byok-manual", "plugin://dev.example/codex");
+        provider_url.request_url = "https://gateway.test/v1".into();
+        let request_typed = call("request-typed", "byok-manual", "https://gateway.test/v1");
+        let mut request_url = call("request-url", "byok-manual", "https://gateway.test/v1");
+        request_url.request_url = "plugin://dev.example/codex".into();
+        let lookalike_model = call(
+            "kept-lookalike-model",
+            "Plugin:dev.example/codex/gpt-test",
+            "https://gateway.test/v1",
+        );
+        let lookalike_url = call(
+            "kept-lookalike-url",
+            "byok-manual",
+            "https://gateway.test/plugin://dev.example/codex",
+        );
+        for record in [
+            &manual,
+            &model_prefix,
+            &provider_typed,
+            &provider_url,
+            &request_typed,
+            &request_url,
+            &lookalike_model,
+            &lookalike_url,
+        ] {
+            store.start_llm_call(record).await.unwrap();
+            store
+                .record_llm_request(
+                    &record.call_id,
+                    &json!({"authorization": "secret"}),
+                    &json!({"messages": ["secret"]}),
+                    true,
+                )
+                .await
+                .unwrap();
+            store
+                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "UPDATE llm_calls SET provider_type = 'plugin' WHERE call_id = 'provider-typed'",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query("UPDATE llm_calls SET request_type = 'plugin' WHERE call_id = 'request-typed'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        for (provider_url, model_id, source) in [
+            ("plugin://dev.example/codex", "gpt-user-priced", None),
+            (
+                "plugin://dev.example/codex",
+                "gpt-auto-priced",
+                Some("models.dev"),
+            ),
+            (
+                "https://api.example.com/v1/chat/completions",
+                "gpt-4o",
+                None,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO model_prices(
+                    provider_url, model_id, input_per_million, output_per_million,
+                    currency, updated_at_ms, source)
+                 VALUES (?, ?, 1.0, 2.0, 'USD', 0, ?)",
+            )
+            .bind(provider_url)
+            .bind(model_id)
+            .bind(source)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+
+        let data_dir = database.path().join("managed");
+        let plugins = data_dir.join("plugins");
+        fs::create_dir_all(plugins.join("installed")).unwrap();
+        fs::write(plugins.join("installed/plugin.json"), b"retired").unwrap();
+        fs::create_dir_all(data_dir.join("plugins-other")).unwrap();
+        fs::write(data_dir.join("plugins-other/marker"), b"kept").unwrap();
+
+        let first = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
+        assert_eq!(
+            first,
+            CleanupReport {
+                settings_removed: 0,
+                settings_reset: 2,
+                calls_removed: 5,
+                prices_removed: 2,
+                files_removed: 1,
+                external_items_removed: 0,
+                failures: 0,
+            }
+        );
+        let commit: Value =
+            serde_json::from_str(&setting(&store, "commit_settings").await.unwrap()).unwrap();
+        assert_eq!(
+            commit,
+            json!({
+                "mode": "direct",
+                "model_id": "",
+                "prompt": "keep this prompt",
+                "prompt_locale": "en-US",
+            })
+        );
+        let vision: Value =
+            serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
+        assert_eq!(vision, json!({"mode": "cursor"}));
+        assert_eq!(
+            setting(&store, "minimal_mode").await.as_deref(),
+            Some("true")
+        );
+
+        let kept = ["kept-lookalike-model", "kept-lookalike-url", "manual-call"];
+        assert_eq!(calls_after(&store).await, kept);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, kept, "unexpected {table} rows");
+        }
+        let prices: Vec<(String, String)> =
+            sqlx::query_as("SELECT provider_url, model_id FROM model_prices ORDER BY provider_url")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            prices,
+            [(
+                "https://api.example.com/v1/chat/completions".to_owned(),
+                "gpt-4o".to_owned(),
+            )]
+        );
+        assert!(!plugins.exists());
+        assert_eq!(
+            fs::read(data_dir.join("plugins-other/marker")).unwrap(),
+            b"kept"
+        );
+
+        let second = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
+        assert_eq!(second, CleanupReport::default());
+        assert_eq!(calls_after(&store).await, kept);
+        let prices_after: Vec<(String, String)> =
+            sqlx::query_as("SELECT provider_url, model_id FROM model_prices ORDER BY provider_url")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(prices_after, prices);
+        let commit_after: Value =
+            serde_json::from_str(&setting(&store, "commit_settings").await.unwrap()).unwrap();
+        assert_eq!(commit_after, commit);
+        let vision_after: Value =
+            serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
+        assert_eq!(vision_after, vision);
+        assert_eq!(
+            setting(&store, "minimal_mode").await.as_deref(),
+            Some("true")
+        );
+        assert!(!plugins.exists());
+        assert_eq!(
+            fs::read(data_dir.join("plugins-other/marker")).unwrap(),
+            b"kept"
+        );
+    }
+
+    #[tokio::test]
+    async fn orphan_plugin_price_rows_are_removed_and_counted_as_a_change() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        for (provider_url, model_id, source) in [
+            ("plugin://dev.example/codex", "gpt-user-priced", None),
+            (
+                "plugin://dev.example/codex",
+                "gpt-auto-priced",
+                Some("models.dev"),
+            ),
+            (
+                "https://api.example.com/v1/chat/completions",
+                "gpt-4o",
+                None,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO model_prices(
+                    provider_url, model_id, input_per_million, output_per_million,
+                    currency, updated_at_ms, source)
+                 VALUES (?, ?, 1.0, 2.0, 'USD', 0, ?)",
+            )
+            .bind(provider_url)
+            .bind(model_id)
+            .bind(source)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let report = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(
+            report,
+            CleanupReport {
+                prices_removed: 2,
+                ..Default::default()
+            }
+        );
+        assert!(report.changed());
+        assert!(calls_after(&store).await.is_empty());
+        let prices: Vec<(String, String)> =
+            sqlx::query_as("SELECT provider_url, model_id FROM model_prices ORDER BY provider_url")
+                .fetch_all(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            prices,
+            [(
+                "https://api.example.com/v1/chat/completions".to_owned(),
+                "gpt-4o".to_owned(),
+            )]
+        );
+
+        let retry = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(retry, CleanupReport::default());
+        assert!(!retry.changed());
+    }
+
+    #[tokio::test]
+    async fn failed_plugin_call_cleanup_rolls_back_bodies_and_prices_until_retry() {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        for record in [
+            call(
+                "manual-call",
+                "byok-manual",
+                "https://api.example.com/v1/chat/completions",
+            ),
+            call(
+                "plugin-call",
+                "plugin:dev.example/codex/gpt-test",
+                "plugin://dev.example/codex",
+            ),
+        ] {
+            store.start_llm_call(&record).await.unwrap();
+            store
+                .record_llm_request(
+                    &record.call_id,
+                    &json!({"authorization": "secret"}),
+                    &json!({"messages": ["secret"]}),
+                    true,
+                )
+                .await
+                .unwrap();
+            store
+                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
+                .await
+                .unwrap();
+        }
+        for (provider_url, model_id) in [
+            ("https://api.example.com/v1/chat/completions", "gpt-4o"),
+            ("plugin://dev.example/codex", "gpt-test"),
+        ] {
+            sqlx::query(
+                "INSERT INTO model_prices(
+                    provider_url, model_id, input_per_million, output_per_million,
+                    currency, updated_at_ms)
+                 VALUES (?, ?, 1.0, 2.0, 'USD', 0)",
+            )
+            .bind(provider_url)
+            .bind(model_id)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "CREATE TRIGGER fail_plugin_call_cleanup
+             BEFORE DELETE ON llm_calls
+             WHEN old.model_hash LIKE 'plugin:%'
+             BEGIN SELECT RAISE(ABORT, 'injected plugin call cleanup failure'); END",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let first = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(
+            first,
+            CleanupReport {
+                failures: 1,
+                ..Default::default()
+            }
+        );
+        let both = ["manual-call", "plugin-call"];
+        assert_eq!(calls_after(&store).await, both);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, both, "{table} must roll back with the failed cleanup");
+        }
+        assert_eq!(
+            price_rows(&store).await,
+            [
+                (
+                    "https://api.example.com/v1/chat/completions".to_owned(),
+                    "gpt-4o".to_owned(),
+                ),
+                (
+                    "plugin://dev.example/codex".to_owned(),
+                    "gpt-test".to_owned()
+                ),
+            ]
+        );
+
+        sqlx::query("DROP TRIGGER fail_plugin_call_cleanup")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let second = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(
+            second,
+            CleanupReport {
+                calls_removed: 1,
+                prices_removed: 1,
+                ..Default::default()
+            }
+        );
+        assert_eq!(calls_after(&store).await, ["manual-call"]);
+        for table in ["llm_call_requests", "llm_call_response_chunks"] {
+            let ids: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
+            ))
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+            assert_eq!(ids, ["manual-call"]);
+        }
+        assert_eq!(
+            price_rows(&store).await,
+            [(
+                "https://api.example.com/v1/chat/completions".to_owned(),
+                "gpt-4o".to_owned(),
+            )]
+        );
+    }
+
+    #[test]
+    fn failed_plugin_directory_cleanup_does_not_block_other_directories_and_retries() {
+        let data_dir = tempfile::tempdir().unwrap();
+        seed_data_dir(data_dir.path());
+        let failed = data_dir.path().join("plugins");
+        let (removed, failures) = cleanup_retired_files_with(data_dir.path(), |path| {
+            if path == failed.as_path() {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "injected failure",
+                ));
+            }
+            fs::remove_dir_all(path)
+        });
+        assert_eq!(removed, RETIRED_DATA_DIRS.len() - 1);
+        assert_eq!(failures, 1);
+        assert!(failed.join("marker").is_file());
+        assert!(data_dir.path().join("cache/web/entry").is_file());
+
+        let (removed, failures) =
+            cleanup_retired_files_with(data_dir.path(), |path| fs::remove_dir_all(path));
+        assert_eq!((removed, failures), (1, 0));
+        assert!(!failed.exists());
+        assert!(data_dir.path().join("cache/web/entry").is_file());
     }
 }

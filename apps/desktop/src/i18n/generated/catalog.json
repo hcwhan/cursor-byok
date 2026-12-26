@@ -27,6 +27,20 @@
         }
       ]
     },
+    "00ef8a3bd5a12855": {
+      "source": "将导入 {models} 个模型。已有配置保持不变。",
+      "kind": "template",
+      "placeholders": [
+        "models"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/MigrationSettingsCard.tsx",
+          "line": 92,
+          "column": 16
+        }
+      ]
+    },
     "0164f80178a2f12a": {
       "source": "全部模型",
       "kind": "text",
@@ -46,7 +60,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 68,
+          "line": 67,
           "column": 53
         }
       ]
@@ -77,6 +91,18 @@
         }
       ]
     },
+    "01baa4664ad2bfe7": {
+      "source": "把模型配置（含 API Key）打包成一个文件。文件包含密钥，请妥善保存。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/MigrationSettingsCard.tsx",
+          "line": 67,
+          "column": 19
+        }
+      ]
+    },
     "01f3e69a5a9b2c9b": {
       "source": "访问模型服务所需的密钥。",
       "kind": "text",
@@ -98,33 +124,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 335,
-          "column": 117
+          "line": 330,
+          "column": 89
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 27,
+          "line": 26,
           "column": 21
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 340,
-          "column": 39
-        }
-      ]
-    },
-    "028c60a8a8e30a1b": {
-      "source": "第 {page} / {total} 页",
-      "kind": "template",
-      "placeholders": [
-        "page",
-        "total"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 446,
-          "column": 16
         }
       ]
     },
@@ -152,12 +158,12 @@
         },
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 110,
+          "line": 88,
           "column": 66
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 187,
+          "line": 171,
           "column": 10
         },
         {
@@ -177,7 +183,7 @@
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 60,
+          "line": 51,
           "column": 76
         }
       ]
@@ -189,7 +195,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 234,
+          "line": 218,
           "column": 23
         }
       ]
@@ -216,7 +222,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 184,
+          "line": 179,
           "column": 27
         }
       ]
@@ -242,18 +248,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 169,
           "column": 24
-        }
-      ]
-    },
-    "06619f339fa0ab46": {
-      "source": "正在准备插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 346,
-          "column": 21
         }
       ]
     },
@@ -323,7 +317,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 458,
+          "line": 449,
           "column": 73
         }
       ]
@@ -349,21 +343,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 97,
           "column": 6
-        }
-      ]
-    },
-    "08791ba06e7441de": {
-      "source": "{accounts} 个账号 · {models} 个模型",
-      "kind": "template",
-      "placeholders": [
-        "accounts",
-        "models"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 253,
-          "column": 12
         }
       ]
     },
@@ -405,7 +384,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 469,
+          "line": 460,
           "column": 89
         }
       ]
@@ -441,23 +420,6 @@
           "file": "features/models/StaleDaemonPrompt.tsx",
           "line": 18,
           "column": 18
-        }
-      ]
-    },
-    "0bbb2c0ce279d6d5": {
-      "source": "尚未同步模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 340,
-          "column": 93
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 402,
-          "column": 72
         }
       ]
     },
@@ -687,7 +649,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 468,
+          "line": 459,
           "column": 36
         }
       ]
@@ -699,7 +661,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 342,
+          "line": 335,
           "column": 192
         }
       ]
@@ -820,12 +782,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 395,
-          "column": 46
+          "line": 386,
+          "column": 18
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 402,
           "column": 74
         }
       ]
@@ -871,18 +833,6 @@
         }
       ]
     },
-    "18165f8865eacc91": {
-      "source": "还没有安装插件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 63,
-          "column": 18
-        }
-      ]
-    },
     "18c6ecf89e518d61": {
       "source": "停止并阻止外部 daemon 运行",
       "kind": "text",
@@ -890,7 +840,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 59,
+          "line": 58,
           "column": 50
         }
       ]
@@ -966,12 +916,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 424,
+          "line": 415,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 427,
+          "line": 418,
           "column": 42
         }
       ]
@@ -983,12 +933,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 184,
+          "line": 168,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 216,
+          "line": 200,
           "column": 16
         }
       ]
@@ -1022,38 +972,6 @@
         }
       ]
     },
-    "1a60c9eb3cf1dbb5": {
-      "source": "导入完成：新增 {added}，更新 {updated}",
-      "kind": "template",
-      "placeholders": [
-        "added",
-        "updated"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 179,
-          "column": 23
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 88,
-          "column": 23
-        }
-      ]
-    },
-    "1aa65c55c6cc6163": {
-      "source": "设备验证码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 205,
-          "column": 15
-        }
-      ]
-    },
     "1ae6b0a0f8266382": {
       "source": "关闭窗口",
       "kind": "text",
@@ -1078,7 +996,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 423,
           "column": 52
         }
       ]
@@ -1152,18 +1070,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 65,
           "column": 5
-        }
-      ]
-    },
-    "1d19efc260a0a18f": {
-      "source": "使用重置卡",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 526,
-          "column": 14
         }
       ]
     },
@@ -1261,7 +1167,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 417,
+          "line": 408,
           "column": 77
         }
       ]
@@ -1370,7 +1276,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 462,
+          "line": 453,
           "column": 89
         }
       ]
@@ -1394,13 +1300,8 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 21,
+          "line": 20,
           "column": 80
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 500,
-          "column": 50
         },
         {
           "file": "shared/ui/ResourceState.tsx",
@@ -1460,20 +1361,6 @@
         }
       ]
     },
-    "2400fbd0aeab9e13": {
-      "source": "已下载 {downloaded}",
-      "kind": "template",
-      "placeholders": [
-        "downloaded"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 330,
-          "column": 122
-        }
-      ]
-    },
     "240e198680558642": {
       "source": "数据保留",
       "kind": "text",
@@ -1493,7 +1380,7 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 33,
+          "line": 31,
           "column": 28
         }
       ]
@@ -1652,18 +1539,6 @@
         }
       ]
     },
-    "2a29e2e2e37cd761": {
-      "source": "把模型配置（含 API Key）和插件凭证打包成一个文件。文件包含密钥，请妥善保存。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 68,
-          "column": 19
-        }
-      ]
-    },
     "2aeaec0b0ccc89c0": {
       "source": "HTTP 状态码",
       "kind": "text",
@@ -1688,20 +1563,8 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 452,
           "column": 186
-        }
-      ]
-    },
-    "2cbc58108d78b06c": {
-      "source": "等待网页端确认授权中…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 213,
-          "column": 73
         }
       ]
     },
@@ -1729,32 +1592,27 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 401,
+          "line": 392,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 423,
           "column": 76
         },
         {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 310,
-          "column": 70
-        },
-        {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 176,
+          "line": 160,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 223,
+          "line": 207,
           "column": 21
         },
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 87,
+          "line": 86,
           "column": 20
         },
         {
@@ -1779,7 +1637,7 @@
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 58,
+          "line": 49,
           "column": 76
         },
         {
@@ -1801,12 +1659,12 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 64,
+          "line": 55,
           "column": 20
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 68,
+          "line": 59,
           "column": 63
         }
       ]
@@ -1858,7 +1716,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 475,
+          "line": 466,
           "column": 70
         }
       ]
@@ -1882,12 +1740,12 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 78,
+          "line": 77,
           "column": 24
         },
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 88,
+          "line": 87,
           "column": 33
         }
       ]
@@ -1911,7 +1769,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 423,
           "column": 99
         },
         {
@@ -1926,54 +1784,8 @@
         },
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 113,
+          "line": 91,
           "column": 38
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 477,
-          "column": 68
-        }
-      ]
-    },
-    "2fe0e3339ac4d1bb": {
-      "source": "已过期",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 548,
-          "column": 28
-        }
-      ]
-    },
-    "2fe5a8d0eee9f14c": {
-      "source": "已失效",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 562,
-          "column": 81
-        }
-      ]
-    },
-    "303c30f301514250": {
-      "source": "搜索资源",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 429,
-          "column": 32
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 429,
-          "column": 56
         }
       ]
     },
@@ -2020,7 +1832,7 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 65,
+          "line": 56,
           "column": 19
         }
       ]
@@ -2037,25 +1849,13 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 425,
+          "line": 416,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 428,
+          "line": 419,
           "column": 41
-        }
-      ]
-    },
-    "32896fdaaaa4c106": {
-      "source": "账号已保存，模型目录已同步。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 217,
-          "column": 64
         }
       ]
     },
@@ -2171,7 +1971,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 460,
+          "line": 451,
           "column": 137
         }
       ]
@@ -2212,12 +2012,7 @@
       "refs": [
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 111,
-          "column": 32
-        },
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 278,
+          "line": 89,
           "column": 32
         }
       ]
@@ -2352,11 +2147,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 381,
-          "column": 106
-        },
         {
           "file": "shared/ui/ModelSelect.tsx",
           "line": 240,
@@ -2503,7 +2293,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 342,
+          "line": 335,
           "column": 178
         }
       ]
@@ -2520,7 +2310,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 407,
           "column": 80
         },
         {
@@ -2544,31 +2334,9 @@
           "column": 19
         },
         {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 310,
-          "column": 80
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 497,
-          "column": 82
-        },
-        {
           "file": "shared/ui/CommandPalette.tsx",
           "line": 142,
           "column": 111
-        }
-      ]
-    },
-    "402495402ce333b1": {
-      "source": "重新初始化插件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 126,
-          "column": 68
         }
       ]
     },
@@ -2625,7 +2393,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 67,
+          "line": 66,
           "column": 20
         }
       ]
@@ -2701,7 +2469,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 193,
+          "line": 188,
           "column": 27
         }
       ]
@@ -2756,18 +2524,6 @@
         }
       ]
     },
-    "48a3bf87eb254591": {
-      "source": "开始登录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 213,
-          "column": 92
-        }
-      ]
-    },
     "48a6310ca4e51706": {
       "source": "缓存读取价，留空与输入相同",
       "kind": "text",
@@ -2813,7 +2569,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 173,
+          "line": 157,
           "column": 7
         },
         {
@@ -2833,7 +2589,7 @@
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 69,
+          "line": 60,
           "column": 61
         }
       ]
@@ -2845,12 +2601,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 263,
+          "line": 261,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 264,
+          "line": 262,
           "column": 119
         },
         {
@@ -2872,7 +2628,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 452,
           "column": 34
         }
       ]
@@ -2884,17 +2640,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 402,
           "column": 703
         },
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 41,
-          "column": 94
-        },
-        {
-          "file": "features/models/ProviderPage.tsx",
-          "line": 109,
+          "line": 87,
           "column": 88
         }
       ]
@@ -2916,18 +2667,6 @@
         }
       ]
     },
-    "4a861200ad513a3c": {
-      "source": "初始化插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 309,
-          "column": 12
-        }
-      ]
-    },
     "4aaa3f3a36fb6c4a": {
       "source": "清除全部演练",
       "kind": "text",
@@ -2940,20 +2679,8 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 69,
+          "line": 68,
           "column": 34
-        }
-      ]
-    },
-    "4aca6a31090fe2b8": {
-      "source": "初始化中…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 126,
-          "column": 46
         }
       ]
     },
@@ -3002,23 +2729,6 @@
           "file": "shared/ui/CommandPalette.tsx",
           "line": 142,
           "column": 58
-        }
-      ]
-    },
-    "4d99c976beb8827e": {
-      "source": "可用",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 545,
-          "column": 30
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 564,
-          "column": 42
         }
       ]
     },
@@ -3191,7 +2901,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 230,
+          "line": 225,
           "column": 13
         }
       ]
@@ -3232,12 +2942,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 352,
+          "line": 345,
           "column": 70
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 62,
+          "line": 61,
           "column": 51
         }
       ]
@@ -3297,7 +3007,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 289,
+          "line": 284,
           "column": 47
         }
       ]
@@ -3321,7 +3031,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 194,
+          "line": 178,
           "column": 26
         }
       ]
@@ -3333,17 +3043,17 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 32,
+          "line": 30,
           "column": 30
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 72,
+          "line": 63,
           "column": 50
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 73,
+          "line": 64,
           "column": 74
         }
       ]
@@ -3367,7 +3077,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 343,
+          "line": 336,
           "column": 102
         }
       ]
@@ -3389,7 +3099,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 461,
+          "line": 452,
           "column": 83
         }
       ]
@@ -3413,12 +3123,12 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 78,
+          "line": 77,
           "column": 36
         },
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 88,
+          "line": 87,
           "column": 45
         }
       ]
@@ -3486,18 +3196,6 @@
         }
       ]
     },
-    "5acb7d61688e3c4f": {
-      "source": "确认使用",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 528,
-          "column": 21
-        }
-      ]
-    },
     "5b17f59d33bde39e": {
       "source": "错误：{error}",
       "kind": "template",
@@ -3541,18 +3239,6 @@
         }
       ]
     },
-    "5c62e36c152dfc7c": {
-      "source": "插件运行时初始化完成",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 302,
-          "column": 7
-        }
-      ]
-    },
     "5c6ca6d7c3326e2c": {
       "source": "还没有自定义供应商",
       "kind": "text",
@@ -3560,8 +3246,8 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 40,
-          "column": 113
+          "line": 39,
+          "column": 79
         }
       ]
     },
@@ -3644,18 +3330,6 @@
           "file": "features/models/PresetsPanel.tsx",
           "line": 149,
           "column": 26
-        }
-      ]
-    },
-    "6003d3246f0fca2b": {
-      "source": "模型管理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 346,
-          "column": 102
         }
       ]
     },
@@ -3806,27 +3480,8 @@
         },
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 112,
+          "line": 90,
           "column": 41
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 208,
-          "column": 30
-        }
-      ]
-    },
-    "6449a43900b609a4": {
-      "source": "{name} 模型管理",
-      "kind": "template",
-      "placeholders": [
-        "name"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 374,
-          "column": 12
         }
       ]
     },
@@ -3837,7 +3492,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 680,
+          "line": 487,
           "column": 43
         }
       ]
@@ -3892,7 +3547,7 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 76,
+          "line": 67,
           "column": 46
         }
       ]
@@ -3940,7 +3595,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 62,
+          "line": 61,
           "column": 29
         }
       ]
@@ -3976,7 +3631,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 40,
+          "line": 39,
           "column": 17
         }
       ]
@@ -4022,12 +3677,12 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 58,
+          "line": 57,
           "column": 19
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 41,
+          "line": 40,
           "column": 47
         }
       ]
@@ -4063,7 +3718,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 98,
+          "line": 96,
           "column": 45
         }
       ]
@@ -4092,12 +3747,7 @@
       "refs": [
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 41,
-          "column": 106
-        },
-        {
-          "file": "features/models/ProviderPage.tsx",
-          "line": 109,
+          "line": 87,
           "column": 100
         }
       ]
@@ -4218,30 +3868,6 @@
         }
       ]
     },
-    "70209b5621592caf": {
-      "source": "在另一台设备上恢复模型与插件凭证。已有配置不会被覆盖，只补充缺失的部分。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 75,
-          "column": 19
-        }
-      ]
-    },
-    "7091c08151a2a37e": {
-      "source": "安装插件后，可以在这里管理账号、资源和模型。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 64,
-          "column": 16
-        }
-      ]
-    },
     "70d6ac580a3c62b2": {
       "source": "首字节",
       "kind": "text",
@@ -4330,12 +3956,12 @@
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 216,
+          "line": 161,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 223,
+          "line": 168,
           "column": 25
         }
       ]
@@ -4395,7 +4021,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 70,
+          "line": 69,
           "column": 72
         }
       ]
@@ -4419,7 +4045,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 400,
+          "line": 391,
           "column": 14
         }
       ]
@@ -4436,7 +4062,7 @@
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 68,
+          "line": 67,
           "column": 41
         }
       ]
@@ -4484,7 +4110,7 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 31,
+          "line": 29,
           "column": 31
         }
       ]
@@ -4520,7 +4146,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 676,
+          "line": 483,
           "column": 43
         }
       ]
@@ -4585,18 +4211,6 @@
         }
       ]
     },
-    "7c10d97162c96dbd": {
-      "source": "正在验证插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 345,
-          "column": 31
-        }
-      ]
-    },
     "7c434b66e4104039": {
       "source": "输出速度 —",
       "kind": "text",
@@ -4638,7 +4252,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 456,
+          "line": 447,
           "column": 67
         }
       ]
@@ -4650,7 +4264,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 63,
+          "line": 62,
           "column": 29
         }
       ]
@@ -4718,33 +4332,6 @@
         }
       ]
     },
-    "802b0faf0ceb513e": {
-      "source": "{label} 剩余 {percent}%",
-      "kind": "template",
-      "placeholders": [
-        "label",
-        "percent"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 469,
-          "column": 13
-        }
-      ]
-    },
-    "80a57e03f0717f91": {
-      "source": "未配置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 152,
-          "column": 7
-        }
-      ]
-    },
     "80fc72cd8bedec20": {
       "source": "应用于该供应商下的全部模型，并作为 Grok Build 模型选择器中的徽章标签；清空则恢复显示服务器域名。",
       "kind": "text",
@@ -4752,7 +4339,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 421,
+          "line": 412,
           "column": 45
         }
       ]
@@ -4764,7 +4351,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 600,
+          "line": 421,
           "column": 21
         }
       ]
@@ -4778,18 +4365,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 350,
           "column": 45
-        }
-      ]
-    },
-    "8213941f12320ce1": {
-      "source": "当前操作系统或 CPU 架构暂不受支持",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 119,
-          "column": 25
         }
       ]
     },
@@ -4817,7 +4392,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 409,
+          "line": 400,
           "column": 11
         }
       ]
@@ -4854,23 +4429,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 228,
+          "line": 223,
           "column": 11
-        }
-      ]
-    },
-    "83e8d0b7aff2b394": {
-      "source": "已下载 {downloaded} / {total}",
-      "kind": "template",
-      "placeholders": [
-        "downloaded",
-        "total"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 330,
-          "column": 20
         }
       ]
     },
@@ -4941,7 +4501,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 65,
+          "line": 64,
           "column": 42
         }
       ]
@@ -5016,15 +4576,15 @@
         }
       ]
     },
-    "86de7c4ee8fa7689": {
-      "source": "同步模型",
+    "8694d7ad8bd788a6": {
+      "source": "在另一台设备上恢复模型配置。已有配置不会被覆盖，只补充缺失的部分。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 348,
-          "column": 33
+          "file": "features/settings/MigrationSettingsCard.tsx",
+          "line": 74,
+          "column": 19
         }
       ]
     },
@@ -5053,18 +4613,6 @@
         {
           "file": "features/calls/callDiagnostics.ts",
           "line": 33,
-          "column": 32
-        }
-      ]
-    },
-    "8911e4f1407d58cb": {
-      "source": "正在下载插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 342,
           "column": 32
         }
       ]
@@ -5126,11 +4674,6 @@
           "file": "features/calls/CallList.tsx",
           "line": 104,
           "column": 90
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 447,
-          "column": 110
         },
         {
           "file": "shared/ui/Pagination.tsx",
@@ -5209,7 +4752,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 72,
+          "line": 71,
           "column": 14
         }
       ]
@@ -5295,11 +4838,21 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 31,
           "column": 19
-        },
+        }
+      ]
+    },
+    "900e58da0cadd068": {
+      "source": "导入完成：新增 {added} 个模型（共 {total} 个）",
+      "kind": "template",
+      "placeholders": [
+        "added",
+        "total"
+      ],
+      "refs": [
         {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 208,
-          "column": 19
+          "file": "features/settings/MigrationSettingsCard.tsx",
+          "line": 104,
+          "column": 10
         }
       ]
     },
@@ -5312,7 +4865,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 476,
+          "line": 467,
           "column": 87
         }
       ]
@@ -5343,18 +4896,6 @@
           "file": "shell/AppLayout.tsx",
           "line": 33,
           "column": 39
-        }
-      ]
-    },
-    "91af6e57e7453fbe": {
-      "source": "添加账号",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 266,
-          "column": 18
         }
       ]
     },
@@ -5406,12 +4947,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 352,
+          "line": 345,
           "column": 81
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 62,
+          "line": 61,
           "column": 62
         }
       ]
@@ -5428,18 +4969,6 @@
         }
       ]
     },
-    "945fb1c67eca8493": {
-      "source": "正在安装插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 344,
-          "column": 31
-        }
-      ]
-    },
     "946b3ffc02f026c0": {
       "source": "确定删除这个模型吗？",
       "kind": "text",
@@ -5447,20 +4976,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 432,
+          "line": 423,
           "column": 250
-        }
-      ]
-    },
-    "954ec984cd4f49d1": {
-      "source": "正在同步…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 348,
-          "column": 20
         }
       ]
     },
@@ -5551,18 +5068,6 @@
         }
       ]
     },
-    "9845c165151daee3": {
-      "source": "已使用",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 547,
-          "column": 25
-        }
-      ]
-    },
     "9850ed41a5bfbb0c": {
       "source": "已选 {count} 项",
       "kind": "template",
@@ -5639,18 +5144,6 @@
         }
       ]
     },
-    "9a84733cc9ab1706": {
-      "source": "资源详情",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 493,
-          "column": 111
-        }
-      ]
-    },
     "9b06a4cfe4e8e555": {
       "source": "已关闭极简模式",
       "kind": "text",
@@ -5660,18 +5153,6 @@
           "file": "shared/ui/CommandPalette.tsx",
           "line": 93,
           "column": 47
-        }
-      ]
-    },
-    "9b9bc9cd7c76406f": {
-      "source": "打开授权网页",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 215,
-          "column": 147
         }
       ]
     },
@@ -5716,25 +5197,8 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 76,
+          "line": 67,
           "column": 27
-        }
-      ]
-    },
-    "9db205c6055bacc4": {
-      "source": "插件运行时初始化失败",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 112,
-          "column": 9
-        },
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 304,
-          "column": 9
         }
       ]
     },
@@ -5788,32 +5252,6 @@
         }
       ]
     },
-    "9ebeab8c4532d671": {
-      "source": "{name} 账号管理",
-      "kind": "template",
-      "placeholders": [
-        "name"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 92,
-          "column": 11
-        }
-      ]
-    },
-    "9ed11266ead88f5b": {
-      "source": "正在验证插件运行时下载文件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 343,
-          "column": 30
-        }
-      ]
-    },
     "9ee3c076a148a297": {
       "source": "无限制",
       "kind": "text",
@@ -5823,30 +5261,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 352,
           "column": 46
-        }
-      ]
-    },
-    "9ef7da883941091c": {
-      "source": "账号已保存，但同步模型失败：{error}",
-      "kind": "template",
-      "placeholders": [
-        "error"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 181,
-          "column": 17
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 83,
-          "column": 21
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 166,
-          "column": 22
         }
       ]
     },
@@ -5935,7 +5349,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 239,
+          "line": 234,
           "column": 22
         }
       ]
@@ -6012,12 +5426,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 402,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 419,
+          "line": 410,
           "column": 194
         },
         {
@@ -6027,12 +5441,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 178,
+          "line": 162,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 222,
+          "line": 206,
           "column": 22
         },
         {
@@ -6057,7 +5471,7 @@
         },
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 59,
+          "line": 50,
           "column": 103
         },
         {
@@ -6165,7 +5579,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 167,
+          "line": 162,
           "column": 15
         }
       ]
@@ -6223,27 +5637,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 392,
-          "column": 100
+          "line": 384,
+          "column": 96
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 419,
+          "line": 410,
           "column": 49
-        }
-      ]
-    },
-    "a66e11477dcc97c1": {
-      "source": "添加 {name} 账号",
-      "kind": "template",
-      "placeholders": [
-        "name"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 93,
-          "column": 11
         }
       ]
     },
@@ -6254,7 +5654,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 402,
           "column": 715
         }
       ]
@@ -6324,12 +5724,12 @@
       "refs": [
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 104,
+          "line": 82,
           "column": 96
         },
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 104,
+          "line": 82,
           "column": 114
         }
       ]
@@ -6413,7 +5813,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 57,
+          "line": 56,
           "column": 43
         }
       ]
@@ -6457,7 +5857,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 27,
+          "line": 26,
           "column": 15
         }
       ]
@@ -6467,11 +5867,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 382,
-          "column": 107
-        },
         {
           "file": "shared/ui/ModelSelect.tsx",
           "line": 241,
@@ -6603,18 +5998,13 @@
           "column": 89
         },
         {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 476,
-          "column": 84
-        },
-        {
           "file": "shell/AppLayout.tsx",
-          "line": 75,
+          "line": 74,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 75,
+          "line": 74,
           "column": 125
         }
       ]
@@ -6653,32 +6043,6 @@
         }
       ]
     },
-    "affb73206cfa035d": {
-      "source": "到期时间：{time}",
-      "kind": "template",
-      "placeholders": [
-        "time"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 509,
-          "column": 84
-        }
-      ]
-    },
-    "b1bc554af44636e6": {
-      "source": "插件设置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
-          "column": 73
-        }
-      ]
-    },
     "b1c5e73e1471e806": {
       "source": "字节",
       "kind": "text",
@@ -6698,25 +6062,8 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 40,
-          "column": 97
-        }
-      ]
-    },
-    "b254ff315d861346": {
-      "source": "请重试初始化",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 117,
-          "column": 23
-        },
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 333,
-          "column": 86
+          "line": 39,
+          "column": 63
         }
       ]
     },
@@ -6763,20 +6110,8 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 74,
+          "line": 73,
           "column": 20
-        }
-      ]
-    },
-    "b4c9e08870d41aa2": {
-      "source": "需要先初始化插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 115,
-          "column": 11
         }
       ]
     },
@@ -6998,7 +6333,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 407,
           "column": 103
         }
       ]
@@ -7051,7 +6386,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 226,
+          "line": 210,
           "column": 14
         }
       ]
@@ -7068,18 +6403,6 @@
         }
       ]
     },
-    "ba6403d22876d626": {
-      "source": "冷却中",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 559,
-          "column": 81
-        }
-      ]
-    },
     "baff6c144180b185": {
       "source": "连通性测试完成：成功 {successful}，失败 {failed}",
       "kind": "template",
@@ -7090,7 +6413,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 231,
+          "line": 226,
           "column": 13
         }
       ]
@@ -7143,18 +6466,6 @@
           "file": "features/models/FaultPanel.tsx",
           "line": 140,
           "column": 24
-        }
-      ]
-    },
-    "bda74b5674b6a57d": {
-      "source": "初始化插件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 126,
-          "column": 83
         }
       ]
     },
@@ -7233,18 +6544,6 @@
         }
       ]
     },
-    "c0b3fbff51ccc40b": {
-      "source": "完成",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 310,
-          "column": 45
-        }
-      ]
-    },
     "c0e44fc65bf5b18b": {
       "source": "Grok Build 追踪",
       "kind": "text",
@@ -7305,7 +6604,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 45,
+          "line": 44,
           "column": 15
         }
       ]
@@ -7366,22 +6665,6 @@
         }
       ]
     },
-    "c3fe55474393d3d1": {
-      "source": "导入完成：新增 {added} 个模型（共 {total} 个），插件凭证新增 {resources} 条",
-      "kind": "template",
-      "placeholders": [
-        "added",
-        "total",
-        "resources"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 106,
-          "column": 18
-        }
-      ]
-    },
     "c41c3923582b86a0": {
       "source": "近 1 小时：{calls} 次 · {chats} 个会话",
       "kind": "template",
@@ -7430,18 +6713,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 93,
           "column": 6
-        }
-      ]
-    },
-    "c54863655e879b36": {
-      "source": "当前系统不支持插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 114,
-          "column": 11
         }
       ]
     },
@@ -7498,18 +6769,6 @@
         }
       ]
     },
-    "c6e7e1a9da356efc": {
-      "source": "还没有资源，请先添加。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 442,
-          "column": 66
-        }
-      ]
-    },
     "c717eb5828517d3c": {
       "source": "激活后，所选模型按此顺序置顶，其余模型保持原顺序。",
       "kind": "text",
@@ -7529,7 +6788,7 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 77,
+          "line": 68,
           "column": 27
         }
       ]
@@ -7553,7 +6812,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 402,
           "column": 62
         }
       ]
@@ -7674,11 +6933,6 @@
           "column": 92
         },
         {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 445,
-          "column": 102
-        },
-        {
           "file": "shared/ui/Pagination.tsx",
           "line": 25,
           "column": 30
@@ -7723,11 +6977,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 162,
           "column": 25
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 386,
-          "column": 37
         }
       ]
     },
@@ -7743,18 +6992,6 @@
         }
       ]
     },
-    "cb99f0138b032687": {
-      "source": "初始化将下载并安装插件运行时。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 120,
-          "column": 9
-        }
-      ]
-    },
     "cbb2ff384b747ed7": {
       "source": "供应商名称",
       "kind": "text",
@@ -7762,7 +6999,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 421,
+          "line": 412,
           "column": 27
         }
       ]
@@ -7834,21 +7071,6 @@
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 93,
           "column": 20
-        }
-      ]
-    },
-    "d08da8e6668f2a09": {
-      "source": "将导入 {models} 个模型和 {resources} 组插件凭证。已有配置保持不变。",
-      "kind": "template",
-      "placeholders": [
-        "models",
-        "resources"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 93,
-          "column": 16
         }
       ]
     },
@@ -7960,18 +7182,6 @@
         }
       ]
     },
-    "d2fcdde81f06645c": {
-      "source": "批量导出",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 210,
-          "column": 20
-        }
-      ]
-    },
     "d3716cc5a2f5a810": {
       "source": "服务器地址",
       "kind": "text",
@@ -7984,7 +7194,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 424,
+          "line": 415,
           "column": 27
         }
       ]
@@ -8011,7 +7221,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 411,
+          "line": 402,
           "column": 675
         },
         {
@@ -8042,18 +7252,6 @@
           "file": "features/models/CursorPresetChips.tsx",
           "line": 8,
           "column": 37
-        }
-      ]
-    },
-    "d59e47070f7f358e": {
-      "source": "可调用",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 342,
-          "column": 32
         }
       ]
     },
@@ -8115,20 +7313,6 @@
         }
       ]
     },
-    "d766536c18e8e990": {
-      "source": "插件运行时 {version} 已安装，可以开始使用插件。",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 334,
-          "column": 44
-        }
-      ]
-    },
     "d82a32a47fa3a2c4": {
       "source": "按“调用详细”页配置的模型价格估算，缓存价留空时与输入价相同。",
       "kind": "text",
@@ -8165,30 +7349,6 @@
         }
       ]
     },
-    "d896c62fb6712bda": {
-      "source": "启用 {model}",
-      "kind": "template",
-      "placeholders": [
-        "model"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 240,
-          "column": 36
-        },
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 244,
-          "column": 24
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 396,
-          "column": 22
-        }
-      ]
-    },
     "d8c47e9776cf1082": {
       "source": "主菜单",
       "kind": "text",
@@ -8196,7 +7356,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 45,
+          "line": 44,
           "column": 54
         }
       ]
@@ -8208,7 +7368,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 157,
+          "line": 141,
           "column": 15
         }
       ]
@@ -8263,7 +7423,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 417,
+          "line": 408,
           "column": 47
         }
       ]
@@ -8350,7 +7510,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 57,
+          "line": 56,
           "column": 66
         }
       ]
@@ -8461,30 +7621,6 @@
         }
       ]
     },
-    "de8184da1ef88d03": {
-      "source": "已配置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 151,
-          "column": 7
-        }
-      ]
-    },
-    "de878020fe02f0e9": {
-      "source": "使用后会立即消耗这张重置卡，且无法恢复。确定继续吗？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 536,
-          "column": 11
-        }
-      ]
-    },
     "de8e2bfc9fedfef9": {
       "source": "已激活预设",
       "kind": "text",
@@ -8591,18 +7727,6 @@
         }
       ]
     },
-    "e049096ab5614581": {
-      "source": "该插件不需要添加资源",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 35,
-          "column": 71
-        }
-      ]
-    },
     "e08ef43493fa3489": {
       "source": "不支持图片",
       "kind": "text",
@@ -8610,12 +7734,7 @@
       "refs": [
         {
           "file": "features/models/ProviderPage.tsx",
-          "line": 37,
-          "column": 38
-        },
-        {
-          "file": "features/models/ProviderPage.tsx",
-          "line": 94,
+          "line": 72,
           "column": 45
         }
       ]
@@ -8655,30 +7774,6 @@
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 141,
           "column": 15
-        }
-      ]
-    },
-    "e231f1f3428d1c93": {
-      "source": "正在申请授权码…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 213,
-          "column": 34
-        }
-      ]
-    },
-    "e24096c81b1a8af4": {
-      "source": "授权被拒绝或已失败。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 174,
-          "column": 36
         }
       ]
     },
@@ -8732,12 +7827,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 198,
+          "line": 182,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 206,
+          "line": 190,
           "column": 24
         }
       ]
@@ -8848,18 +7943,6 @@
         }
       ]
     },
-    "e5c84c9aa7826566": {
-      "source": "未就绪",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 342,
-          "column": 43
-        }
-      ]
-    },
     "e65a82d5a96a7d88": {
       "source": "需要重新加载 Cursor 后生效",
       "kind": "text",
@@ -8867,7 +7950,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 375,
+          "line": 368,
           "column": 62
         }
       ]
@@ -8896,7 +7979,7 @@
       "refs": [
         {
           "file": "features/settings/VisionSettingsCard.tsx",
-          "line": 57,
+          "line": 48,
           "column": 29
         }
       ]
@@ -8937,18 +8020,6 @@
         }
       ]
     },
-    "e806fbbe8ec6e82d": {
-      "source": "插件",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/ProviderList.tsx",
-          "line": 13,
-          "column": 42
-        }
-      ]
-    },
     "e825a2a42c22380e": {
       "source": "模型类型",
       "kind": "text",
@@ -8985,7 +8056,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 59,
+          "line": 58,
           "column": 75
         }
       ]
@@ -9004,18 +8075,6 @@
           "file": "features/snapshot/SnapshotPage.tsx",
           "line": 151,
           "column": 32
-        }
-      ]
-    },
-    "e9d8d890d33584e8": {
-      "source": "没有可用的重置卡。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 502,
-          "column": 100
         }
       ]
     },
@@ -9069,18 +8128,6 @@
         }
       ]
     },
-    "eba54690937bc532": {
-      "source": "账号管理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 272,
-          "column": 20
-        }
-      ]
-    },
     "ebecc88f4dd3a7b3": {
       "source": "模型热点",
       "kind": "text",
@@ -9127,7 +8174,7 @@
       "refs": [
         {
           "file": "features/settings/MigrationSettingsCard.tsx",
-          "line": 86,
+          "line": 85,
           "column": 14
         }
       ]
@@ -9139,7 +8186,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 407,
           "column": 53
         }
       ]
@@ -9165,20 +8212,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 278,
           "column": 16
-        }
-      ]
-    },
-    "eec6bf2dad677b9f": {
-      "source": "发放时间：{time}",
-      "kind": "template",
-      "placeholders": [
-        "time"
-      ],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 508,
-          "column": 84
         }
       ]
     },
@@ -9277,7 +8310,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 65,
+          "line": 64,
           "column": 28
         }
       ]
@@ -9289,12 +8322,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 367,
+          "line": 360,
           "column": 48
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 372,
+          "line": 365,
           "column": 22
         }
       ]
@@ -9311,18 +8344,6 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 23,
           "column": 14
-        }
-      ]
-    },
-    "f4f0ead1116b5b62": {
-      "source": "启用",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 386,
-          "column": 69
         }
       ]
     },
@@ -9398,23 +8419,6 @@
         }
       ]
     },
-    "f6dc1b1641600dd0": {
-      "source": "正在导入…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 200,
-          "column": 32
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 113,
-          "column": 35
-        }
-      ]
-    },
     "f729bb3d3f7ef33c": {
       "source": "近 30 天",
       "kind": "text",
@@ -9424,28 +8428,6 @@
           "file": "features/calls/CallsPage.tsx",
           "line": 135,
           "column": 28
-        }
-      ]
-    },
-    "f78265089144369a": {
-      "source": "插件配置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 79,
-          "column": 14
-        },
-        {
-          "file": "shared/commands/registry.ts",
-          "line": 57,
-          "column": 18
-        },
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 40,
-          "column": 46
         }
       ]
     },
@@ -9506,7 +8488,7 @@
       "refs": [
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 41,
+          "line": 40,
           "column": 42
         }
       ]
@@ -9516,11 +8498,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 149,
-          "column": 7
-        },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 72,
@@ -9578,35 +8555,6 @@
         }
       ]
     },
-    "fac2a67ad87807c4": {
-      "source": "确定",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 96,
-          "column": 20
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 378,
-          "column": 18
-        }
-      ]
-    },
-    "fad86bf65f72c747": {
-      "source": "下载进度",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 319,
-          "column": 23
-        }
-      ]
-    },
     "fb04addb4c2654f5": {
       "source": "输出",
       "kind": "text",
@@ -9626,18 +8574,6 @@
           "file": "features/calls/tokenParts.ts",
           "line": 21,
           "column": 27
-        }
-      ]
-    },
-    "fb11aa6f29827095": {
-      "source": "检查中…",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 126,
-          "column": 19
         }
       ]
     },
@@ -9677,23 +8613,6 @@
         }
       ]
     },
-    "fc22d1ab9ac73c6f": {
-      "source": "正在检查插件运行时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 110,
-          "column": 7
-        },
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 341,
-          "column": 29
-        }
-      ]
-    },
     "fc3947ebe6b2177b": {
       "source": "默认 {defaultRate} / 计入创建 {reuseRate}",
       "kind": "template",
@@ -9716,7 +8635,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 402,
+          "line": 393,
           "column": 21
         }
       ]
@@ -9728,12 +8647,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 386,
+          "line": 379,
           "column": 18
         },
         {
           "file": "features/models/ProviderList.tsx",
-          "line": 44,
+          "line": 43,
           "column": 127
         }
       ]
@@ -9774,23 +8693,6 @@
         }
       ]
     },
-    "fd77192739703811": {
-      "source": "批量导入",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 200,
-          "column": 45
-        },
-        {
-          "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 113,
-          "column": 73
-        }
-      ]
-    },
     "fdc1183b68106c4e": {
       "source": "未激活",
       "kind": "text",
@@ -9822,7 +8724,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 193,
+          "line": 180,
           "column": 25
         }
       ]
@@ -9846,7 +8748,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 178,
+          "line": 162,
           "column": 24
         },
         {

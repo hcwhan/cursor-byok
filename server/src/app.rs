@@ -13,7 +13,6 @@ use crate::{
         transport::TransportRegistry,
     },
     local_app::CursorHarness,
-    plugin::{PluginRegistry, PluginRuntime},
     provider::{fault::FaultRegistry, ProviderRouter},
     search::WebCache,
     store::{cleanup_retired_external_state, RetiredExternalCleanup, Store},
@@ -57,37 +56,27 @@ impl App {
         }
         let assets = PromptAssets::embedded()?;
         let compiler = PromptCompiler::new(assets);
-        let plugin_runtime = PluginRuntime::managed()?;
-        let plugins = PluginRegistry::managed(
-            store.clone(),
-            plugin_runtime.clone(),
-            config.app_version.clone(),
-        )?;
         let clients = crate::network::NetworkClients::new(store.clone());
         let faults = FaultRegistry::default();
         let provider = std::sync::Arc::new(
             ProviderRouter::new(
                 store.clone(),
-                plugins.clone(),
                 clients.clone(),
                 config.provider_request_timeout,
                 config.provider_stream_idle_timeout,
             )
             .with_faults(faults.clone()),
         );
-        let registry = TransportRegistry::with_plugins(
+        let registry = TransportRegistry::with_local_rules(
             store.clone(),
             provider.clone(),
             compiler,
             WebCache::managed()?,
-            plugins.clone(),
             data_dir.join("rules"),
         );
         let control = control::ControlService::new(
             store.clone(),
             provider,
-            plugin_runtime,
-            plugins,
             clients.clone(),
             config.app_version.clone(),
         )?
@@ -203,6 +192,7 @@ pub(crate) async fn open_startup_store(
             settings_removed = retired_cleanup.settings_removed,
             settings_reset = retired_cleanup.settings_reset,
             calls_removed = retired_cleanup.calls_removed,
+            prices_removed = retired_cleanup.prices_removed,
             files_removed = retired_cleanup.files_removed,
             external_items_removed = retired_cleanup.external_items_removed,
             "cleaned state from retired features"

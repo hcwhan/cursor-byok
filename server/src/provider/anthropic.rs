@@ -598,7 +598,6 @@ mod tests {
                 custom_headers: Default::default(),
                 max_output_tokens: Some(512),
                 request_timeout: std::time::Duration::from_secs(2),
-                allowed_body_fields: None,
             },
         )
     }
@@ -867,7 +866,6 @@ mod tests {
                 custom_headers: Default::default(),
                 max_output_tokens: Some(512),
                 request_timeout: std::time::Duration::from_secs(2),
-                allowed_body_fields: None,
             },
         );
         let mut invocation = ModelInvocation {

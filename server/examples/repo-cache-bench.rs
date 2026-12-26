@@ -84,7 +84,6 @@ async fn run(protocol: &str, kind: ProviderKind, work: &Workload) -> BenchResult
         custom_headers,
         max_output_tokens: Some(768),
         request_timeout: Duration::from_secs(90),
-        allowed_body_fields: None,
     })?;
     let mut request = ModelRequest {
         model: ModelSpec::new(MODEL),

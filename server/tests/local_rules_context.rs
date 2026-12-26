@@ -15,6 +15,7 @@ use cursor_server::{
     },
     model::{ContentPart, ProjectedContent},
     provider::{FinishReason, ModelEvent},
+    search::WebCache,
 };
 use prost::Message;
 
@@ -47,6 +48,7 @@ async fn local_markdown_rules_land_in_the_request_context_message() {
         store,
         Arc::new(provider.clone()),
         PromptCompiler::new(assets),
+        WebCache::default(),
         rules_root,
     );
     let handle = registry.get_or_create("rules-request").await.unwrap();

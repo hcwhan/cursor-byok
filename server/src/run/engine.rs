@@ -21,7 +21,6 @@ use super::{
 pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
-    plugins: Option<crate::plugin::PluginRegistry>,
     cursor_reader: Option<crate::cursor::services::describe_image::CursorImageReader>,
     cache_warmup: Option<super::CacheWarmup>,
 }
@@ -37,7 +36,6 @@ impl RunEngine {
         Self {
             store,
             provider,
-            plugins: None,
             cursor_reader: None,
             cache_warmup: None,
         }
@@ -50,10 +48,8 @@ impl RunEngine {
 
     pub(crate) fn with_image_readers(
         mut self,
-        plugins: Option<crate::plugin::PluginRegistry>,
         cursor: Option<crate::cursor::services::describe_image::CursorImageReader>,
     ) -> Self {
-        self.plugins = plugins;
         self.cursor_reader = cursor;
         self
     }
@@ -739,17 +735,10 @@ impl RunEngine {
         messages: &[CanonicalMessage],
     ) -> crate::Result<Option<ContextUsageAnchor>> {
         let model_id = &prepared.model.model_id;
-        let url = if model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX) {
-            let Some(plugins) = &self.plugins else {
-                return Ok(None);
-            };
-            plugins.plan_model(model_id).await?.request_url
-        } else {
-            let Some(model) = self.store.configured_model(model_id).await? else {
-                return Ok(None);
-            };
-            model.request_url()?
+        let Some(model) = self.store.configured_model(model_id).await? else {
+            return Ok(None);
         };
+        let url = model.request_url()?;
         self.store
             .latest_context_usage(prepared.conversation_id.as_str(), model_id, &url, messages)
             .await
@@ -764,7 +753,6 @@ impl RunEngine {
         let readers = super::vision::ImageReaders {
             store: &self.store,
             provider: &*self.provider,
-            plugins: self.plugins.as_ref(),
             cursor: self.cursor_reader.as_ref(),
         };
         tokio::select! {

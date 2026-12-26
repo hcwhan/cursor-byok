@@ -653,7 +653,6 @@ fn spawn_run_request(
                     blob_sync: &blob_sync,
                     context_sync: &context_sync,
                     local_rules_dir: dependencies.local_rules_dir.as_deref(),
-                    plugins: dependencies.plugins.as_ref(),
                     subagent_identity: handle.is_subagent(),
                 },
             ) => prepared,
@@ -789,10 +788,7 @@ fn spawn_run_request(
         let cancellation = run_handle.cancellation();
         let engine = RunEngine::new(dependencies.store.clone(), dependencies.provider.clone())
             .with_cache_warmup(dependencies.cache_warmup.clone())
-            .with_image_readers(
-                dependencies.plugins.clone(),
-                handle.image_reader.get().cloned(),
-            );
+            .with_image_readers(handle.image_reader.get().cloned());
         let core_run = tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
         let output = ConversationOutput::new(
             handle.clone(),

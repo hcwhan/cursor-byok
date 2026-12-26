@@ -16,8 +16,8 @@ use crate::{
 };
 
 use super::{
-    apply_body_allowlist, apply_openai_prompt_cache_key, attempt::Attempt, event_json,
-    merge_extra_params, send_json, sse_events, FinishReason, ModelEvent, Provider, ProviderStream,
+    apply_openai_prompt_cache_key, attempt::Attempt, event_json, merge_extra_params, send_json,
+    sse_events, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
 #[derive(Default)]
@@ -149,7 +149,6 @@ impl Provider for OpenAiChatProvider {
             }
             apply_model(&mut body, &request.model, &config)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, &conversation_id)?;
-            apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
             let attempt = send_json(ProviderKind::OpenAiChat, &client, &config, &body, &cancellation, recorder.as_ref()).await?;
             let Attempt::Response(response) = attempt else { return };
             yield ModelEvent::Start { model_call_id: call_id };
@@ -264,7 +263,7 @@ fn apply_model(
         }
         (None, None) => {
             if let Some(max) = model.max_output_tokens.or(config.max_output_tokens) {
-                body[output_limit_field(&model.model_id, config)] = json!(max);
+                body[output_limit_field(&model.model_id)] = json!(max);
             }
         }
         _ => {}
@@ -272,17 +271,7 @@ fn apply_model(
     Ok(())
 }
 
-fn output_limit_field(id: &str, config: &ProviderConfig) -> &'static str {
-    if let Some(fields) = &config.allowed_body_fields {
-        match (
-            fields.contains("max_tokens"),
-            fields.contains("max_completion_tokens"),
-        ) {
-            (true, false) => return "max_tokens",
-            (false, true) => return "max_completion_tokens",
-            _ => {}
-        }
-    }
+fn output_limit_field(id: &str) -> &'static str {
     let id = id.to_ascii_lowercase();
     let name = id.strip_prefix("openai/").unwrap_or(&id);
     let family = name.split(['-', '.', ':']).next();

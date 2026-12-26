@@ -1,11 +1,11 @@
 //! The Cursor page: takeover, the provider list, and the open provider with its models, editor and settings.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, configuredPluginModels, type Model, type ModelInput } from "../../shared/api";
+import { useSearchParams } from "react-router-dom";
+import { api, type Model, type ModelInput } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider } from "./CursorGates";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
-import { manualProviders, mergeOrder, pluginProviders, type ManualProvider } from "./cursorProviders";
+import { manualProviders, mergeOrder, type ManualProvider } from "./cursorProviders";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
 import { ProviderWorkbench } from "./ProviderWorkbench";
@@ -27,8 +27,7 @@ import { appStore, useAppStore } from "../../shared/store/appStore";
 import { modelProviderName } from "../../shared/utils/modelProvider";
 
 export function CursorSettingsPage() {
-  const { models, cursorHarness, cursorBusy, plugins } = useAppStore();
-  const navigate = useNavigate();
+  const { models, cursorHarness, cursorBusy } = useAppStore();
   const message = useMessage();
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
   const [editing, setEditing] = useState<Model | null>(null);
@@ -57,12 +56,8 @@ export function CursorSettingsPage() {
   const takeoverLabel = cursorTakenOver ? t("关闭接管 Grok Build") : t("开启接管 Grok Build");
   const daemonGuardEnabled = cursorHarness?.daemon_guard_enabled ?? false;
   const daemonGuardHint = cursorTakeoverActive ? t("停止并阻止外部 daemon 运行") : t("开启接管后生效");
-  const pluginModels = configuredPluginModels(plugins);
-  const testTargets = [
-    ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
-    ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
-  ];
-  const providers = [...manualProviders(models), ...pluginProviders(pluginModels)];
+  const testTargets = models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name }));
+  const providers = manualProviders(models);
   const opened = providers.find(provider => provider.key === openKey) ?? null;
 
   // A provider whose last model was deleted or renamed away is gone: back to the list.
@@ -99,7 +94,6 @@ export function CursorSettingsPage() {
     next.model.sort_order = models.length + 1;
     const sample = provider?.models[0];
     if (sample) {
-      next.providerId = `builtin/${sample.type}`;
       next.model = { ...next.model, type: sample.type, base_url: sample.base_url, use_full_url: sample.use_full_url, openai_endpoint: sample.openai_endpoint, group_name: sample.group_name };
     }
     setEditing(null);
@@ -110,7 +104,6 @@ export function CursorSettingsPage() {
     setEditing(model);
     setModelOptions([model.model_id]);
     setDraft({
-      providerId: `builtin/${model.type}`,
       editing: true,
       model: modelInput(model),
       openAIExtraParamsText: JSON.stringify(model.openai_extra_params, null, 2),
@@ -242,7 +235,6 @@ export function CursorSettingsPage() {
     setEditing(null);
     setModelOptions([model.model_id]);
     setDraft({
-      providerId: `builtin/${model.type}`,
       model: { ...modelInput(model), sort_order: models.length + 1, display_name: displayName, custom_headers_enabled: false },
       openAIExtraParamsText: JSON.stringify(model.openai_extra_params, null, 2),
       customHeadersText: "", anthropicExtraParamsText: JSON.stringify(model.anthropic_extra_params, null, 2),
@@ -332,12 +324,10 @@ export function CursorSettingsPage() {
   const estimatedModelHeight = Math.max(380, rowCount * rowHeight);
   const title = opened
     ? <ProviderTitle icon={<ProviderIcon provider={opened} size="0.9em" />} name={opened.name}
-      detail={[opened.kind === "manual" && opened.host !== opened.name ? opened.host : null, protocolLabel(opened), t("{count} 个模型", { count: opened.models.length })].filter(Boolean).join(" · ")}
+      detail={[opened.host !== opened.name ? opened.host : null, protocolLabel(opened), t("{count} 个模型", { count: opened.models.length })].filter(Boolean).join(" · ")}
       onBack={() => open(null)} />
     : "Grok Build";
-  const openedTargets = opened
-    ? opened.kind === "manual" ? opened.models : opened.models.map(model => ({ model_hash: model.id, display_name: model.displayName }))
-    : [];
+  const openedTargets = opened ? opened.models : [];
   const testAllButton = (targets: { model_hash: string; display_name: string }[]) =>
     <button type="button" disabled={cursorBusy || targets.length === 0 || (!batchTesting && testingModelHashes.size > 0)} onClick={() => toggleTestAll(targets)}>{batchTesting ? t("取消全部测试") : t("一键测试")}</button>;
   const addButton = (label: string, onClick: () => void) => <TooltipTrigger label={caReady ? label : t("请先初始化 CA")}>
@@ -388,11 +378,9 @@ export function CursorSettingsPage() {
     {opened && <PageActions>
       <div className={providerStyles.segmented}>
         {testAllButton(openedTargets)}
-        {opened.kind === "manual"
-          ? <button type="button" disabled={cursorBusy} onClick={() => openGroupSettings(opened)}>{t("供应商设置")}</button>
-          : <button type="button" onClick={() => navigate("/plugins")}>{t("插件设置")}</button>}
+        <button type="button" disabled={cursorBusy} onClick={() => openGroupSettings(opened)}>{t("供应商设置")}</button>
       </div>
-      {opened.kind === "manual" && addButton(t("添加模型"), () => openNew(opened))}
+      {addButton(t("添加模型"), () => openNew(opened))}
     </PageActions>}
     <PageContent title={title} sections={[{ key: `cursor-settings:${openKey ?? "list"}`, estimatedHeight: estimatedModelHeight, content }]} />
     <ConfirmDialog

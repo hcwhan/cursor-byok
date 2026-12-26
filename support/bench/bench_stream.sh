@@ -76,7 +76,7 @@ async fn main(){
     let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let addr=listener.local_addr().unwrap();
     let http=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
     let provider=OpenAiChatProvider::new(reqwest::Client::builder().no_proxy().build().unwrap(),ProviderConfig{
-      kind:ProviderKind::OpenAiChat, request_url:format!("http://{addr}"),api_key:String::new(),custom_headers:Default::default(),max_output_tokens:None,request_timeout:Duration::from_secs(30),allowed_body_fields:None});
+      kind:ProviderKind::OpenAiChat, request_url:format!("http://{addr}"),api_key:String::new(),custom_headers:Default::default(),max_output_tokens:None,request_timeout:Duration::from_secs(30)});
     let dir=PathBuf::from(std::env::var_os("TMPDIR").unwrap());
     let seed=dir.join("seed.db");let db=Store::connect(&format!("sqlite://{}",seed.display())).await.unwrap();
     let conv=ConversationId::new("bench");let history=(0..512).map(|i|CanonicalMessage::text(format!("seed-{i}"),Role::User,Origin::User,"a".repeat(512))).collect::<Vec<_>>();

@@ -1,13 +1,13 @@
 import { TextButton } from "../../shared/ui/TextButton";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, pluginText, type CommitMode, type CommitSettingsView } from "../../shared/api";
+import { api, type CommitMode, type CommitSettingsView } from "../../shared/api";
 import { commitPromptLocale } from "../../i18n/runtime";
 import { useI18n } from "../../i18n/store";
 import { useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
 import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
-import { flatColorOrganizationIcon, providerIcon } from "../../shared/ui/icons";
+import { providerIcon } from "../../shared/ui/icons";
 import { modelLogo } from "../../shared/utils/brandIcons";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
@@ -20,7 +20,7 @@ function errorText(cause: unknown) {
 }
 
 export function CommitSettingsCard() {
-  const { models, plugins } = useAppStore();
+  const { models } = useAppStore();
   const { locale } = useI18n();
   const message = useMessage();
   const [view, setView] = useState<CommitSettingsView | null>(null);
@@ -74,27 +74,11 @@ export function CommitSettingsCard() {
         icon: providerIcon,
       });
     }
-    for (const plugin of plugins) {
-      for (const provider of plugin.providers) {
-        if (!provider.configured) continue;
-        const group = pluginText(provider.displayName, locale) || plugin.name;
-        for (const model of provider.models.filter((model) => model.enabled)) {
-          seen.add(model.id);
-          options.push({
-            value: model.id,
-            label: model.displayName,
-            group,
-            iconSrc: model.icon || undefined,
-            icon: model.icon ? undefined : flatColorOrganizationIcon,
-          });
-        }
-      }
-    }
     if (view?.mode === "model" && view.model_id && !seen.has(view.model_id)) {
       options.push({ value: view.model_id, label: view.model_id, group: "Cursor" });
     }
     return options;
-  }, [locale, models, plugins, view]);
+  }, [locale, models, view]);
 
   const persist = useCallback(
     async (selection: string, prompt: string) => {

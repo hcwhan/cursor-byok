@@ -57,7 +57,6 @@ pub(crate) struct PrepareDependencies<'a> {
     pub blob_sync: &'a BlobSynchronizer,
     pub context_sync: &'a RequestContextSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
-    pub plugins: Option<&'a crate::plugin::PluginRegistry>,
     /// The transport-level parent link. Cursor can drop `subagent_type_name`
     /// on a resume, where this is the only subagent identity left.
     pub subagent_identity: bool,
@@ -79,7 +78,6 @@ pub(crate) async fn prepare(
         blob_sync,
         context_sync,
         local_rules_dir,
-        plugins,
         subagent_identity,
     } = dependencies;
     let mut model = model::requested_model(request)?;
@@ -396,7 +394,7 @@ pub(crate) async fn prepare(
     let subagents = if minimal_mode {
         Vec::new()
     } else {
-        subagent_choices(store, plugins).await?
+        subagent_choices(store).await?
     };
     let exec = exec_context(
         request,
@@ -673,15 +671,11 @@ pub(super) fn mode_from_proto(mode: i32) -> Result<Mode> {
     }
 }
 
-/// Every configured model a Task `model` argument can resolve to: manual
-/// models from the store plus plugin models. The upstream model never
-/// sees the BYOK ids the subagent Run needs, so it names these by display name
-/// or model id and `prepare_call` resolves back to `id`.
-async fn subagent_choices(
-    store: &Store,
-    plugins: Option<&crate::plugin::PluginRegistry>,
-) -> Result<Vec<SubagentChoice>> {
-    let mut choices = store
+/// Every configured model a Task `model` argument can resolve to. The
+/// upstream model never sees the BYOK ids the subagent Run needs, so it names
+/// these by display name or model id and `prepare_call` resolves back to `id`.
+async fn subagent_choices(store: &Store) -> Result<Vec<SubagentChoice>> {
+    Ok(store
         .configured_models()
         .await?
         .into_iter()
@@ -690,21 +684,7 @@ async fn subagent_choices(
             model_id: model.model_id,
             display_name: model.display_name,
         })
-        .collect::<Vec<_>>();
-    if let Some(plugins) = plugins {
-        choices.extend(
-            plugins
-                .configured_models()
-                .await
-                .into_iter()
-                .map(|model| SubagentChoice {
-                    id: model.id,
-                    model_id: model.model_id,
-                    display_name: model.display_name,
-                }),
-        );
-    }
-    Ok(choices)
+        .collect())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -980,7 +960,6 @@ mod pruned_history_tests {
                 blob_sync: &blob_sync,
                 context_sync: &context_sync,
                 local_rules_dir: None,
-                plugins: None,
                 subagent_identity: false,
             },
         )

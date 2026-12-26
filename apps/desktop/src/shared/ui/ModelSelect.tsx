@@ -11,7 +11,6 @@ export type ModelSelectOption = {
   label: string;
   group: string;
   icon?: IconProps["icon"];
-  iconSrc?: string;
   /** A monochrome logo drawn in the text color; wins over `icon`. */
   iconMask?: string | null;
 };
@@ -232,7 +231,7 @@ export function ModelSelect(props: ModelSelectProps) {
                 {selected.has(item.option.value) && <Icon icon={checkIcon} size="0.875em" />}
               </span>}
               <span className={styles.option}>
-                {(item.option.icon || item.option.iconSrc || item.option.iconMask) && <Icon icon={item.option.icon} src={item.option.iconSrc} mask={item.option.iconMask} />}
+                {(item.option.icon || item.option.iconMask) && <Icon icon={item.option.icon} mask={item.option.iconMask} />}
                 <span>{item.option.label}</span>
               </span>
             </label>}</VirtualList></div>
