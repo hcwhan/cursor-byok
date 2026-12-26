@@ -26,6 +26,7 @@ const RETIRED_SETTING_KEYS: &[&str] = &[
     "semantic_search_enabled",
     "minimal_mode",
     "cache_warmup_enabled",
+    "provider_presets",
 ];
 
 /// Model hash prefixes issued only by the retired channels.
@@ -701,6 +702,19 @@ mod tests {
             ("minimal_mode", json!(true)),
             ("cache_warmup_enabled", json!(true)),
             (
+                "provider_presets",
+                json!({
+                    "active_preset_id": "preset-a",
+                    "presets": [{
+                        "id": "preset-a",
+                        "name": "Daily",
+                        "note": "fixture",
+                        "model_hashes": ["byok-manual"],
+                        "updated_at_ms": 1
+                    }]
+                }),
+            ),
+            (
                 "commit_settings",
                 json!({"mode": "model", "model_id": "magpie-AAAA", "prompt": "keep me", "prompt_locale": "zh-CN"}),
             ),
@@ -760,7 +774,7 @@ mod tests {
         assert_eq!(
             first,
             CleanupReport {
-                settings_removed: 12,
+                settings_removed: 13,
                 settings_reset: 3,
                 calls_removed: 5,
                 prices_removed: 0,
@@ -906,6 +920,103 @@ mod tests {
                 1
             );
             assert_eq!(fs::read(data_dir.join("cache/web/entry")).unwrap(), b"kept");
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_presets_setting_is_removed_on_startup_while_other_data_survives() {
+        let (database, store) = crate::store::testing::temp_store().await;
+        let preserved_checkpoint = seed_preserved_history(&store).await;
+        let preserved_model: crate::model::ModelConfigInput = serde_json::from_value(json!({
+            "type": "openai",
+            "display_name": "Preserved Model",
+            "model_id": "fixture-preserved-model",
+            "tooltip_data": "fixture",
+            "base_url": "https://api.example.com/v1",
+            "api_key": "fixture-key",
+            "openai_endpoint": "/v1/responses"
+        }))
+        .unwrap();
+        let preserved_model = store.create_model(&preserved_model).await.unwrap();
+        let kept = call(
+            "kept-call",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        store.start_llm_call(&kept).await.unwrap();
+        store
+            .record_llm_request(
+                &kept.call_id,
+                &json!({"authorization": "secret"}),
+                &json!({"messages": ["secret"]}),
+                true,
+            )
+            .await
+            .unwrap();
+        store
+            .record_llm_chunk(&kept.call_id, 0, 1, b"chunk", true)
+            .await
+            .unwrap();
+        let preserved_before = preserved_table_counts(&store).await;
+        let data_dir = database.path().join("managed");
+        let presets = json!({
+            "active_preset_id": "preset-a",
+            "presets": [{
+                "id": "preset-a",
+                "name": "Daily",
+                "note": "fixture",
+                "model_hashes": [preserved_model.model_hash],
+                "updated_at_ms": 1
+            }]
+        });
+
+        for expected_removed in [1, 0] {
+            if expected_removed == 1 {
+                sqlx::query(
+                    "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
+                )
+                .bind("provider_presets")
+                .bind(presets.to_string())
+                .execute(store.pool())
+                .await
+                .unwrap();
+                sqlx::query(
+                    "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
+                     ON CONFLICT(setting_key) DO NOTHING",
+                )
+                .bind("llm_detailed_logging")
+                .bind("true")
+                .execute(store.pool())
+                .await
+                .unwrap();
+            }
+
+            let report = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
+            assert_eq!(
+                report,
+                CleanupReport {
+                    settings_removed: expected_removed,
+                    ..Default::default()
+                }
+            );
+            assert_eq!(setting(&store, "provider_presets").await, None);
+            assert_eq!(
+                setting(&store, "llm_detailed_logging").await.as_deref(),
+                Some("true")
+            );
+            assert_eq!(preserved_table_counts(&store).await, preserved_before);
+            assert_eq!(calls_after(&store).await, ["kept-call"]);
+            assert_eq!(
+                store
+                    .load_checkpoint_messages(preserved_checkpoint)
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
+            let models = store.models().await.unwrap();
+            assert_eq!(models.len(), 1);
+            assert_eq!(models[0].model_hash, preserved_model.model_hash);
         }
     }
 

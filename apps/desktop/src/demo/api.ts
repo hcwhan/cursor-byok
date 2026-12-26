@@ -18,7 +18,6 @@ import type {
 
 import { fail, installRoutes, type DemoRoutes } from "./router.ts";
 import { callFlame, conversationCost, estimatedCost, responseChunks, snapshot } from "./diagnostics.ts";
-import { providerControls } from "./providerControls.ts";
 
 const FIXED_NOW = Date.now();
 
@@ -233,7 +232,6 @@ export function installDemoApi() {
     models.sort((a,b)=>a.sort_order-b.sort_order);
     return order;
   };
-  const controls = providerControls(allModels,reorder);
   const price = (c:LlmCall) => modelPriceMap.get(priceKey(c.provider_url,c.model_id));
   const cost = (id:string) => {
     const rows = calls.filter(c=>c.conversation_id===id);
@@ -249,7 +247,7 @@ export function installDemoApi() {
     return model;
   };
   installRoutes({
-    ...controls.routes, ...observability.routes,...desktop.routes,
+    ...observability.routes,...desktop.routes,
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
@@ -259,7 +257,14 @@ export function installDemoApi() {
     "PUT /models/:id": ({args:[id],body}) => setModel(body as ModelInput,models.find(m=>m.model_hash===id) ?? fail(404,t("暂无数据"))),
     "DELETE /models/:id": ({args:[id]}) => { const index=models.findIndex(m=>m.model_hash===id); if(index<0) fail(404,t("暂无数据")); models.splice(index,1); },
     "POST /models/discover": () => ({models:models.map(m=>m.model_id)}),
-    "POST /models/:hash/test/:test": () => controls.test(),
+    "POST /models/:hash/test/:test": () => ({
+      duration_ms: 1284,
+      first_valid_response_ms: 418,
+      output_tokens: 42,
+      tokens_per_second: 38.6,
+      tokens_estimated: false,
+      output: "Demo OK",
+    }),
     "DELETE /models/:hash/test/:test": () => undefined,
     "GET /llm-calls": ({query}) => filteredCalls(query),
     "GET /llm-calls/summary": ({query}) => callSummaryDemo(query),
@@ -275,7 +280,7 @@ export function installDemoApi() {
         })),redacted:true};
       return Response.json(pack,{headers:{"Content-Disposition":`attachment; filename="diagnostic-${id.replace(/[^\w-]/g,"_")}.json"`}});
     },
-    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.presets,{
+    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,{
       detailed_logging:observability.get().detailed},FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,

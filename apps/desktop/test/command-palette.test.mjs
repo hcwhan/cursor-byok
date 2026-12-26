@@ -16,7 +16,7 @@ test("arrow navigation wraps without selecting a nonexistent result", () => {
   assert.equal(moveSelection(0, 1, 0), -1);
 });
 
-test("commands run only on selection, omit the active preset, and preserve opaque search text in the URL", async () => {
+test("commands run only on selection and preserve opaque search text in the URL", async () => {
   globalThis.t = (s, p = {}) => s.replace(/\{(\w+)\}/g, (_, k) => p[k]);
   const log = [];
   const cmds = createCommands({
@@ -24,11 +24,6 @@ test("commands run only on selection, omit the active preset, and preserve opaqu
     refresh: async () => {
       log.push("refresh");
     },
-    activate: async (id) => {
-      log.push(id);
-    },
-    presets: [{ id: "a", name: "Active" }, { id: "b", name: "Backup" }],
-    activePreset: "a",
   });
   assert.deepEqual(log, []);
   assert.deepEqual(cmds.filter((c) => c.id.startsWith("/")).map((c) => c.id), [
@@ -39,11 +34,11 @@ test("commands run only on selection, omit the active preset, and preserve opaqu
     "/agent",
     "/settings",
   ]);
-  assert.ok(!cmds.some((c) => c.id === "preset:a"));
-  for (const id of ["/snapshot", "preset:b", "refresh"]) {
+  assert.deepEqual(cmds.map((c) => c.id), ["/", "/calls", "/snapshot", "/harness/cursor", "/agent", "/settings", "refresh"]);
+  for (const id of ["/snapshot", "refresh"]) {
     await cmds.find((c) => c.id === id).run();
   }
-  assert.deepEqual(log, ["/snapshot", "b", "refresh"]);
+  assert.deepEqual(log, ["/snapshot", "refresh"]);
   const url = new URL(callsLocation("图 & #", "a/b?"), "http://localhost");
   assert.equal(url.pathname, "/calls");
   assert.equal(url.searchParams.get("q"), "图 & #");

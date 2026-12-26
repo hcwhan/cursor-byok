@@ -34,20 +34,6 @@ export interface CallFlame {
   phases: FlamePhase[];
   chunks: FlameChunk[];
 }
-export interface PresetInput {
-  name: string;
-  note?: string;
-  model_hashes: string[];
-}
-export interface ProviderPreset extends PresetInput {
-  id: string;
-  note: string;
-  updated_at_ms: number;
-}
-export interface Presets {
-  active_preset_id: string | null;
-  presets: ProviderPreset[];
-}
 export interface CostCall {
   call_id: string;
   run_id: string | null;
@@ -128,5 +114,4 @@ export interface Snapshot {
   gates: {
     detailed_logging: boolean;
   };
-  presets: { active_preset_id: string | null; total: number };
 }

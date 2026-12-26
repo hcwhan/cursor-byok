@@ -5,7 +5,6 @@ mod harness;
 mod model_prices;
 mod models;
 mod overview;
-mod presets;
 mod service;
 mod settings;
 mod snapshot;
@@ -134,18 +133,6 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/models/order", put(models::reorder))
         .route("/__byok-api__/api/overview", get(overview::get))
         .route("/__byok-api__/api/snapshot", get(snapshot::get))
-        .route(
-            "/__byok-api__/api/provider/presets",
-            get(presets::list).post(presets::create),
-        )
-        .route(
-            "/__byok-api__/api/provider/presets/{id}",
-            put(presets::update).delete(presets::remove),
-        )
-        .route(
-            "/__byok-api__/api/provider/presets/{id}/activate",
-            post(presets::activate),
-        )
         .route(
             "/__byok-api__/api/llm-calls/{call_id}/flame",
             get(diagnostics::flame),

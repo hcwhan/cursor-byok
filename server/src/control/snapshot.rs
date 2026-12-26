@@ -32,11 +32,8 @@ impl ControlService {
         let mut activity = Store::snapshot_activity(&mut tx, now).await?;
         tx.commit().await?;
 
-        let (presets, detailed_logging, mut secrets) = tokio::try_join!(
-            self.provider_presets(),
-            self.store.detailed_logging(),
-            self.diagnostic_secrets(),
-        )?;
+        let (detailed_logging, mut secrets) =
+            tokio::try_join!(self.store.detailed_logging(), self.diagnostic_secrets(),)?;
         // Old detailed logs can contain keys that are no longer configured.
         for error in &activity.top_errors_24h {
             if let Some(headers) = &error.headers_json {
@@ -89,10 +86,6 @@ impl ControlService {
             "activity": activity,
             "gates": {
                 "detailed_logging": detailed_logging,
-            },
-            "presets": {
-                "active_preset_id": presets.active_preset_id,
-                "total": presets.presets.len(),
             },
         }))
     }

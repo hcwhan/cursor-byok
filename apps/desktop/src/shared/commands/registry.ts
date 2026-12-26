@@ -35,9 +35,6 @@ export function moveSelection(index: number, direction: 1 | -1, count: number) {
 type CommandContext = {
   navigate: (to: string) => void;
   refresh: () => Promise<void>;
-  activate: (id: string) => Promise<void>;
-  presets: { id: string; name: string }[];
-  activePreset: string | null;
 };
 export function callsLocation(q: string, call?: string) {
   const params = new URLSearchParams({ q });
@@ -56,11 +53,5 @@ export function createCommands(ctx: CommandContext): Command[] {
   return [
     ...pages.map(([path, label, keywords]) => ({ id: path, label, keywords, run: () => ctx.navigate(path) })),
     { id: "refresh", label: t("刷新总览"), keywords: "refresh overview", run: ctx.refresh },
-    ...ctx.presets.filter((p) => p.id !== ctx.activePreset).map((p) => ({
-      id: "preset:" + p.id,
-      label: t("激活预设：{name}", { name: p.name }),
-      keywords: "activate preset " + p.name,
-      run: () => ctx.activate(p.id),
-    })),
   ];
 }

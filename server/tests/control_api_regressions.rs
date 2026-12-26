@@ -204,3 +204,58 @@ async fn the_control_api_never_serves_promotions_or_contacts_the_ad_service() {
         .unwrap();
     assert_eq!(dismissal.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn provider_preset_routes_are_not_served_by_the_control_api() {
+    let (router, _, _directory) = setup().await;
+    for (method, path) in [
+        ("GET", "/__byok-api__/api/provider/presets"),
+        ("POST", "/__byok-api__/api/provider/presets"),
+        ("PUT", "/__byok-api__/api/provider/presets/preset-id"),
+        ("DELETE", "/__byok-api__/api/provider/presets/preset-id"),
+        (
+            "POST",
+            "/__byok-api__/api/provider/presets/preset-id/activate",
+        ),
+    ] {
+        let (status, body) = send(router.clone(), method, path, json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn the_operational_snapshot_no_longer_reports_presets() {
+    let (router, _, _directory) = setup().await;
+    let (status, body) = send(router, "GET", "/__byok-api__/api/snapshot", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let snapshot: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        snapshot.get("presets").is_none(),
+        "snapshot still reports retired presets: {body}"
+    );
+    let mut keys: Vec<&str> = snapshot
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "activity",
+            "gates",
+            "generated_at_ms",
+            "providers",
+            "service",
+            "version"
+        ],
+        "snapshot reports retired or unexpected top-level fields: {body}"
+    );
+    assert_eq!(
+        snapshot["gates"],
+        json!({"detailed_logging": false}),
+        "snapshot reports retired or unexpected gates: {body}"
+    );
+    assert_eq!(snapshot["providers"].as_array().unwrap().len(), 1);
+}

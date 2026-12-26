@@ -15,16 +15,16 @@ test("opaque ids stay in one segment and requests keep the local origin and abor
   });
   const signal = new AbortController().signal;
   await api.flame("a/b?#", signal);
-  await api.updatePreset("a/b?#", { name: "QA", model_hashes: ["m1"] });
-  await api.deletePreset("a/b");
+  await api.updateModel("a/b?#", { display_name: "QA" });
+  await api.deleteModel("a/b");
   assert.deepEqual(calls.map(([p, i]) => [p, i.method ?? "GET"]), [
     ["/__byok-api__/api/llm-calls/a%2Fb%3F%23/flame", "GET"],
-    ["/__byok-api__/api/provider/presets/a%2Fb%3F%23", "PUT"],
-    ["/__byok-api__/api/provider/presets/a%2Fb", "DELETE"],
+    ["/__byok-api__/api/models/a%2Fb%3F%23", "PUT"],
+    ["/__byok-api__/api/models/a%2Fb", "DELETE"],
   ]);
   assert.equal(calls[0][1].signal, signal);
   assert.equal(new Headers(calls[1][1].headers).get("content-type"), "application/json");
-  assert.deepEqual(JSON.parse(calls[1][1].body), { name: "QA", model_hashes: ["m1"] });
+  assert.deepEqual(JSON.parse(calls[1][1].body), { display_name: "QA" });
 });
 
 function demo(t) {
@@ -38,20 +38,18 @@ function demo(t) {
   installDemoApi();
 }
 
-test("demo presets reorder only selected models and the snapshot still loads", async (t) => {
+test("demo model reordering moves the selected models first and the snapshot still loads", async (t) => {
   demo(t);
   const models = await api.models();
   const hashes = [models[2].model_hash, models[0].model_hash];
-  const { preset } = await api.createPreset({ name: "QA", note: "smoke", model_hashes: hashes });
-  await api.updatePreset(preset.id, { name: "QA 2", model_hashes: hashes });
-  assert.equal((await api.activatePreset(preset.id)).active_preset_id, preset.id);
+  await api.reorderModels(hashes);
   assert.deepEqual((await api.models()).map((m) => m.model_hash), [
     ...hashes,
     ...models.map((m) => m.model_hash).filter((h) => !hashes.includes(h)),
   ]);
-  assert.equal((await api.snapshot()).providers.length, models.length);
-  await api.deletePreset(preset.id);
-  assert.equal((await api.presets()).active_preset_id, null);
+  const snapshot = await api.snapshot();
+  assert.equal(snapshot.providers.length, models.length);
+  assert.equal("presets" in snapshot, false);
 });
 
 test("filtered demo calls provide timed phases with or without chunks and a redacted per-chat download", async (t) => {
@@ -107,25 +105,10 @@ test("the demo pack reconciles mixed currencies and never includes another conve
     detail.response_chunks.map((c) => [c.seq, c.received_offset_ms, c.byte_count]),
   );
 });
-test("demo preset selection survives a reload and connectivity testing keeps working", async (t) => {
-  const values = new Map();
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: { getItem: (k) => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) },
-  });
-  t.after(() => {
-    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
-    else delete globalThis.localStorage;
-  });
+test("demo connectivity testing returns the canned success result", async (t) => {
   demo(t);
   const models = await api.models();
-  const { preset } = await api.createPreset({ name: "persisted", model_hashes: [models[4].model_hash] });
-  await api.activatePreset(preset.id);
   assert.equal((await api.testModel(models[4].model_hash, "probe")).output, "Demo OK");
-  installDemoApi();
-  assert.equal((await api.presets()).active_preset_id, preset.id);
-  assert.equal((await api.models())[0].model_hash, models[4].model_hash);
 });
 
 test("a demo management request can never fall through to another service origin", async (t) => {
@@ -139,7 +122,7 @@ test("a demo management request can never fall through to another service origin
     globalThis.fetch = original;
   });
   installDemoApi();
-  const response = await globalThis.fetch("https://other.example.invalid/__byok-api__/api/provider/presets");
+  const response = await globalThis.fetch("https://other.example.invalid/__byok-api__/api/models");
   assert.equal(network, 0);
   assert.equal(response.status, 403);
 });

@@ -185,7 +185,7 @@ export function SnapshotPage() {
             },
             {
               key: "gates",
-              estimatedHeight: 255,
+              estimatedHeight: 155,
               content: (
                 <Card className={ui.panel}>
                   <Table
@@ -202,12 +202,6 @@ export function SnapshotPage() {
                       },
                     ]}
                   />
-                  <p className={ui.caption}>
-                    {t("预设：{count} 个 · 当前：{active}", {
-                      count: data.presets.total,
-                      active: data.presets.active_preset_id ?? t("未激活"),
-                    })}
-                  </p>
                 </Card>
               ),
             },

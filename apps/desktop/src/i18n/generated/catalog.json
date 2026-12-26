@@ -12,21 +12,6 @@
         }
       ]
     },
-    "00582527074afee7": {
-      "source": "预设：{count} 个 · 当前：{active}",
-      "kind": "template",
-      "placeholders": [
-        "count",
-        "active"
-      ],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 206,
-          "column": 22
-        }
-      ]
-    },
     "0164f80178a2f12a": {
       "source": "全部模型",
       "kind": "text",
@@ -98,7 +83,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 327,
+          "line": 326,
           "column": 89
         },
         {
@@ -125,11 +110,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 177,
-          "column": 26
-        },
         {
           "file": "features/models/ProviderPage.tsx",
           "line": 88,
@@ -196,7 +176,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 177,
+          "line": 176,
           "column": 27
         }
       ]
@@ -222,18 +202,6 @@
           "file": "features/calls/CallTimeline.tsx",
           "line": 169,
           "column": 24
-        }
-      ]
-    },
-    "06fc7db5555e8444": {
-      "source": "预设不存在",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/providerControls.ts",
-          "line": 50,
-          "column": 86
         }
       ]
     },
@@ -291,7 +259,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 446,
+          "line": 444,
           "column": 73
         }
       ]
@@ -358,7 +326,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 457,
+          "line": 455,
           "column": 89
         }
       ]
@@ -623,7 +591,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 456,
+          "line": 454,
           "column": 36
         }
       ]
@@ -635,7 +603,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 332,
+          "line": 331,
           "column": 192
         }
       ]
@@ -756,12 +724,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 383,
+          "line": 381,
           "column": 18
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 399,
+          "line": 397,
           "column": 74
         }
       ]
@@ -802,7 +770,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 58,
+          "line": 57,
           "column": 50
         }
       ]
@@ -878,12 +846,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 412,
+          "line": 410,
           "column": 45
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 415,
+          "line": 413,
           "column": 42
         }
       ]
@@ -958,7 +926,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 420,
+          "line": 418,
           "column": 52
         }
       ]
@@ -1117,7 +1085,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 405,
+          "line": 403,
           "column": 77
         }
       ]
@@ -1193,18 +1161,6 @@
         }
       ]
     },
-    "2091c128ad9bbee4": {
-      "source": "尚无预设，可新建一个常用模型组合",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 146,
-          "column": 22
-        }
-      ]
-    },
     "20e14248fd4fb981": {
       "source": "{label} 必须是大于 0 的整数",
       "kind": "template",
@@ -1214,7 +1170,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 450,
+          "line": 448,
           "column": 89
         }
       ]
@@ -1386,18 +1342,6 @@
         }
       ]
     },
-    "28786d90697520ac": {
-      "source": "删除预设",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 48,
-          "column": 23
-        }
-      ]
-    },
     "287f6936cb8e71d9": {
       "source": "数据库已压缩：{before} MB → {after} MB",
       "kind": "template",
@@ -1489,7 +1433,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 449,
+          "line": 447,
           "column": 186
         }
       ]
@@ -1518,12 +1462,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 389,
+          "line": 387,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 420,
+          "line": 418,
           "column": 76
         },
         {
@@ -1637,7 +1581,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 463,
+          "line": 461,
           "column": 70
         }
       ]
@@ -1673,18 +1617,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 420,
+          "line": 418,
           "column": 99
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 52,
-          "column": 29
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 186,
-          "column": 26
         },
         {
           "file": "features/models/ProviderPage.tsx",
@@ -1753,12 +1687,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 413,
+          "line": 411,
           "column": 35
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 416,
+          "line": 414,
           "column": 41
         }
       ]
@@ -1875,7 +1809,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 448,
+          "line": 446,
           "column": 137
         }
       ]
@@ -2123,20 +2057,6 @@
         }
       ]
     },
-    "3f6352e7ae3744bd": {
-      "source": "下移 {model}",
-      "kind": "template",
-      "placeholders": [
-        "model"
-      ],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 120,
-          "column": 41
-        }
-      ]
-    },
     "3f6c25aa329163a4": {
       "source": "原接口路径会追加到此服务地址。",
       "kind": "text",
@@ -2156,7 +2076,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 332,
+          "line": 331,
           "column": 178
         }
       ]
@@ -2173,13 +2093,8 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 404,
+          "line": 402,
           "column": 80
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 49,
-          "column": 47
         },
         {
           "file": "features/models/StaleDaemonPrompt.tsx",
@@ -2193,7 +2108,7 @@
         },
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 119,
+          "line": 111,
           "column": 111
         }
       ]
@@ -2275,7 +2190,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 123,
+          "line": 115,
           "column": 23
         }
       ]
@@ -2289,7 +2204,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 186,
+          "line": 185,
           "column": 27
         }
       ]
@@ -2421,12 +2336,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 259,
+          "line": 257,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 260,
+          "line": 258,
           "column": 119
         },
         {
@@ -2448,7 +2363,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 449,
+          "line": 447,
           "column": 34
         }
       ]
@@ -2460,7 +2375,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 399,
+          "line": 397,
           "column": 703
         },
         {
@@ -2496,7 +2411,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 85,
+          "line": 77,
           "column": 42
         }
       ]
@@ -2530,7 +2445,7 @@
         },
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 119,
+          "line": 111,
           "column": 58
         }
       ]
@@ -2544,18 +2459,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 213,
           "column": 41
-        }
-      ]
-    },
-    "4e32d8dbf1bef946": {
-      "source": "编辑预设",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 48,
-          "column": 55
         }
       ]
     },
@@ -2643,18 +2546,6 @@
         }
       ]
     },
-    "516a6a6359f718ed": {
-      "source": "选择要添加的模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 88,
-          "column": 39
-        }
-      ]
-    },
     "51bf423039a41d23": {
       "source": "剖析会话 {id}",
       "kind": "template",
@@ -2690,7 +2581,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 223,
+          "line": 222,
           "column": 13
         }
       ]
@@ -2731,7 +2622,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 342,
+          "line": 340,
           "column": 70
         },
         {
@@ -2796,7 +2687,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 281,
+          "line": 280,
           "column": 47
         }
       ]
@@ -2854,7 +2745,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 158,
+          "line": 150,
           "column": 33
         }
       ]
@@ -2866,7 +2757,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 333,
+          "line": 332,
           "column": 102
         }
       ]
@@ -2888,20 +2779,8 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 449,
+          "line": 447,
           "column": 83
-        }
-      ]
-    },
-    "572cf45ba43634b3": {
-      "source": "返回",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 49,
-          "column": 37
         }
       ]
     },
@@ -3047,23 +2926,6 @@
         }
       ]
     },
-    "5fe110aa6d1dca31": {
-      "source": "预设名称",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 77,
-          "column": 35
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 149,
-          "column": 26
-        }
-      ]
-    },
     "601aa601c8cfc17f": {
       "source": "请求头 {count}",
       "kind": "template",
@@ -3119,18 +2981,6 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 113,
           "column": 56
-        }
-      ]
-    },
-    "6135d4159e892541": {
-      "source": "移除",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 130,
-          "column": 30
         }
       ]
     },
@@ -3223,7 +3073,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 468,
+          "line": 463,
           "column": 43
         }
       ]
@@ -3314,7 +3164,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 58,
+          "line": 55,
           "column": 29
         }
       ]
@@ -3384,7 +3234,7 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 54,
+          "line": 51,
           "column": 19
         },
         {
@@ -3517,7 +3367,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 182,
+          "line": 174,
           "column": 33
         }
       ]
@@ -3570,20 +3420,6 @@
         }
       ]
     },
-    "72b82450bb6fd0c2": {
-      "source": "上移 {model}",
-      "kind": "template",
-      "placeholders": [
-        "model"
-      ],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 113,
-          "column": 41
-        }
-      ]
-    },
     "72fa94fb9099d00b": {
       "source": "采集于 {time}",
       "kind": "template",
@@ -3615,11 +3451,6 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "demo/providerControls.ts",
-          "line": 82,
-          "column": 46
-        },
         {
           "file": "shared/store/appStore.ts",
           "line": 161,
@@ -3699,7 +3530,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
+          "line": 386,
           "column": 14
         }
       ]
@@ -3800,7 +3631,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 464,
+          "line": 459,
           "column": 43
         }
       ]
@@ -3814,18 +3645,6 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 69,
           "column": 55
-        }
-      ]
-    },
-    "7a8417a80bb51913": {
-      "source": "请填写名称并选择有效模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/providerControls.ts",
-          "line": 56,
-          "column": 17
         }
       ]
     },
@@ -3894,7 +3713,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 444,
+          "line": 442,
           "column": 67
         }
       ]
@@ -3969,7 +3788,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 409,
+          "line": 407,
           "column": 45
         }
       ]
@@ -4022,7 +3841,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 397,
+          "line": 395,
           "column": 11
         }
       ]
@@ -4039,7 +3858,7 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 51,
+          "line": 48,
           "column": 19
         },
         {
@@ -4059,7 +3878,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 221,
+          "line": 220,
           "column": 11
         }
       ]
@@ -4110,20 +3929,6 @@
         }
       ]
     },
-    "84b437d8fe49b662": {
-      "source": "删除预设「{name}」？模型配置不会被删除。",
-      "kind": "template",
-      "placeholders": [
-        "name"
-      ],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 73,
-          "column": 23
-        }
-      ]
-    },
     "851634508b931f20": {
       "source": "SSH 主机直通",
       "kind": "text",
@@ -4148,18 +3953,6 @@
         }
       ]
     },
-    "852d54c38632ca3e": {
-      "source": "尚未选择模型",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 102,
-          "column": 24
-        }
-      ]
-    },
     "8532a0fa68dbcd90": {
       "source": "Agent 设置",
       "kind": "text",
@@ -4172,7 +3965,7 @@
         },
         {
           "file": "shared/commands/registry.ts",
-          "line": 53,
+          "line": 50,
           "column": 16
         },
         {
@@ -4322,20 +4115,6 @@
         }
       ]
     },
-    "8b90c54a5bef7961": {
-      "source": "激活预设：{name}",
-      "kind": "template",
-      "placeholders": [
-        "name"
-      ],
-      "refs": [
-        {
-          "file": "shared/commands/registry.ts",
-          "line": 61,
-          "column": 14
-        }
-      ]
-    },
     "8be184e80f615141": {
       "source": "Grok Build 使用的本地代理端口；填写 0 时启动时随机选择。",
       "kind": "text",
@@ -4396,18 +4175,6 @@
         }
       ]
     },
-    "8f3c822f08add583": {
-      "source": "已激活",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 154,
-          "column": 95
-        }
-      ]
-    },
     "8f6f8d979c981ced": {
       "source": "已复制",
       "kind": "text",
@@ -4429,7 +4196,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 464,
+          "line": 462,
           "column": 87
         }
       ]
@@ -4453,7 +4220,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 49,
+          "line": 46,
           "column": 11
         },
         {
@@ -4472,18 +4239,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 193,
           "column": 7
-        }
-      ]
-    },
-    "9249ca6c2aab5506": {
-      "source": "顺序",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 104,
-          "column": 28
         }
       ]
     },
@@ -4511,7 +4266,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 342,
+          "line": 340,
           "column": 81
         },
         {
@@ -4540,7 +4295,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 420,
+          "line": 418,
           "column": 250
         }
       ]
@@ -4901,7 +4656,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 232,
+          "line": 231,
           "column": 22
         }
       ]
@@ -4978,18 +4733,13 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 399,
+          "line": 397,
           "column": 432
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 407,
+          "line": 405,
           "column": 194
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 52,
-          "column": 39
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
@@ -5083,12 +4833,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 240,
+          "line": 238,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 243,
+          "line": 241,
           "column": 77
         },
         {
@@ -5119,25 +4869,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 160,
+          "line": 159,
           "column": 15
-        }
-      ]
-    },
-    "a61bc16ca0f60769": {
-      "source": "新建预设",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 48,
-          "column": 67
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 67,
-          "column": 12
         }
       ]
     },
@@ -5177,12 +4910,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 381,
+          "line": 379,
           "column": 96
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 407,
+          "line": 405,
           "column": 49
         }
       ]
@@ -5194,7 +4927,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 399,
+          "line": 397,
           "column": 715
         }
       ]
@@ -5329,7 +5062,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 149,
+          "line": 141,
           "column": 53
         }
       ]
@@ -5353,7 +5086,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 56,
+          "line": 55,
           "column": 43
         }
       ]
@@ -5454,23 +5187,6 @@
           "file": "features/calls/tokenParts.ts",
           "line": 57,
           "column": 66
-        }
-      ]
-    },
-    "addcf9a1b4d977b0": {
-      "source": "模型顺序",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 99,
-          "column": 24
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 158,
-          "column": 26
         }
       ]
     },
@@ -5672,28 +5388,6 @@
         }
       ]
     },
-    "b60b1536e0249d9a": {
-      "source": "供应商预设",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 48,
-          "column": 80
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 143,
-          "column": 22
-        },
-        {
-          "file": "features/models/ProviderWorkbench.tsx",
-          "line": 29,
-          "column": 12
-        }
-      ]
-    },
     "b611f111a5991677": {
       "source": "总耗时 P50 {time}",
       "kind": "template",
@@ -5815,7 +5509,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 404,
+          "line": 402,
           "column": 103
         }
       ]
@@ -5895,7 +5589,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 224,
+          "line": 223,
           "column": 13
         }
       ]
@@ -6215,18 +5909,6 @@
         }
       ]
     },
-    "c717eb5828517d3c": {
-      "source": "激活后，所选模型按此顺序置顶，其余模型保持原顺序。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 97,
-          "column": 42
-        }
-      ]
-    },
     "c734a04d5704da5b": {
       "source": "工具名称",
       "kind": "text",
@@ -6258,7 +5940,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 399,
+          "line": 397,
           "column": 62
         }
       ]
@@ -6333,11 +6015,6 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 123,
           "column": 77
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 105,
-          "column": 28
         }
       ]
     },
@@ -6418,7 +6095,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 409,
+          "line": 407,
           "column": 27
         }
       ]
@@ -6613,7 +6290,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 412,
+          "line": 410,
           "column": 27
         }
       ]
@@ -6640,7 +6317,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 399,
+          "line": 397,
           "column": 675
         },
         {
@@ -6828,7 +6505,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 405,
+          "line": 403,
           "column": 47
         }
       ]
@@ -6859,11 +6536,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 160,
           "column": 54
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 80,
-          "column": 35
         }
       ]
     },
@@ -6915,7 +6587,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 56,
+          "line": 55,
           "column": 66
         }
       ]
@@ -6929,18 +6601,6 @@
           "file": "features/calls/CallFiltersDialog.tsx",
           "line": 29,
           "column": 18
-        }
-      ]
-    },
-    "dd1286c29e9b158b": {
-      "source": "激活",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 171,
-          "column": 26
         }
       ]
     },
@@ -7023,18 +6683,6 @@
           "file": "features/calls/ConversationCostPanel.tsx",
           "line": 58,
           "column": 19
-        }
-      ]
-    },
-    "de8e2bfc9fedfef9": {
-      "source": "已激活预设",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shared/ui/CommandPalette.tsx",
-          "line": 79,
-          "column": 16
         }
       ]
     },
@@ -7203,7 +6851,7 @@
       "refs": [
         {
           "file": "shared/commands/registry.ts",
-          "line": 50,
+          "line": 47,
           "column": 16
         },
         {
@@ -7220,7 +6868,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 129,
+          "line": 121,
           "column": 24
         }
       ]
@@ -7249,7 +6897,7 @@
       "refs": [
         {
           "file": "shared/ui/CommandPalette.tsx",
-          "line": 184,
+          "line": 176,
           "column": 41
         }
       ]
@@ -7343,7 +6991,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 365,
+          "line": 363,
           "column": 62
         }
       ]
@@ -7449,7 +7097,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 58,
+          "line": 57,
           "column": 75
         }
       ]
@@ -7526,23 +7174,6 @@
         }
       ]
     },
-    "ed31fbb483ee1b0a": {
-      "source": "操作",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 107,
-          "column": 28
-        },
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 160,
-          "column": 26
-        }
-      ]
-    },
     "edc70de18c6da1a6": {
       "source": "安装本地 CA",
       "kind": "text",
@@ -7550,7 +7181,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 404,
+          "line": 402,
           "column": 53
         }
       ]
@@ -7662,12 +7293,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 357,
+          "line": 355,
           "column": 48
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 360,
           "column": 22
         }
       ]
@@ -7917,18 +7548,6 @@
         }
       ]
     },
-    "fb7ff4a611a21e58": {
-      "source": "添加到预设",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/PresetsPanel.tsx",
-          "line": 85,
-          "column": 28
-        }
-      ]
-    },
     "fbe8778fa8b9bab5": {
       "source": "需要先初始化本地 CA",
       "kind": "text",
@@ -7963,7 +7582,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 390,
+          "line": 388,
           "column": 21
         }
       ]
@@ -7975,7 +7594,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 376,
+          "line": 374,
           "column": 18
         },
         {
@@ -8006,18 +7625,6 @@
           "file": "features/calls/CallFiltersDialog.tsx",
           "line": 28,
           "column": 29
-        }
-      ]
-    },
-    "fdc1183b68106c4e": {
-      "source": "未激活",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 208,
-          "column": 64
         }
       ]
     },

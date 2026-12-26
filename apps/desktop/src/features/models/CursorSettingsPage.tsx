@@ -8,7 +8,6 @@ import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelT
 import { manualProviders, mergeOrder, type ManualProvider } from "./cursorProviders";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
-import { ProviderWorkbench } from "./ProviderWorkbench";
 import { ProviderList, protocolLabel } from "./ProviderList";
 import { ProviderPage } from "./ProviderPage";
 import { ProviderIcon, ProviderTitle } from "./ProviderParts";
@@ -335,7 +334,6 @@ export function CursorSettingsPage() {
   </TooltipTrigger>;
 
   return <>
-    <ProviderWorkbench models={models}/>
     <PageActions position="left">
       <div className={styles.takeoverActions}>
         <span className={styles.switchGroup}>

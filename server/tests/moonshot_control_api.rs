@@ -161,108 +161,10 @@ async fn every_new_method_is_protected_by_the_same_origin_gate() {
         (Method::GET, "/llm-calls/call/flame"),
         (Method::GET, "/conversations/conv/cost"),
         (Method::GET, "/conversations/conv/diagnostic-pack"),
-        (Method::GET, "/provider/presets"),
-        (Method::POST, "/provider/presets"),
-        (Method::PUT, "/provider/presets/id"),
-        (Method::DELETE, "/provider/presets/id"),
-        (Method::POST, "/provider/presets/id/activate"),
     ] {
         let response = send(&fixture.router, method, path, None, true).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
     }
-}
-
-#[tokio::test]
-async fn activating_a_preset_moves_its_models_first_and_persists_the_selection() {
-    if !run_in_isolated_home(
-        "activating_a_preset_moves_its_models_first_and_persists_the_selection",
-    ) {
-        return;
-    }
-    let Fixture {
-        _directory,
-        store,
-        router: api,
-        ..
-    } = Fixture::new().await;
-    let a = model(&store, "A").await;
-    let b = model(&store, "B").await;
-    let c = model(&store, "C").await;
-    let path = "/provider/presets";
-    let original = store
-        .models()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|m| m.model_hash)
-        .collect::<Vec<_>>();
-    let initial = request(&api, Method::GET, path, None).await;
-    assert_eq!(initial, json!({"presets":[],"active_preset_id":null}));
-    let created = request(
-        &api,
-        Method::POST,
-        path,
-        Some(json!({
-            "name": "Quick", "model_hashes": [c.model_hash]
-        })),
-    )
-    .await;
-    let id = created["preset"]["id"].as_str().unwrap();
-    let item = format!("{path}/{id}");
-    let edited = request(&api, Method::PUT, &item, Some(json!({
-        "name": "Quick and Deep", "note": "fixture", "model_hashes": [b.model_hash, c.model_hash]
-    }))).await;
-    assert_eq!(edited["preset"]["note"], "fixture");
-    let activated = request(&api, Method::POST, &format!("{item}/activate"), None).await;
-    assert_eq!(activated["active_preset_id"], id);
-    let expected = vec![b.model_hash, c.model_hash, a.model_hash];
-    assert_ne!(original, expected);
-    assert_eq!(activated["applied_model_hashes"], json!(expected));
-    assert_eq!(
-        store
-            .models()
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|m| m.model_hash)
-            .collect::<Vec<_>>(),
-        expected
-    );
-
-    let restarted = self::router(&store);
-    assert_eq!(
-        request(&restarted, Method::GET, path, None).await["active_preset_id"],
-        id
-    );
-    let renamed = request(
-        &restarted,
-        Method::PUT,
-        &item,
-        Some(json!({
-            "name": "Renamed", "model_hashes": [&expected[0], &expected[1]]
-        })),
-    )
-    .await;
-    assert_eq!(renamed["active_preset_id"], id);
-    let edited_order = request(
-        &restarted,
-        Method::PUT,
-        &item,
-        Some(json!({
-            "name": "Renamed", "model_hashes": [&expected[1], &expected[0]]
-        })),
-    )
-    .await;
-    assert!(edited_order["active_preset_id"].is_null());
-    let applied = request(&restarted, Method::POST, &format!("{item}/activate"), None).await;
-    assert_eq!(
-        applied["applied_model_hashes"],
-        json!([&expected[1], &expected[0], &expected[2]])
-    );
-    assert_eq!(
-        request(&restarted, Method::DELETE, &item, None).await,
-        initial
-    );
 }
 
 async fn recorded_call(

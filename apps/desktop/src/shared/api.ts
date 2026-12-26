@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CommitPromptLocale, Locale } from "../i18n/runtime";
 
-import type { CallFlame, ConversationCost, DiagnosticPack, PresetInput, Presets, ProviderPreset, Snapshot } from "./moonshot";
+import type { CallFlame, ConversationCost, DiagnosticPack, Snapshot } from "./moonshot";
 export type * from "./moonshot";
 
 export type ModelType = "openai" | "anthropic";
@@ -434,11 +434,6 @@ export const api = {
   conversationCost: (id: string, signal?: AbortSignal) => request<ConversationCost>(`/conversations/${idPart(id)}/cost`, { signal }),
   diagnosticPack: (id: string, signal?: AbortSignal) => request<DiagnosticPack>(`/conversations/${idPart(id)}/diagnostic-pack`, { signal }),
   snapshot: (signal?: AbortSignal) => request<Snapshot>("/snapshot", { signal }),
-  presets: (signal?: AbortSignal) => request<Presets>("/provider/presets", { signal }),
-  createPreset: (input: PresetInput) => post<Presets & { preset: ProviderPreset }>("/provider/presets", input),
-  updatePreset: (id: string, input: PresetInput) => put<Presets & { preset: ProviderPreset }>(`/provider/presets/${idPart(id)}`, input),
-  deletePreset: (id: string) => del<Presets>(`/provider/presets/${idPart(id)}`),
-  activatePreset: (id: string) => post<Presets & { applied_model_hashes: string[] }>(`/provider/presets/${idPart(id)}/activate`),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => post<Model[]>("/models", { models }),
   reorderModels: (modelHashes: string[]) => put<Model[]>("/models/order", { model_hashes: modelHashes }),

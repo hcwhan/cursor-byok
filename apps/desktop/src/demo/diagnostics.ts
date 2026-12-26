@@ -1,5 +1,5 @@
 //! Derives flame, cost and snapshot fixtures from the same call records viewed on the Calls page.
-import type { CallFlame, ConversationCost, LlmCall, Model, ModelPrice, Presets, Snapshot } from "../shared/api";
+import type { CallFlame, ConversationCost, LlmCall, Model, ModelPrice, Snapshot } from "../shared/api";
 import { callTokens } from "../features/calls/callMetrics.ts";
 
 type Pricing = (call: LlmCall) => ModelPrice | undefined;
@@ -156,7 +156,6 @@ export function snapshot(
   now: number,
   models: Model[],
   calls: LlmCall[],
-  presets: Presets,
   gates: Snapshot["gates"],
   started: number,
 ): Snapshot {
@@ -203,6 +202,5 @@ export function snapshot(
       }),
     },
     gates,
-    presets: { active_preset_id: presets.active_preset_id, total: presets.presets.length },
   };
 }
