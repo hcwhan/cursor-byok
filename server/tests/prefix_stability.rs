@@ -280,12 +280,6 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         ],
         "9e4168ed044fbf81172caa58e4e7a07699db728dc242b6b4ebd3ddb5765b9abf",
     );
-    assert_mode(
-        &assets,
-        Mode::Minimal,
-        &["Shell"],
-        "9b3a9baf64b6e25ef8b98fc54cae03af6a598e907c08fb20d5dde0511b18a82f",
-    );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
         "b234fac6578a1dbe19940532818ca628982a2632eb90d26dac4382bb52bbd3be"

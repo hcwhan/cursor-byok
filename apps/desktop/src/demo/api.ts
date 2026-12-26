@@ -215,7 +215,6 @@ function callSummaryDemo(query: URLSearchParams) {
 
 export function installDemoApi() {
   const observability = setting("observability", { detailed:true });
-  const minimal = setting("minimal-mode", { enabled:false });
   const warmup = setting("cache-warmup", { enabled:false });
   const desktop = setting<DesktopSettings>("desktop", {silent_start:false,show_dock_icon:true,language:""});
   const commit = { mode:"model", model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
@@ -251,7 +250,7 @@ export function installDemoApi() {
     return model;
   };
   installRoutes({
-    ...controls.routes, ...observability.routes,...minimal.routes,...warmup.routes,...desktop.routes,
+    ...controls.routes, ...observability.routes,...warmup.routes,...desktop.routes,
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
@@ -278,8 +277,7 @@ export function installDemoApi() {
       return Response.json(pack,{headers:{"Content-Disposition":`attachment; filename="diagnostic-${id.replace(/[^\w-]/g,"_")}.json"`}});
     },
     "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,controls.rules().rules,controls.presets,{
-      detailed_logging:observability.get().detailed,cache_warmup:warmup.get().enabled,
-      minimal_mode:minimal.get().enabled},FIXED_NOW-26*3600000),
+      detailed_logging:observability.get().detailed,cache_warmup:warmup.get().enabled},FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,
     "POST /harness/cursor/ca/initialize": () => harnessStatus,

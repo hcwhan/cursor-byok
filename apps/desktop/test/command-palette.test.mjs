@@ -21,10 +21,6 @@ test("commands run only on selection, omit the active preset, and preserve opaqu
   const log = [];
   const cmds = createCommands({
     navigate: (p) => log.push(p),
-    minimal: false,
-    toggleMinimal: async () => {
-      log.push("minimal");
-    },
     refresh: async () => {
       log.push("refresh");
     },
@@ -47,10 +43,10 @@ test("commands run only on selection, omit the active preset, and preserve opaqu
     "/settings",
   ]);
   assert.ok(!cmds.some((c) => c.id === "preset:a"));
-  for (const id of ["/snapshot", "minimal", "preset:b", "clear-drills", "refresh"]) {
+  for (const id of ["/snapshot", "preset:b", "clear-drills", "refresh"]) {
     await cmds.find((c) => c.id === id).run();
   }
-  assert.deepEqual(log, ["/snapshot", "minimal", "b", "clear", "refresh"]);
+  assert.deepEqual(log, ["/snapshot", "b", "clear", "refresh"]);
   const url = new URL(callsLocation("图 & #", "a/b?"), "http://localhost");
   assert.equal(url.pathname, "/calls");
   assert.equal(url.searchParams.get("q"), "图 & #");

@@ -106,36 +106,6 @@ async fn management_model_responses_do_not_echo_saved_credentials() {
     );
 }
 
-#[tokio::test]
-async fn minimal_mode_defaults_off_and_survives_reopening_the_database() {
-    let (router, store, directory) = setup().await;
-    let path = "/__byok-api__/api/settings/minimal-mode";
-    for (method, request, expected) in [
-        ("GET", json!({}), false),
-        ("PUT", json!({"enabled": true}), true),
-        ("GET", json!({}), true),
-        ("PUT", json!({"enabled": false}), false),
-        ("GET", json!({}), false),
-        ("PUT", json!({"enabled": true}), true),
-    ] {
-        let (status, body) = send(router.clone(), method, path, request).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"enabled": expected})
-        );
-    }
-    drop(router);
-    store.pool().close().await;
-    let reopened = Store::connect(&format!(
-        "sqlite://{}",
-        directory.path().join("test.db").display()
-    ))
-    .await
-    .unwrap();
-    assert!(reopened.minimal_mode_enabled().await.unwrap());
-}
-
 async fn send(router: Router, method: &str, path: &str, body: Value) -> (StatusCode, String) {
     let request = Request::builder()
         .method(method)

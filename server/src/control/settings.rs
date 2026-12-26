@@ -88,13 +88,6 @@ pub struct CacheWarmupSettings {
 
 switch_routes!(get_cache_warmup, update_cache_warmup: CacheWarmupSettings, cache_warmup_enabled, set_cache_warmup_enabled);
 
-#[derive(Deserialize, Serialize)]
-pub struct MinimalModeSettings {
-    pub enabled: bool,
-}
-
-switch_routes!(get_minimal_mode, update_minimal_mode: MinimalModeSettings, minimal_mode_enabled, set_minimal_mode_enabled);
-
 pub async fn get_vision(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::VisionSettings>> {

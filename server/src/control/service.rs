@@ -591,8 +591,6 @@ impl ControlService {
         set_desktop_language(language: &str) -> Result<DesktopSettings> => set_desktop_language;
         local_run_settings() -> Result<crate::store::LocalRunSettings> => local_run_settings;
         set_local_run_settings(settings: crate::store::LocalRunSettings) -> Result<crate::store::LocalRunSettings> => set_local_run_settings;
-        minimal_mode_enabled() -> Result<bool> => minimal_mode_enabled;
-        set_minimal_mode_enabled(enabled: bool) -> Result<()> => set_minimal_mode_enabled;
         cache_warmup_enabled() -> Result<bool> => cache_warmup_enabled;
         set_cache_warmup_enabled(enabled: bool) -> Result<()> => set_cache_warmup_enabled;
         vision_settings() -> Result<crate::store::VisionSettings> => vision_settings;

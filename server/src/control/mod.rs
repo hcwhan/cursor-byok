@@ -129,10 +129,6 @@ pub fn api_router(service: ControlService) -> Router {
             get(settings::get_cache_warmup).put(settings::update_cache_warmup),
         )
         .route(
-            "/__byok-api__/api/settings/minimal-mode",
-            get(settings::get_minimal_mode).put(settings::update_minimal_mode),
-        )
-        .route(
             "/__byok-api__/api/settings/local-run",
             get(settings::get_local_run).put(settings::update_local_run),
         )

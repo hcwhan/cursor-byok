@@ -67,7 +67,6 @@ export function CommandPalette() {
 function PaletteDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate(), notify = useMessage(), revision = useOperatorRevision();
   const presets = useResource("command-presets", api.presets, revision);
-  const minimal = useResource("command-minimal", () => api.minimalModeSettings(), revision);
   const [input, setInput] = useState(""), [delayed, setDelayed] = useState("");
   const [index, setIndex] = useState(0), [busy, setBusy] = useState(false), pending = useRef(false);
   const list = useRef<VirtualListApi | null>(null), listId = useId();
@@ -80,17 +79,12 @@ function PaletteDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const commands: Command[] = filterCommands(
     createCommands({
       navigate,
-      minimal: minimal.data?.enabled ?? null,
       presets: presets.data?.presets ?? [],
       activePreset: presets.data?.active_preset_id ?? null,
       refresh: async () => {
         await appStore.refresh();
         refreshOperatorViews();
         if (appStore.getSnapshot().error) throw new Error(appStore.getSnapshot().error!);
-      },
-      toggleMinimal: async () => {
-        const saved = await publishOperatorChange(api.setMinimalMode(!minimal.data!.enabled));
-        notify(saved.enabled ? t("已开启极简模式") : t("已关闭极简模式"));
       },
       clearFaults: async () => {
         await publishOperatorChange(api.clearFaults());
@@ -201,7 +195,7 @@ function PaletteDialog({ id, onClose }: { id: string; onClose: () => void }) {
             )}
           </VirtualList>
         </div>
-        {(presets.error || minimal.error || (delayed === q && found.error)) && (
+        {(presets.error || (delayed === q && found.error)) && (
           <small role="status">{t("部分命令或搜索结果暂不可用")}</small>
         )}
         <small className={styles.hint}>{t("↑ ↓ 选择 · Enter 执行 · Esc 关闭")}</small>

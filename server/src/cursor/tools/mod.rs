@@ -120,13 +120,6 @@ impl ToolDispatcher {
                 dispatched.push(validation_failure(call, error.clone()));
                 continue;
             }
-            if context.minimal_mode && call.name != "Shell" {
-                dispatched.push(validation_failure(
-                    call,
-                    format!("{} is not available in Minimal Mode", call.name),
-                ));
-                continue;
-            }
             let edit_path = if dynamic_mcp.contains_key(&call.name) {
                 None
             } else {

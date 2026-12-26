@@ -145,7 +145,6 @@ export interface Snapshot {
   gates: {
     detailed_logging: boolean;
     cache_warmup: boolean;
-    minimal_mode: boolean;
   };
   presets: { active_preset_id: string | null; total: number };
 }

@@ -9,19 +9,11 @@ use crate::{model::ToolDefinition, Error, Result};
 
 #[derive(Deserialize)]
 struct Manifest {
-    tools: Vec<ManifestTool>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ManifestTool {
-    Name(String),
-    Variant { name: String, variant: String },
+    tools: Vec<String>,
 }
 
 pub(crate) struct ToolRegistry {
     tools: HashMap<String, ToolDefinition>,
-    variants: HashMap<String, ToolDefinition>,
 }
 
 impl ToolRegistry {
@@ -35,14 +27,7 @@ impl ToolRegistry {
             .map(parse_tool)
             .map(|result| result.map(|tool| (tool.name.clone(), tool)))
             .collect::<Result<HashMap<_, _>>>()?;
-        let variants = value
-            .get("variants")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flat_map(|variants| variants.iter())
-            .map(|(name, value)| parse_tool(value).map(|tool| (name.clone(), tool)))
-            .collect::<Result<HashMap<_, _>>>()?;
-        Ok(Self { tools, variants })
+        Ok(Self { tools })
     }
 
     pub(crate) fn select_json(&self, manifest: &str) -> Result<Vec<ToolDefinition>> {
@@ -50,19 +35,10 @@ impl ToolRegistry {
         manifest
             .tools
             .iter()
-            .map(|entry| match entry {
-                ManifestTool::Name(name) => self.tools.get(name).cloned().ok_or_else(|| {
+            .map(|name| {
+                self.tools.get(name).cloned().ok_or_else(|| {
                     Error::Config(format!("tool manifest references unknown schema: {name}"))
-                }),
-                ManifestTool::Variant { name, variant } => self
-                    .variants
-                    .get(&format!("{name}.{variant}"))
-                    .cloned()
-                    .ok_or_else(|| {
-                        Error::Config(format!(
-                            "tool manifest references unknown variant: {name}.{variant}"
-                        ))
-                    }),
+                })
             })
             .collect()
     }

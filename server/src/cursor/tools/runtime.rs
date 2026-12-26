@@ -68,7 +68,6 @@ pub struct ExecContext {
     pub workspace_location: WorkspaceLocation,
     pub admin_command_denylist: Vec<String>,
     pub mcp_routes: McpRoutes,
-    pub minimal_mode: bool,
 }
 
 pub type McpRoutes = HashMap<(String, String), McpRoute>;

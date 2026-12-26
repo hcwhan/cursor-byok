@@ -30,7 +30,6 @@ function gates(data: Snapshot) {
   return [
     [t("详细模式"), data.gates.detailed_logging],
     [t("缓存预热"), data.gates.cache_warmup],
-    [t("极简模式"), data.gates.minimal_mode],
   ] as const;
 }
 export function SnapshotPage() {

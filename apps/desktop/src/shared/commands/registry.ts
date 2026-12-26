@@ -34,8 +34,6 @@ export function moveSelection(index: number, direction: 1 | -1, count: number) {
 
 type CommandContext = {
   navigate: (to: string) => void;
-  minimal: boolean | null;
-  toggleMinimal: () => Promise<void>;
   refresh: () => Promise<void>;
   clearFaults: () => Promise<void>;
   activate: (id: string) => Promise<void>;
@@ -53,18 +51,12 @@ export function createCommands(ctx: CommandContext): Command[] {
     ["/calls", t("调用详细"), "calls traces"],
     ["/snapshot", t("态势快照"), "snapshot health"],
     ["/harness/cursor", "Grok Build", "grok build cursor models providers"],
-    ["/agent", t("Agent 设置"), "agent minimal local run"],
+    ["/agent", t("Agent 设置"), "agent local run"],
     ["/settings", t("系统设置"), "settings"],
   ];
   return [
     ...pages.map(([path, label, keywords]) => ({ id: path, label, keywords, run: () => ctx.navigate(path) })),
     { id: "refresh", label: t("刷新总览"), keywords: "refresh overview", run: ctx.refresh },
-    ...(ctx.minimal === null ? [] : [{
-      id: "minimal",
-      label: ctx.minimal ? t("关闭极简模式") : t("开启极简模式"),
-      keywords: "minimal mode",
-      run: ctx.toggleMinimal,
-    }]),
     { id: "clear-drills", label: t("清除全部演练"), keywords: "clear faults drills", run: ctx.clearFaults },
     ...ctx.presets.filter((p) => p.id !== ctx.activePreset).map((p) => ({
       id: "preset:" + p.id,

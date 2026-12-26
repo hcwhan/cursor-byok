@@ -18,6 +18,7 @@
   - 手机遥控（手机 App、浏览器遥控端、配对/中继/手机会话、桌面设备管理、Android 构建与 iroh 中继；保留 SSH 推理反向代理与 `remote-proxy`，共享库改为 `proxy-tunnel` 且只直连）
   - 代码检索优化与工作区扩展（代码检索优化开关、SemanticSearch 工具与索引/模型缓存、`semble-core`、`semantic-mcp`、BYOK Workspace Symbols 扩展及安装分发）
   - 通用插件系统（插件页、运行时、SDK、Worker、安装、OAuth、资源导入导出、模型接入与管理 API；保留 Cursor 自有插件接口）
+  - 极简模式（内部 Minimal 提示模式、极简提示词与运行时、`Shell.minimal` 工具变体、设置 API 与快照状态、桌面开关与命令；保留 `local_run`、Shell 工具与常规 Agent 模式）
 - 其它删除功能请逐项登记
 
 ## 仓库结构

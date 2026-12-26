@@ -162,44 +162,19 @@ pub(crate) async fn prepare(
     } else {
         mode_from_proto(mode_number)?
     };
-    let prior_prompt = base_messages
-        .as_deref()
-        .filter(|messages| !messages.is_empty())
-        .map(prompt_root)
-        .transpose()?;
-    let minimal_mode = mode == Mode::Agent
-        && match prior_prompt {
-            // Resume and compaction still belong to the previous run's prompt profile.
-            Some(prior) if !starts_turn || background_completion => {
-                prior == compiler.instructions(Mode::Minimal)
-            }
-            _ => store.minimal_mode_enabled().await?,
-        };
-    let checkpoint_mode = if minimal_mode { Mode::Minimal } else { mode };
-    let (dynamic, mcp_routes) = if minimal_mode {
-        request_context.mcp_meta_tool_options = None;
-        request_context.custom_subagents.clear();
-        (BTreeMap::new(), McpRoutes::new())
-    } else {
-        local_run::inject(&mut request_context);
-        (
-            context::dynamic_mcp(request, &request_context)?,
-            context::meta_mcp_routes(&request_context),
-        )
-    };
-    let subagent_model_overrides = if minimal_mode {
-        Vec::new()
-    } else {
-        model::overrides(request)?
-    };
-    let subagents_disabled = minimal_mode
-        || subagent_model_overrides
-            .first()
-            .is_some_and(|(_, selection)| {
-                matches!(selection, crate::model::SubagentModelOverride::Disabled)
-            });
+    local_run::inject(&mut request_context);
+    let (dynamic, mcp_routes) = (
+        context::dynamic_mcp(request, &request_context)?,
+        context::meta_mcp_routes(&request_context),
+    );
+    let subagent_model_overrides = model::overrides(request)?;
+    let subagents_disabled = subagent_model_overrides
+        .first()
+        .is_some_and(|(_, selection)| {
+            matches!(selection, crate::model::SubagentModelOverride::Disabled)
+        });
     let mut checkpoint_prompt = compiler.prompt_spec(
-        checkpoint_mode,
+        mode,
         &model,
         &dynamic
             .values()
@@ -271,7 +246,7 @@ pub(crate) async fn prepare(
             event_id = Some(
                 break_messages::user_event_id(
                     input_id,
-                    checkpoint_mode,
+                    mode,
                     user,
                     &request_context,
                     &action_context,
@@ -342,7 +317,7 @@ pub(crate) async fn prepare(
                     None => {
                         break_messages::compile(
                             event_id,
-                            checkpoint_mode,
+                            mode,
                             &user,
                             &request_context,
                             &action_context,
@@ -391,11 +366,7 @@ pub(crate) async fn prepare(
         };
         RunAction::Resume { pending_tool_round }
     };
-    let subagents = if minimal_mode {
-        Vec::new()
-    } else {
-        subagent_choices(store).await?
-    };
+    let subagents = subagent_choices(store).await?;
     let exec = exec_context(
         request,
         &request_context,
@@ -411,7 +382,6 @@ pub(crate) async fn prepare(
         )
         .await,
         mcp_routes,
-        minimal_mode,
     );
     Ok((
         PreparedRun {
@@ -454,30 +424,6 @@ fn runtime_message_text(message: &CanonicalMessage) -> Result<String> {
         ));
     };
     Ok(text.clone())
-}
-
-fn prompt_root(messages: &[CanonicalMessage]) -> Result<&str> {
-    let prompts = messages
-        .iter()
-        .filter(|message| message.role == Role::System && message.origin == Origin::Prompt)
-        .collect::<Vec<_>>();
-    let [prompt] = prompts.as_slice() else {
-        return Err(Error::Protocol(format!(
-            "Cursor history contains {} system prompt roots",
-            prompts.len()
-        )));
-    };
-    let MessageContent::Parts { parts } = &prompt.content else {
-        return Err(Error::Protocol(
-            "Cursor system prompt root is not textual content".into(),
-        ));
-    };
-    let [ContentPart::Text { text }] = parts.as_slice() else {
-        return Err(Error::Protocol(
-            "Cursor system prompt root is not one text part".into(),
-        ));
-    };
-    Ok(text)
 }
 
 fn execution_run_id(request_id: &str) -> RunId {
@@ -702,7 +648,6 @@ fn exec_context(
     subagent_choices: &[SubagentChoice],
     workspace_location: WorkspaceLocation,
     mcp_routes: McpRoutes,
-    minimal_mode: bool,
 ) -> ExecContext {
     let subagent_model = overrides.first().map(|(_, value)| match value {
         crate::model::SubagentModelOverride::Explicit(model) => {
@@ -730,7 +675,6 @@ fn exec_context(
         workspace_location,
         admin_command_denylist: request_context.admin_command_denylist.clone(),
         mcp_routes,
-        minimal_mode,
     }
 }
 

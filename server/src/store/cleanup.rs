@@ -24,6 +24,7 @@ const RETIRED_SETTING_KEYS: &[&str] = &[
     "remote_devices",
     "remote_relay",
     "semantic_search_enabled",
+    "minimal_mode",
 ];
 
 /// Model hash prefixes issued only by the retired channels.
@@ -675,6 +676,7 @@ mod tests {
                 json!({"proxy_port": 54321, "service_port": 54322, "inference_port": 3000}),
             ),
             ("semantic_search_enabled", json!(true)),
+            ("minimal_mode", json!(true)),
             (
                 "commit_settings",
                 json!({"mode": "model", "model_id": "magpie-AAAA", "prompt": "keep me", "prompt_locale": "zh-CN"}),
@@ -730,7 +732,7 @@ mod tests {
         assert_eq!(
             first,
             CleanupReport {
-                settings_removed: 10,
+                settings_removed: 11,
                 settings_reset: 3,
                 calls_removed: 4,
                 prices_removed: 0,
@@ -805,6 +807,78 @@ mod tests {
         let second = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
         assert_eq!(second, CleanupReport::default());
         assert_eq!(calls_after(&store).await, ["manual-call"]);
+    }
+
+    #[tokio::test]
+    async fn minimal_mode_setting_is_removed_on_startup_while_other_data_survives() {
+        let (database, store) = crate::store::testing::temp_store().await;
+        let preserved_checkpoint = seed_preserved_history(&store).await;
+        let kept = call(
+            "kept-call",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        store.start_llm_call(&kept).await.unwrap();
+        store
+            .record_llm_request(
+                &kept.call_id,
+                &json!({"authorization": "secret"}),
+                &json!({"messages": ["secret"]}),
+                true,
+            )
+            .await
+            .unwrap();
+        store
+            .record_llm_chunk(&kept.call_id, 0, 1, b"chunk", true)
+            .await
+            .unwrap();
+        let preserved_before = preserved_table_counts(&store).await;
+        let data_dir = database.path().join("managed");
+        fs::create_dir_all(data_dir.join("cache/web")).unwrap();
+        fs::write(data_dir.join("cache/web/entry"), b"kept").unwrap();
+
+        for (value, expected_report) in [(Some("true"), 1), (Some("false"), 1), (None, 0)] {
+            if let Some(value) = value {
+                sqlx::query(
+                    "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
+                     ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json",
+                )
+                .bind("minimal_mode")
+                .bind(value)
+                .execute(store.pool())
+                .await
+                .unwrap();
+                sqlx::query(
+                    "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
+                     ON CONFLICT(setting_key) DO NOTHING",
+                )
+                .bind("cache_warmup_enabled")
+                .bind("true")
+                .execute(store.pool())
+                .await
+                .unwrap();
+            }
+
+            let report = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
+            assert_eq!(report.settings_removed, expected_report);
+            assert_eq!(report.failures, 0);
+            assert_eq!(setting(&store, "minimal_mode").await, None);
+            assert_eq!(
+                setting(&store, "cache_warmup_enabled").await.as_deref(),
+                Some("true")
+            );
+            assert_eq!(preserved_table_counts(&store).await, preserved_before);
+            assert_eq!(calls_after(&store).await, ["kept-call"]);
+            assert_eq!(
+                store
+                    .load_checkpoint_messages(preserved_checkpoint)
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
+            assert_eq!(fs::read(data_dir.join("cache/web/entry")).unwrap(), b"kept");
+        }
     }
 
     async fn calls_after(store: &Store) -> Vec<String> {
@@ -1404,7 +1478,7 @@ mod tests {
             ("pi", "{}"),
             ("remote_enabled", "true"),
             ("remote_devices", "[]"),
-            ("minimal_mode", "true"),
+            ("cache_warmup_enabled", "true"),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
@@ -1433,7 +1507,7 @@ mod tests {
             assert_eq!(setting(&store, key).await, None, "{key} survived");
         }
         assert_eq!(
-            setting(&store, "minimal_mode").await.as_deref(),
+            setting(&store, "cache_warmup_enabled").await.as_deref(),
             Some("true")
         );
         assert!(blocked.is_dir());
@@ -1700,7 +1774,7 @@ mod tests {
                 "vision",
                 json!({"mode": "model", "model_id": "plugin:dev.example/codex/gpt-test"}),
             ),
-            ("minimal_mode", json!(true)),
+            ("cache_warmup_enabled", json!(true)),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)",
@@ -1835,7 +1909,7 @@ mod tests {
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision, json!({"mode": "cursor"}));
         assert_eq!(
-            setting(&store, "minimal_mode").await.as_deref(),
+            setting(&store, "cache_warmup_enabled").await.as_deref(),
             Some("true")
         );
 
@@ -1884,7 +1958,7 @@ mod tests {
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision_after, vision);
         assert_eq!(
-            setting(&store, "minimal_mode").await.as_deref(),
+            setting(&store, "cache_warmup_enabled").await.as_deref(),
             Some("true")
         );
         assert!(!plugins.exists());
