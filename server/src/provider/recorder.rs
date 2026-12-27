@@ -467,8 +467,8 @@ mod tests {
         ))
         .await
         .unwrap();
-        assert_eq!(db.recover_interrupted_runs().await.unwrap(), (0, 1));
-        assert_eq!(db.recover_interrupted_runs().await.unwrap(), (0, 0));
+        assert_eq!(db.recover_interrupted_runs().await.unwrap(), (0, 1, 0));
+        assert_eq!(db.recover_interrupted_runs().await.unwrap(), (0, 0, 0));
         let rows: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT l.call_id, l.status, LENGTH(c.data) FROM llm_calls l
              JOIN llm_call_response_chunks c USING (call_id) ORDER BY l.call_id",

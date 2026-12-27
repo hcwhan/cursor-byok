@@ -39,13 +39,12 @@ pub struct ClaimedRun {
 
 impl Store {
     /// Finalizes work left by a previous process, before the server can accept new runs.
-    pub(crate) async fn recover_interrupted_runs(&self) -> Result<(u64, u64)> {
+    pub(crate) async fn recover_interrupted_runs(&self) -> Result<(u64, u64, u64)> {
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
         let now = now_ms();
         let status = RunStatus::Interrupted.as_str();
         let reason = "interrupted by server restart";
-
         sqlx::query(
             "UPDATE conversations SET active_run_id = NULL, updated_at_ms = ?
              WHERE active_run_id IN (SELECT run_id FROM runs WHERE status = 'running')",
@@ -76,9 +75,19 @@ impl Store {
         .execute(&mut *tx)
         .await?
         .rows_affected();
+        let official_calls = sqlx::query(
+            "UPDATE cursor_official_calls SET status = ?, finished_at_ms = ?, error_message = ?
+             WHERE status = 'running'",
+        )
+        .bind(status)
+        .bind(now)
+        .bind(reason)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         tx.commit().await?;
         session.committed();
-        Ok((runs, calls))
+        Ok((runs, calls, official_calls))
     }
 
     pub async fn claim_run(&self, prepared: &PreparedRun) -> Result<ClaimedRun> {
@@ -393,7 +402,7 @@ mod tests {
         let (_dir, url, checkpoint) = crashed_store().await;
         let store = Store::connect(&url).await.unwrap();
         let before = now_ms();
-        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2));
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2, 0));
         let after = now_ms();
 
         let runs = sqlx::query(
@@ -456,7 +465,7 @@ mod tests {
             store.active_run_for_cursor_request("active").await.unwrap(),
             None
         );
-        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (0, 0));
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (0, 0, 0));
     }
 
     #[tokio::test]
@@ -485,6 +494,46 @@ mod tests {
             .execute(store.pool())
             .await
             .unwrap();
-        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2));
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2, 0));
+    }
+
+    #[tokio::test]
+    async fn failed_official_summary_recovery_rolls_back_runs_and_calls() {
+        let (_dir, url, _) = crashed_store().await;
+        let store = Store::connect(&url).await.unwrap();
+        sqlx::query(
+            "INSERT INTO cursor_official_calls(
+                request_id, attempt_id, status, received_at_ms
+             ) VALUES ('official', 1, 'running', 1)",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_official_recovery BEFORE UPDATE ON cursor_official_calls
+             BEGIN SELECT RAISE(ABORT, 'injected official update failure'); END",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let error = store.recover_interrupted_runs().await.unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("injected official update failure"));
+        let state: (i64, i64, i64, Option<String>) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM runs WHERE status = 'running'),
+                    (SELECT COUNT(*) FROM llm_calls WHERE status = 'running'),
+                    (SELECT COUNT(*) FROM cursor_official_calls WHERE status = 'running'),
+                    (SELECT active_run_id FROM conversations WHERE conversation_id = 'conversation')",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(state, (2, 2, 1, Some("active".into())));
+        sqlx::query("DROP TRIGGER reject_official_recovery")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(store.recover_interrupted_runs().await.unwrap(), (2, 2, 1));
     }
 }

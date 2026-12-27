@@ -105,6 +105,18 @@
         }
       ]
     },
+    "0396011a0c4ace35": {
+      "source": "首个 Bidi 请求大小",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 77,
+          "column": 41
+        }
+      ]
+    },
     "051836569928a9f9": {
       "source": "编辑",
       "kind": "text",
@@ -575,7 +587,7 @@
         {
           "file": "features/calls/CallDetails.tsx",
           "line": 77,
-          "column": 6
+          "column": 61
         }
       ]
     },
@@ -1418,6 +1430,18 @@
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 62,
           "column": 14
+        }
+      ]
+    },
+    "2acec0b7f8937003": {
+      "source": "响应分块数",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 79,
+          "column": 41
         }
       ]
     },
@@ -5893,7 +5917,7 @@
         {
           "file": "features/calls/CallDetails.tsx",
           "line": 79,
-          "column": 6
+          "column": 54
         }
       ]
     },

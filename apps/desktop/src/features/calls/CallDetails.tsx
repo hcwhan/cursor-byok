@@ -74,9 +74,9 @@ function CallFacts({ call, dark }: { call: LlmCall; dark: boolean }) {
     [t("首字 / 耗时"), joined(duration(call.ttft_ms), duration(call.duration_ms))],
     [t("输出速度"), speed === null ? null : `${speed.toFixed(1)} tok/s`],
     [t("排队耗时"), duration(call.queue_ms ?? null)],
-    [t("请求大小"), formatCallBytes(call.request_bytes)],
+    [call.route === "cursor_official" ? t("首个 Bidi 请求大小") : t("请求大小"), formatCallBytes(call.request_bytes)],
     [t("响应大小"), formatCallBytes(call.response_bytes)],
-    [t("流事件数"), call.stream_event_count?.toLocaleString() ?? "—"],
+    [call.route === "cursor_official" ? t("响应分块数") : t("流事件数"), call.stream_event_count?.toLocaleString() ?? "—"],
     [t("推理 Token"), grouped(call.reasoning_tokens)],
     [t("消息 / 工具"), t("{messages} 条消息 · {tools} 个工具定义 · 发起 {launched} 次", {
       messages: call.message_count, tools: call.tool_count, launched: call.launched_tool_count ?? "—" })],

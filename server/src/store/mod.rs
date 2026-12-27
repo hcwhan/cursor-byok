@@ -11,6 +11,7 @@ mod messages;
 mod migrations;
 mod model_prices;
 mod models;
+mod official_calls;
 mod overview;
 mod runs;
 mod settings;
@@ -32,6 +33,7 @@ pub(crate) use llm_calls::{
     MODEL_TEST_CALL_PREFIX,
 };
 pub use messages::CHECKPOINT_MESSAGES_SQL;
+pub(crate) use official_calls::OfficialCallWrite;
 pub use overview::overview_filter_predicate;
 pub use runs::*;
 pub use settings::*;

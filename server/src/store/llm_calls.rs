@@ -105,8 +105,8 @@ const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
         t.first_response_at_ms, 'cursor_official', t.error_message, 'cursor-run-sse',
         NULL, NULL, NULL, NULL, NULL, max(0, t.finished_at_ms - t.received_at_ms), NULL,
         NULL, NULL, 'unknown', 0
-    FROM cursor_run_traces t
-    WHERE t.route = 'cursor_official' AND t.received_at_ms BETWEEN ?1 AND ?2
+    FROM cursor_official_calls t
+    WHERE t.received_at_ms BETWEEN ?1 AND ?2
 )";
 
 const CALL_FILTER_WHERE: &str =
@@ -533,7 +533,7 @@ impl Store {
             INNER JOIN page p ON p.official = 0 AND p.call_id = c.call_id
             UNION ALL
             {OFFICIAL_CALL_FIELDS}, p.diagnosis FROM page p
-            INNER JOIN cursor_run_traces t ON p.official = 1 AND t.request_id = substr(p.call_id, 8)
+            INNER JOIN cursor_official_calls t ON p.official = 1 AND t.request_id = substr(p.call_id, 8)
             ORDER BY created_at_ms DESC, call_id DESC, provider_type DESC"
         ))
         .bind(*filter.time.start())
@@ -786,8 +786,8 @@ impl Store {
             (
                 id,
                 format!(
-                    "{OFFICIAL_CALL_FIELDS} FROM cursor_run_traces t
-                WHERE t.route = 'cursor_official' AND t.request_id = ?"
+                    "{OFFICIAL_CALL_FIELDS} FROM cursor_official_calls t
+                WHERE t.request_id = ?"
                 ),
             )
         } else {
@@ -846,13 +846,8 @@ impl Store {
              LEFT JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
              WHERE c.conversation_id = ?1
              UNION ALL
-             {OFFICIAL_CALL_FIELDS}, NULL, NULL FROM cursor_run_traces t
-             WHERE t.route = 'cursor_official' AND t.request_id IN (
-                SELECT request_id FROM cursor_run_traces WHERE conversation_id = ?1
-                UNION ALL
-                SELECT request_id FROM cursor_run_traces
-                    WHERE conversation_id IS NULL AND request_id = ?1
-             )
+             {OFFICIAL_CALL_FIELDS}, NULL, NULL FROM cursor_official_calls t
+             WHERE (t.conversation_id = ?1 OR (t.conversation_id IS NULL AND t.request_id = ?1))
              ORDER BY created_at_ms DESC, call_id DESC",
             cost = cost_sql(),
         ))
@@ -1037,7 +1032,8 @@ const OFFICIAL_CALL_FIELDS: &str = "SELECT
     NULL AS cache_read_tokens, NULL AS cache_write_tokens, NULL AS reasoning_tokens,
     NULL AS usage_json, 0 AS message_count, 0 AS tool_count, t.request_bytes, t.response_bytes,
     t.response_event_count AS stream_event_count, t.http_status, 'cursor_official' AS error_kind,
-    t.error_message, 1 AS detailed, NULL AS run_kind, NULL AS subagent_kind, NULL AS launched_tool_count";
+    t.error_message, 0 AS detailed, NULL AS run_kind, NULL AS subagent_kind,
+    NULL AS launched_tool_count";
 
 // Keep the filter and detail projection in agreement, including historical calls
 // written before there were specific categories for provider failures.
@@ -1181,17 +1177,23 @@ mod tests {
             .execute(&store.pool)
             .await
             .unwrap();
-        store.set_detailed_logging(true).await.unwrap();
-        assert!(store
-            .start_cursor_trace_if_detailed("official", None, "cursor_official", Some("test-model"))
-            .await
-            .unwrap());
+        let official_attempt = 1;
         store
-            .finish_cursor_trace("official", Some("upstream unavailable"))
+            .start_official_call("official", official_attempt, None, Some("test-model"), 0)
+            .await
+            .unwrap();
+        store
+            .finish_official_call(
+                "official",
+                official_attempt,
+                Some("upstream unavailable"),
+                0,
+                0,
+            )
             .await
             .unwrap();
         sqlx::query(
-            "UPDATE cursor_run_traces SET received_at_ms = 100 WHERE request_id = 'official'",
+            "UPDATE cursor_official_calls SET received_at_ms = 100 WHERE request_id = 'official'",
         )
         .execute(&store.pool)
         .await
@@ -1452,5 +1454,77 @@ mod tests {
         assert_eq!(conv_b.total_input_tokens, 8 * 40_000);
         // Facets still list both conversations so the user can switch back.
         assert_eq!(conv_b.conversations.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn official_summary_feeds_queries_cost_flame_counts_and_clear() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        store
+            .start_official_call_at(
+                "official-query",
+                7,
+                Some("conv-cost"),
+                Some("model-official"),
+                12,
+                1_000,
+            )
+            .await
+            .unwrap();
+        store
+            .start_official_call_response_at("official-query", 7, 200, 1_050)
+            .await
+            .unwrap();
+        store
+            .finish_official_call_at("official-query", 7, None, 34, 2, 1_300)
+            .await
+            .unwrap();
+
+        let summary = store
+            .llm_call_summary(&LlmCallFilter {
+                time: 1_000..=1_300,
+                status: "all",
+                model: None,
+                conversation_id: Some("conv-cost"),
+                agent: None,
+                error_kind: None,
+                search: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary.total_calls, 1);
+        assert_eq!(summary.failed_calls, 0);
+        assert_eq!(summary.duration_p50_ms, Some(300.0));
+
+        let mut tx = store.pool().begin().await.unwrap();
+        let priced = Store::conversation_priced_calls(&mut tx, "conv-cost")
+            .await
+            .unwrap();
+        assert_eq!(priced.len(), 1);
+        assert_eq!(priced[0].call.call_id, "cursor:official-query");
+        assert_eq!(priced[0].call.status, "completed");
+        assert_eq!(priced[0].call.request_bytes, Some(12));
+        assert_eq!(priced[0].call.response_bytes, 34);
+        tx.commit().await.unwrap();
+
+        let flame = store
+            .diagnostic_call("cursor:official-query")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(flame.call_id, "cursor:official-query");
+        assert_eq!(flame.status, "completed");
+        assert_eq!(flame.provider_type, "cursor-official");
+        assert_eq!(flame.http_status, Some(200));
+        assert_eq!(flame.ttfb_ms, Some(50));
+        assert_eq!(flame.duration_ms, Some(300));
+        assert_eq!(flame.stream_event_count, 2);
+        assert!(!flame.detailed);
+        assert_eq!(flame.error_kind, None);
+
+        let storage = store.statistics_storage().await.unwrap();
+        assert_eq!(storage.call_count, 1);
+        let cleared = store.clear_all_statistics_storage().await.unwrap();
+        assert_eq!(cleared.call_count, 0);
+        assert_eq!(cleared.trace_count, 0);
     }
 }

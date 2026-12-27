@@ -600,7 +600,7 @@ mod tests {
             .unwrap();
 
             assert_eq!(checksum_after, checksum_before);
-            assert_eq!(versions, (1..=16).collect::<Vec<_>>());
+            assert_eq!(versions, (1..=17).collect::<Vec<_>>());
             assert_eq!(token_pricing_rows, 0);
             assert_eq!(model_prices_exists, 1);
             assert_eq!(checkpoint_table_exists, 1);
@@ -714,5 +714,160 @@ mod tests {
             .unwrap();
         assert_eq!(restored_cache, DEFAULT_CACHE_SIZE_KIB);
         assert_eq!(restored_busy, DEFAULT_BUSY_TIMEOUT_MS);
+    }
+
+    #[tokio::test]
+    async fn official_call_summary_schema_enforces_attempts_and_ranges() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        run(&pool, Path::new(":memory:")).await.unwrap();
+        let columns: Vec<(String, String, i64, Option<String>, i64)> = sqlx::query_as(
+            "SELECT name, type, \"notnull\", dflt_value, pk
+             FROM pragma_table_info('cursor_official_calls') ORDER BY cid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let expected = [
+            ("request_id", "TEXT", 1, None, 1),
+            ("attempt_id", "INTEGER", 1, None, 0),
+            ("conversation_id", "TEXT", 0, None, 0),
+            ("model_id", "TEXT", 0, None, 0),
+            ("status", "TEXT", 1, Some("'running'"), 0),
+            ("request_bytes", "INTEGER", 1, Some("0"), 0),
+            ("response_bytes", "INTEGER", 1, Some("0"), 0),
+            ("response_event_count", "INTEGER", 1, Some("0"), 0),
+            ("http_status", "INTEGER", 0, None, 0),
+            ("received_at_ms", "INTEGER", 1, None, 0),
+            ("first_response_at_ms", "INTEGER", 0, None, 0),
+            ("finished_at_ms", "INTEGER", 0, None, 0),
+            ("error_message", "TEXT", 0, None, 0),
+        ];
+        assert_eq!(columns.len(), expected.len());
+        for (actual, expected) in columns.iter().zip(expected) {
+            assert_eq!(
+                (
+                    actual.0.as_str(),
+                    actual.1.as_str(),
+                    actual.2,
+                    actual.3.as_deref(),
+                    actual.4
+                ),
+                expected
+            );
+        }
+        sqlx::query(
+            "INSERT INTO cursor_official_calls(
+                request_id, attempt_id, status, received_at_ms
+             ) VALUES ('valid', 1, 'running', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (label, sql) in [
+            (
+                "unknown status",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, received_at_ms)
+                 VALUES ('bad-status', 1, 'cancelled', 1)",
+            ),
+            (
+                "negative attempt",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, received_at_ms)
+                 VALUES ('bad-attempt', -1, 'running', 1)",
+            ),
+            (
+                "negative request size",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, request_bytes, received_at_ms)
+                 VALUES ('bad-request', 1, 'running', -1, 1)",
+            ),
+            (
+                "negative response size",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, response_bytes, received_at_ms)
+                 VALUES ('bad-response', 1, 'running', -1, 1)",
+            ),
+            (
+                "negative event count",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, response_event_count, received_at_ms)
+                 VALUES ('bad-events', 1, 'running', -1, 1)",
+            ),
+            (
+                "low http status",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, http_status, received_at_ms)
+                 VALUES ('bad-http-low', 1, 'running', 99, 1)",
+            ),
+            (
+                "high http status",
+                "INSERT INTO cursor_official_calls(request_id, attempt_id, status, http_status, received_at_ms)
+                 VALUES ('bad-http-high', 1, 'running', 1000, 1)",
+            ),
+        ] {
+            assert!(sqlx::query(sql).execute(&pool).await.is_err(), "{label} was accepted");
+        }
+        assert!(sqlx::query(
+            "INSERT INTO cursor_official_calls(request_id, status, received_at_ms)
+             VALUES ('missing-attempt', 'running', 1)"
+        )
+        .execute(&pool)
+        .await
+        .is_err());
+        sqlx::query(
+            "INSERT INTO cursor_official_calls(
+                request_id, attempt_id, status, http_status, received_at_ms
+             ) VALUES ('null-http', 2, 'completed', NULL, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn version_16_database_adds_official_call_summaries_without_losing_rows() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let prior: Vec<_> = ALL_MIGRATIONS
+            .iter()
+            .filter(|migration| migration.version <= 16)
+            .cloned()
+            .collect();
+        Migrator {
+            migrations: Cow::Owned(prior),
+            ..Migrator::DEFAULT
+        }
+        .run(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms)
+             VALUES ('kept-before-upgrade', 'true', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run(&pool, Path::new(":memory:")).await.unwrap();
+        let versions: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(versions, (1..=17).collect::<Vec<_>>());
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM service_settings WHERE setting_key = 'kept-before-upgrade'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 1);
+        let summary_columns: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('cursor_official_calls')")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(summary_columns, 13);
     }
 }

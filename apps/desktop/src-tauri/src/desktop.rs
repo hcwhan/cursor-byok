@@ -317,7 +317,7 @@ pub fn run() -> ExitCode {
                     let app = app.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Some(server) = server {
-                            match tokio::time::timeout(Duration::from_secs(11), server).await {
+                            match tokio::time::timeout(Duration::from_secs(25), server).await {
                                 Ok(Ok(Ok(()))) => {}
                                 Ok(Ok(Err(error))) => {
                                     tracing::error!(%error, "desktop server shutdown failed")

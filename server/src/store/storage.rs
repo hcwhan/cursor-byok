@@ -24,7 +24,8 @@ pub enum StatisticsStorageScope {
 impl Store {
     pub async fn statistics_storage(&self) -> Result<StatisticsStorage> {
         let (call_count, trace_count) = sqlx::query_as::<_, (i64, i64)>(
-            "SELECT (SELECT COUNT(*) FROM llm_calls), (SELECT COUNT(*) FROM cursor_run_traces)",
+            "SELECT (SELECT COUNT(*) FROM llm_calls) + (SELECT COUNT(*) FROM cursor_official_calls),
+                    (SELECT COUNT(*) FROM cursor_run_traces)",
         )
         .fetch_one(&self.pool)
         .await?;
@@ -49,6 +50,9 @@ impl Store {
         let mut transaction = session.begin().await?;
         Self::clear_trace_artifacts_tx(&mut transaction).await?;
         sqlx::query("DELETE FROM llm_calls")
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM cursor_official_calls")
             .execute(&mut *transaction)
             .await?;
         sqlx::query("DELETE FROM cursor_run_traces")

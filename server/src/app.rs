@@ -146,29 +146,38 @@ impl App {
         let harness = self.harness;
         let local = axum::serve(listener, self.router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned());
-        let server = local.into_future();
-        tokio::pin!(server);
+        let mut server = Box::pin(local.into_future());
 
-        tokio::select! {
+        let outcome: std::io::Result<()> = tokio::select! {
             () = self.default_prices.follow() => unreachable!("price follower runs until shutdown"),
-            result = &mut server => {
+            result = server.as_mut() => {
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
-                result?;
+                result
             },
             () = shutdown.cancelled() => {
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }
                 registry.shutdown().await;
-                match tokio::time::timeout(Duration::from_secs(10), &mut server).await {
-                    Ok(result) => { result?; }
-                    Err(_) => tracing::warn!("graceful shutdown timed out; forcing server close"),
+                match tokio::time::timeout(Duration::from_secs(10), server.as_mut()).await {
+                    Ok(result) => result,
+                    Err(_) => {
+                        tracing::warn!("graceful shutdown timed out; forcing server close");
+                        Ok(())
+                    }
                 }
             }
+        };
+        drop(server);
+        if tokio::time::timeout(Duration::from_secs(5), registry.drain_official_calls())
+            .await
+            .is_err()
+        {
+            tracing::warn!("timed out while draining official call summaries");
         }
-        Ok(())
+        Ok(outcome?)
     }
 }
 
@@ -199,11 +208,12 @@ pub(crate) async fn open_startup_store(
             "retired feature cleanup incomplete; failed items remain for the next startup"
         );
     }
-    let (runs, calls) = store.recover_interrupted_runs().await?;
-    if runs != 0 || calls != 0 {
+    let (runs, calls, official_calls) = store.recover_interrupted_runs().await?;
+    if runs != 0 || calls != 0 || official_calls != 0 {
         tracing::info!(
             runs,
             calls,
+            official_calls,
             "recovered interrupted work from the previous server"
         );
     }

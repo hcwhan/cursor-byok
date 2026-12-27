@@ -161,9 +161,10 @@ impl Store {
         })
     }
 
-    /// Deletes call records older than the retention cutoff, with their
-    /// request/response details and trace artifacts. Conversations, messages
-    /// and wire blobs are not call records and stay. Returns the calls removed.
+    /// Deletes call records and official call summaries older than the retention
+    /// cutoff, with their request/response details and trace artifacts.
+    /// Conversations, messages and wire blobs are not call records and stay.
+    /// Returns the calls removed.
     pub async fn prune_expired_calls(&self, settings: RetentionSettings, now: i64) -> Result<u64> {
         let Some(cutoff) = settings.cutoff_ms(now) else {
             return Ok(0);
@@ -178,23 +179,31 @@ impl Store {
             .bind(cutoff)
             .execute(&mut *tx)
             .await?;
-        let removed = sqlx::query("DELETE FROM llm_calls WHERE created_at_ms < ?")
+        let calls_removed = sqlx::query("DELETE FROM llm_calls WHERE created_at_ms < ?")
             .bind(cutoff)
             .execute(&mut *tx)
             .await?
             .rows_affected();
+        let summaries_removed =
+            sqlx::query("DELETE FROM cursor_official_calls WHERE received_at_ms < ?")
+                .bind(cutoff)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        let removed = calls_removed + summaries_removed;
         tx.commit().await?;
         session.committed();
         drop(session);
         if removed > 0 {
             tracing::info!(
                 removed,
+                summaries_removed,
                 cutoff,
                 "pruned model calls past the retention period"
             );
             // Same rule as the lineage prune: only rewrite the whole file when
             // the freed space is worth the fsync.
-            let freed = removed * 1024;
+            let freed = calls_removed * 1024;
             if freed >= VACUUM_THRESHOLD_BYTES as u64 {
                 self.auto_vacuum().await?;
             }
@@ -1336,6 +1345,42 @@ mod tests {
         .unwrap();
         assert_eq!(removed, count as u64);
         checkpoint_line(&store, "after-retention", 1).await;
+    }
+
+    #[tokio::test]
+    async fn retention_does_not_rewrite_for_a_summary_only_batch() {
+        let (_directory, store) = store().await;
+        let count = VACUUM_THRESHOLD_BYTES / 1024;
+        sqlx::query(
+            "WITH RECURSIVE batch(n) AS (
+                 VALUES (1) UNION ALL SELECT n + 1 FROM batch WHERE n < ?
+             )
+             INSERT INTO cursor_official_calls(
+                 request_id, attempt_id, status, received_at_ms
+             )
+             SELECT 'summary-' || n, 1, 'completed', 1 FROM batch",
+        )
+        .bind(count)
+        .execute(store.pool())
+        .await
+        .unwrap();
+        let removed = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            store.prune_expired_calls(RetentionSettings::default(), now_ms()),
+        )
+        .await
+        .expect("summary retention must not rewrite the database")
+        .unwrap();
+        assert_eq!(removed, count as u64);
+        let freelist: i64 = sqlx::query_scalar("PRAGMA freelist_count")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        assert!(
+            freelist > 0,
+            "summary rows alone must not trigger an automatic VACUUM"
+        );
+        checkpoint_line(&store, "after-summary-retention", 1).await;
     }
 
     #[tokio::test]

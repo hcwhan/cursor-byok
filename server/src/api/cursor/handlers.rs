@@ -25,6 +25,7 @@ use crate::{
         },
         transport::{TransportParent, TransportRegistry},
     },
+    store::OfficialCallWrite,
     Result,
 };
 
@@ -236,11 +237,24 @@ async fn run_sse_handler(
             run_sse::stream(&registry, &request.request_id).await
         }
         crate::cursor::transport::TransportRoute::Upstream(generation) => {
-            let response = proxy::forward(
+            let response = match proxy::forward(
                 Extension(proxy),
                 Request::from_parts(parts, Body::from(body)),
             )
-            .await?;
+            .await
+            {
+                Ok(response) => response,
+                Err(error) => {
+                    registry.enqueue_official_call(OfficialCallWrite::Fail {
+                        request_id: request.request_id.clone(),
+                        attempt: generation as i64,
+                        http_status: None,
+                        error_message: error.to_string(),
+                        at_ms: crate::store::now_ms(),
+                    });
+                    return Err(error);
+                }
+            };
             registry
                 .mark_upstream_attached(&request.request_id, generation)
                 .await;
@@ -385,6 +399,16 @@ async fn bidi_handler(
         } else {
             None
         };
+        if let Some(generation) = marked_generation {
+            registry.enqueue_official_call(OfficialCallWrite::Start {
+                request_id: decoded.request_id.clone(),
+                attempt: generation as i64,
+                conversation_id: conversation_id.clone(),
+                model_id: first_model.clone(),
+                request_bytes: body.len() as i64,
+                at_ms: crate::store::now_ms(),
+            });
+        }
         let traced_body = (!trace.is_disabled()).then(|| body.clone());
         let response = proxy::forward(
             Extension(proxy),
@@ -405,6 +429,18 @@ async fn bidi_handler(
                 registry
                     .release_upstream(&decoded.request_id, generation)
                     .await;
+                registry.enqueue_official_call(OfficialCallWrite::Fail {
+                    request_id: decoded.request_id.clone(),
+                    attempt: generation as i64,
+                    http_status: response
+                        .as_ref()
+                        .ok()
+                        .map(|response| response.status().as_u16()),
+                    error_message: error
+                        .clone()
+                        .unwrap_or_else(|| "upstream request failed".into()),
+                    at_ms: crate::store::now_ms(),
+                });
             }
         }
         if let Some(body) = traced_body {
@@ -536,6 +572,7 @@ mod routing_tests {
     use crate::{
         model::ModelInvocation,
         provider::{Provider, ProviderStream},
+        store::testing::official_summary,
     };
     use axum::body::to_bytes;
     use prost::Message;
@@ -1229,6 +1266,43 @@ mod routing_tests {
             .unwrap()
     }
 
+    async fn post_run_sse(app: &Router, request_id: &str) -> Response<Body> {
+        let body = agent::BidiRequestId {
+            request_id: request_id.into(),
+        }
+        .encode_to_vec();
+        app.clone()
+            .oneshot(
+                Request::post("/agent.v1.AgentService/RunSSE")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    fn upstream_summary_router(chunks: Vec<Bytes>) -> Router {
+        Router::new().fallback(move |uri: axum::http::Uri| {
+            let chunks = chunks.clone();
+            async move {
+                if uri.path().ends_with("/RunSSE") {
+                    let body = Body::from_stream(futures_util::stream::iter(
+                        chunks.into_iter().map(Ok::<_, std::io::Error>),
+                    ));
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(body)
+                        .unwrap()
+                } else {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+            }
+        })
+    }
+
     #[tokio::test]
     async fn closed_local_run_heartbeat_is_acknowledged_without_waiting() {
         let (app, registry, upstream_task, _temp) = bidi_routing_app(
@@ -1569,6 +1643,12 @@ mod routing_tests {
         .await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
         assert!(!registry.upstream(request_id).await);
+        registry.flush_official_calls().await;
+        let row = official_summary(registry.store(), request_id).await;
+        assert_eq!(row.status, "error");
+        assert_eq!(row.http_status, None);
+        assert!(row.request_bytes > 0);
+        assert!(!row.error_message.unwrap().is_empty());
 
         let heartbeat = tokio::time::timeout(
             std::time::Duration::from_millis(500),
@@ -1592,6 +1672,14 @@ mod routing_tests {
         .await;
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert!(!registry.upstream(request_id).await);
+        registry.flush_official_calls().await;
+        let row = official_summary(registry.store(), request_id).await;
+        assert_eq!(row.status, "error");
+        assert_eq!(row.http_status, Some(500));
+        assert!(row
+            .error_message
+            .as_deref()
+            .is_some_and(|message| message.contains("500")));
 
         let message = agent::AgentClientMessage {
             message: Some(
@@ -1654,5 +1742,108 @@ mod routing_tests {
             );
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
+    }
+
+    #[tokio::test]
+    async fn upstream_bidi_and_run_sse_record_a_completed_summary() {
+        let request_id = "official-completed-summary";
+        let frame = connect::encode_end_stream();
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            upstream_summary_router(vec![frame.clone()]),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let append = bidi_append(request_id, 0, run_request_message("claude-4-sonnet"));
+        let request_bytes = append.encode_to_vec().len() as i64;
+        let bidi = post_bidi(&app, &append).await;
+        assert_eq!(bidi.status(), StatusCode::OK);
+        let sse = post_run_sse(&app, request_id).await;
+        assert_eq!(sse.status(), StatusCode::OK);
+        let _ = to_bytes(sse.into_body(), 1024).await.unwrap();
+        registry.flush_official_calls().await;
+        let row = official_summary(registry.store(), request_id).await;
+        assert_eq!(row.status, "completed");
+        assert_eq!(row.http_status, Some(200));
+        assert_eq!(row.conversation_id.as_deref(), Some("conv-routing"));
+        assert_eq!(row.model_id.as_deref(), Some("claude-4-sonnet"));
+        assert_eq!(row.request_bytes, request_bytes);
+        assert_eq!(row.response_bytes, frame.len() as i64);
+        assert_eq!(row.response_event_count, 1);
+        assert_eq!(row.error_message, None);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn unreachable_runsse_upstream_records_failed_summary_without_http_status() {
+        let request_id = "official-runsse-forward-failure";
+        let (app, registry, _temp) = bidi_routing_app_with_url(
+            "http://127.0.0.1:1".into(),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let generation = registry.mark_upstream(request_id).await;
+        registry
+            .store()
+            .start_official_call_at(
+                request_id,
+                generation as i64,
+                Some("conv-runsse-failure"),
+                Some("model-official"),
+                0,
+                crate::store::now_ms(),
+            )
+            .await
+            .unwrap();
+        let sse = post_run_sse(&app, request_id).await;
+        assert_eq!(sse.status(), StatusCode::BAD_GATEWAY);
+        registry.flush_official_calls().await;
+        let row = official_summary(registry.store(), request_id).await;
+        assert_eq!(row.status, "error");
+        assert_eq!(row.http_status, None);
+        assert_eq!(row.attempt_id, generation as i64);
+        assert_eq!(row.response_bytes, 0);
+        assert_eq!(row.response_event_count, 0);
+        assert!(row
+            .error_message
+            .as_deref()
+            .is_some_and(|message| !message.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn split_connect_error_terminal_marks_summary_as_error() {
+        let request_id = "official-connect-error-summary";
+        let frame = connect::encode_error_end_stream(&connect::ConnectStreamError {
+            code: connect::ConnectCode::Unavailable,
+            message: "stream failed".into(),
+            details: Vec::new(),
+        })
+        .unwrap();
+        let first = frame.slice(..3);
+        let second = frame.slice(3..);
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            upstream_summary_router(vec![first.clone(), second.clone()]),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+        let bidi = post_bidi(
+            &app,
+            &bidi_append(request_id, 0, run_request_message("claude-4-sonnet")),
+        )
+        .await;
+        assert_eq!(bidi.status(), StatusCode::OK);
+        let sse = post_run_sse(&app, request_id).await;
+        assert_eq!(sse.status(), StatusCode::OK);
+        let _ = to_bytes(sse.into_body(), 1024).await.unwrap();
+        registry.flush_official_calls().await;
+        let row = official_summary(registry.store(), request_id).await;
+        assert_eq!(row.status, "error");
+        assert_eq!(row.http_status, Some(200));
+        assert_eq!(
+            row.error_message.as_deref(),
+            Some("unavailable: stream failed")
+        );
+        assert_eq!(row.response_bytes, frame.len() as i64);
+        assert_eq!(row.response_event_count, 2);
+        upstream_task.abort();
     }
 }

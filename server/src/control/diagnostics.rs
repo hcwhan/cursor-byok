@@ -299,6 +299,55 @@ impl ControlService {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn official_summary_projects_into_cost_and_flame_views() {
+        let (_directory, store) = crate::store::testing::temp_store().await;
+        store
+            .start_official_call_at(
+                "official-view",
+                3,
+                Some("conv-view"),
+                Some("model-view"),
+                12,
+                1_000,
+            )
+            .await
+            .unwrap();
+        store
+            .start_official_call_response_at("official-view", 3, 200, 1_050)
+            .await
+            .unwrap();
+        store
+            .finish_official_call_at("official-view", 3, None, 34, 2, 1_300)
+            .await
+            .unwrap();
+
+        let service = crate::control::test_support::test_service(store.clone());
+        let flame = service.call_flame("cursor:official-view").await.unwrap();
+        assert_eq!(flame["ttfb_ms"], 50);
+        assert_eq!(flame["duration_ms"], 300);
+        assert_eq!(flame["status"], "completed");
+        let phases = flame["phases"].as_array().unwrap();
+        assert_eq!(phases.len(), 2);
+        assert_eq!(phases[0]["name"], "ttfb");
+        assert_eq!(phases[0]["duration_ms"], 50);
+        assert_eq!(phases[1]["name"], "stream");
+        assert_eq!(phases[1]["duration_ms"], 250);
+
+        let mut tx = store.pool().begin().await.unwrap();
+        let (cost, calls) = read_cost(&mut tx, "conv-view").await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(cost["call_count"], 1);
+        assert_eq!(cost["by_model"][0]["calls"], 1);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].call_id, "cursor:official-view");
+    }
+}
+
 fn call_status(status: &str) -> &str {
     if status == "error" {
         "failed"

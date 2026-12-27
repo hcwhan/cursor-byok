@@ -21,7 +21,7 @@ use crate::{
     },
     provider::Provider,
     search::WebCache,
-    store::Store,
+    store::{OfficialCallWrite, Store},
     Result,
 };
 
@@ -42,6 +42,7 @@ struct RegistryInner {
     // reopened by a new run that may reuse the same ID.
     reopen_waiters: parking_lot::Mutex<HashMap<String, usize>>,
     route_changed: Notify,
+    official_writes: mpsc::UnboundedSender<OfficialCallWrite>,
     #[cfg(test)]
     route_waiters: AtomicUsize,
     store: Store,
@@ -231,6 +232,19 @@ impl TransportRegistry {
         web_cache: WebCache,
         local_rules_dir: Option<std::path::PathBuf>,
     ) -> Self {
+        let (official_writes, mut official_receiver) = mpsc::unbounded_channel();
+        let writer_store = store.clone();
+        tokio::spawn(async move {
+            while let Some(write) = official_receiver.recv().await {
+                if let OfficialCallWrite::Flush(done) = write {
+                    let _ = done.send(());
+                    continue;
+                }
+                if let Err(error) = write.execute(&writer_store).await {
+                    tracing::warn!(request_id = write.request_id(), %error, "failed to persist Cursor official call summary");
+                }
+            }
+        });
         Self {
             inner: Arc::new(RegistryInner {
                 local: Mutex::new(HashMap::new()),
@@ -240,6 +254,7 @@ impl TransportRegistry {
                 closed: parking_lot::Mutex::new(ClosedRoutes::default()),
                 reopen_waiters: parking_lot::Mutex::new(HashMap::new()),
                 route_changed: Notify::new(),
+                official_writes,
                 #[cfg(test)]
                 route_waiters: AtomicUsize::new(0),
                 traces: CursorTraceService::new(store.clone()),
@@ -263,6 +278,32 @@ impl TransportRegistry {
 
     pub fn store(&self) -> &Store {
         &self.inner.store
+    }
+
+    pub(crate) fn enqueue_official_call(&self, write: OfficialCallWrite) {
+        if let Err(error) = self.inner.official_writes.send(write) {
+            tracing::warn!(
+                request_id = error.0.request_id(),
+                "Cursor official call summary writer is closed"
+            );
+        }
+    }
+
+    pub(crate) async fn drain_official_calls(&self) {
+        let (done, waited) = tokio::sync::oneshot::channel();
+        if self
+            .inner
+            .official_writes
+            .send(OfficialCallWrite::Flush(done))
+            .is_ok()
+        {
+            let _ = waited.await;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn flush_official_calls(&self) {
+        self.drain_official_calls().await;
     }
 
     pub fn trace(
