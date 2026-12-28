@@ -19,7 +19,12 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use parking_lot::RwLock;
 
 use crate::{
-    api::cursor::proxy::UPSTREAM_URL_HEADER, cursor::services::tab::is_tab_path, store::TabMode,
+    api::cursor::proxy::UPSTREAM_URL_HEADER,
+    cursor::{
+        protocol::connect::{encode_error_end_stream, ConnectCode, ConnectStreamError},
+        services::tab::is_tab_path,
+    },
+    store::TabMode,
     Error, Result,
 };
 
@@ -164,8 +169,9 @@ struct CursorRelay {
     tab_mode: Arc<RwLock<TabMode>>,
     ssh_credential: Option<axum::http::HeaderValue>,
     authenticated_tunnel: bool,
-    /// Set when a turn goes over the daemon's HTTP/2 bidi `Run` path; the
-    /// supervisor turns that into a prompt without this request waiting on it.
+    /// Set when a turn attempts the daemon's HTTP/2 bidi `Run` path and the
+    /// relay rejects it; the supervisor turns that into a prompt without
+    /// blocking that request.
     run_observed: Option<Arc<AtomicBool>>,
 }
 
@@ -222,6 +228,7 @@ impl HttpHandler for CursorRelay {
             if let Some(run_observed) = &self.run_observed {
                 run_observed.store(true, Ordering::Relaxed);
             }
+            return daemon_http2_rejection().into();
         }
         if !connect && host_allowed && locally_routed {
             if let Ok(value) = original.to_string().parse() {
@@ -302,11 +309,12 @@ fn is_local_path(path: &str) -> bool {
 
 /// Cursor's agent-host daemon streams turns with the HTTP/2 bidi `Run` RPC
 /// unless it launches with `--http-compatibility http1.1`. The local backend
-/// implements `RunSSE` and `BidiAppend`, so `Run` is relayed to Cursor upstream
-/// and BYOK models cannot be served on that path.
+/// implements `RunSSE` and `BidiAppend`, so the proxy rejects `Run` with a
+/// Connect end-stream error without sending it to Cursor upstream.
 const DAEMON_HTTP2_RUN_PATH: &str = "/agent.v1.AgentService/Run";
-/// `Run` repeats for every turn, so the warning keeps one per window: visible
-/// after a daemon restart, never a flood.
+const DAEMON_HTTP2_RUN_REJECTION: &str = "BYOK 无法代理 HTTP/2 双向流 AgentService/Run; 请让 Cursor 以 --http-compatibility http1.1 重新启动 Agent Host daemon.";
+/// `Run` repeats for every turn, so the warning is logged at most once every
+/// ten minutes in this process, never a flood.
 const DAEMON_HTTP2_TURN_LOG_INTERVAL: Duration = Duration::from_secs(600);
 
 fn is_daemon_http2_turn(path: &str) -> bool {
@@ -340,8 +348,25 @@ fn warn_daemon_http2_turn(host: &str) {
     }
     tracing::warn!(
         host,
-        "agent-host-daemon streams turns over HTTP/2 bidi Run; BYOK routes RunSSE and BidiAppend only, so BYOK models cannot be served until the daemon launches with --http-compatibility http1.1"
+        "agent-host-daemon streams turns over HTTP/2 bidi Run; BYOK cannot proxy this transport and rejects it with a Connect error until the daemon launches with --http-compatibility http1.1"
     );
+}
+
+fn daemon_http2_rejection() -> hudsucker::hyper::Response<Body> {
+    let frame = encode_error_end_stream(&ConnectStreamError {
+        code: ConnectCode::FailedPrecondition,
+        message: DAEMON_HTTP2_RUN_REJECTION.to_owned(),
+        details: Vec::new(),
+    })
+    .expect("static HTTP/2 Run error frame encodes");
+    hudsucker::hyper::Response::builder()
+        .status(200)
+        .header(
+            axum::http::header::CONTENT_TYPE,
+            "application/connect+proto",
+        )
+        .body(Body::from(frame))
+        .expect("static HTTP/2 Run error response builds")
 }
 
 fn should_route_locally(path: &str, tab_mode: TabMode) -> bool {
@@ -383,13 +408,7 @@ mod tests {
         use axum::{routing::post, Router};
         use bytes::Bytes;
         use futures_util::StreamExt;
-        use hudsucker::{
-            hyper::{client::conn::http2, Method, StatusCode},
-            hyper_util::rt::{TokioExecutor, TokioIo},
-            rustls::{pki_types::ServerName, ClientConfig, RootCertStore},
-        };
-        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use hudsucker::hyper::{Method, StatusCode};
 
         let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = backend.local_addr().unwrap();
@@ -399,6 +418,56 @@ mod tests {
         });
         let router = Router::new().route(&path, echo);
         tokio::spawn(async move { axum::serve(backend, router).await.unwrap() });
+
+        let (mut proxy, mut client) = h2_client_through_proxy(
+            address,
+            host,
+            authenticated,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await;
+
+        let (say, said) = tokio::sync::mpsc::unbounded_channel::<Result<Bytes>>();
+        let said = tokio_stream::wrappers::UnboundedReceiverStream::new(said);
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(format!("https://{host}{path}"))
+            .body(axum::body::Body::from_stream(said))
+            .unwrap();
+        let wait = std::time::Duration::from_secs(5);
+        let response = tokio::time::timeout(wait, client.send_request(request))
+            .await
+            .expect("the response waited for the whole request")
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut heard = axum::body::Body::new(response.into_body()).into_data_stream();
+        for word in ["first", "second"] {
+            say.send(Ok(word.into())).unwrap();
+            let chunk = tokio::time::timeout(wait, heard.next()).await;
+            assert_eq!(chunk.expect("held back").unwrap().unwrap(), word);
+        }
+        drop(say);
+        let end = tokio::time::timeout(wait, heard.next()).await;
+        assert!(end.unwrap().is_none_or(|rest| rest.unwrap().is_empty()));
+        proxy.stop().await;
+    }
+
+    async fn h2_client_through_proxy(
+        backend: SocketAddr,
+        host: &'static str,
+        authenticated: bool,
+        run_observed: Arc<AtomicBool>,
+    ) -> (
+        ProxyRuntime,
+        hudsucker::hyper::client::conn::http2::SendRequest<axum::body::Body>,
+    ) {
+        use hudsucker::{
+            hyper::client::conn::http2,
+            hyper_util::rt::{TokioExecutor, TokioIo},
+            rustls::{pki_types::ServerName, ClientConfig, RootCertStore},
+        };
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let key = KeyPair::generate().unwrap();
         let mut params = CertificateParams::new(Vec::new()).unwrap();
@@ -414,12 +483,10 @@ mod tests {
         let credential = axum::http::HeaderValue::from_static("Basic dXNlcjpwYXNz");
         let (_, port) = if authenticated {
             proxy
-                .start_ssh(address, ca, mode, credential.clone(), 0)
+                .start_ssh(backend, ca, mode, credential.clone(), 0)
                 .await
         } else {
-            proxy
-                .start(address, ca, 0, mode, Arc::new(AtomicBool::new(false)))
-                .await
+            proxy.start(backend, ca, 0, mode, run_observed).await
         }
         .unwrap();
         let auth = if authenticated {
@@ -454,34 +521,84 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(tls.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
-        let (mut client, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(tls))
+        let (client, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(tls))
             .await
             .unwrap();
         tokio::spawn(connection);
+        (proxy, client)
+    }
 
-        let (say, said) = tokio::sync::mpsc::unbounded_channel::<Result<Bytes>>();
-        let said = tokio_stream::wrappers::UnboundedReceiverStream::new(said);
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri(format!("https://{host}{path}"))
-            .body(axum::body::Body::from_stream(said))
-            .unwrap();
-        let wait = std::time::Duration::from_secs(5);
-        let response = tokio::time::timeout(wait, client.send_request(request))
+    #[tokio::test]
+    async fn the_http2_bidi_run_is_rejected_with_a_connect_error_without_forwarding() {
+        use bytes::Bytes;
+        use hudsucker::hyper::{Method, StatusCode};
+        use tokio::sync::mpsc;
+
+        for authenticated in [false, true] {
+            let observed = Arc::new(AtomicBool::new(false));
+            let (mut proxy, mut client) = h2_client_through_proxy(
+                SocketAddr::from(([127, 0, 0, 1], 1)),
+                "api2.cursor.sh",
+                authenticated,
+                observed.clone(),
+            )
+            .await;
+            let (say, said) = mpsc::unbounded_channel::<Result<Bytes>>();
+            let said = tokio_stream::wrappers::UnboundedReceiverStream::new(said);
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri("https://api2.cursor.sh/agent.v1.AgentService/Run")
+                .header(
+                    axum::http::header::CONTENT_TYPE,
+                    "application/connect+proto",
+                )
+                .body(axum::body::Body::from_stream(said))
+                .unwrap();
+            let wait = std::time::Duration::from_secs(5);
+            let response = tokio::time::timeout(wait, client.send_request(request))
+                .await
+                .expect("the rejected Run must answer without waiting for the request body")
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                response
+                    .headers()
+                    .get(axum::http::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok()),
+                Some("application/connect+proto")
+            );
+            let body = tokio::time::timeout(
+                wait,
+                axum::body::to_bytes(axum::body::Body::new(response.into_body()), 1024),
+            )
             .await
-            .expect("the response waited for the whole request")
+            .expect("the Connect error frame must arrive")
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let mut heard = axum::body::Body::new(response.into_body()).into_data_stream();
-        for word in ["first", "second"] {
-            say.send(Ok(word.into())).unwrap();
-            let chunk = tokio::time::timeout(wait, heard.next()).await;
-            assert_eq!(chunk.expect("held back").unwrap().unwrap(), word);
+            let frames = crate::cursor::protocol::connect::decode_frames(&body).unwrap();
+            assert_eq!(frames.len(), 1);
+            assert_eq!(
+                frames[0].0,
+                crate::cursor::protocol::connect::END_STREAM_FLAG
+            );
+            let error: serde_json::Value = serde_json::from_slice(&frames[0].1).unwrap();
+            assert_eq!(error["error"]["code"], "failed_precondition");
+            let message = error["error"]["message"].as_str().unwrap();
+            assert!(message.contains("无法代理"), "{message}");
+            assert!(
+                message.contains("--http-compatibility http1.1"),
+                "{message}"
+            );
+            let expected = encode_error_end_stream(&ConnectStreamError {
+                code: ConnectCode::FailedPrecondition,
+                message: DAEMON_HTTP2_RUN_REJECTION.to_owned(),
+                details: Vec::new(),
+            })
+            .unwrap();
+            assert_eq!(body, expected);
+            assert_eq!(observed.load(Ordering::Relaxed), !authenticated);
+            drop(say);
+            proxy.stop().await;
         }
-        drop(say);
-        let end = tokio::time::timeout(wait, heard.next()).await;
-        assert!(end.unwrap().is_none_or(|rest| rest.unwrap().is_empty()));
-        proxy.stop().await;
     }
 
     #[tokio::test]

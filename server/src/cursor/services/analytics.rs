@@ -24,8 +24,8 @@ const LOCAL_RULE: &str = "local_enabled";
 const LOCAL_LOOP_GATE: &str = "agent_host_local_loop";
 // Cursor forwards `httpCompatibility` to the Windows agent-host daemon only
 // when this gate is on. Without the forward the daemon keeps the HTTP/2 bidi
-// `Run` transport, which this server does not implement, so every BYOK model
-// fails with `Unknown model ID` once Cursor uses the shared daemon.
+// `Run` transport, which the local proxy rejects with a Connect error, so
+// BYOK models stay unavailable until Cursor uses the daemon's SSE transport.
 const WINDOWS_DAEMON_HTTP_MODE_GATE: &str = "agent_host_daemon_windows_http_mode";
 // Cursor discards background subagent completions while this gate is off, which
 // leaves the parent conversation waiting on a subagent that already finished.

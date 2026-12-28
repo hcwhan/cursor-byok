@@ -10,6 +10,7 @@ pub const END_STREAM_FLAG: u8 = 0x02;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectCode {
     Canceled,
+    FailedPrecondition,
     InvalidArgument,
     NotFound,
     Unavailable,
@@ -20,6 +21,7 @@ impl ConnectCode {
     fn as_str(self) -> &'static str {
         match self {
             Self::Canceled => "canceled",
+            Self::FailedPrecondition => "failed_precondition",
             Self::InvalidArgument => "invalid_argument",
             Self::NotFound => "not_found",
             Self::Unavailable => "unavailable",

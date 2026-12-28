@@ -84,7 +84,7 @@ pub enum StopReason {
     Periodic,
     /// T4: the watch after a stop.
     Watch,
-    /// R1: the proxy relayed a bidi `Run`.
+    /// R1: the proxy rejected a bidi `Run`.
     RunObserved,
 }
 
@@ -156,7 +156,7 @@ struct Daemon {
 
 impl Daemon {
     /// Without `http1.1` the daemon streams every turn over HTTP/2 bidi `Run`,
-    /// which BYOK relays upstream instead of serving.
+    /// which the local proxy rejects with a Connect error before upstream.
     fn risky(&self) -> bool {
         !self.http1_1
     }

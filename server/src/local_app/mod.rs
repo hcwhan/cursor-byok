@@ -102,8 +102,8 @@ struct Inner {
     proxy: Mutex<ProxyRuntime>,
     ssh_proxy: Mutex<SshProxyState>,
     agent_host: Mutex<Option<agent_host::AgentHostSupervisor>>,
-    /// Set by the Cursor relay when a turn takes the bidi `Run` path, so the
-    /// supervisor can prompt without blocking that request.
+    /// Set by the Cursor relay when a turn attempts the bidi `Run` path and is
+    /// rejected, so the supervisor can prompt without blocking that request.
     run_observed: Arc<AtomicBool>,
     /// The supervisor that ran first belongs to application start (T1); every
     /// later one is a takeover or guard toggle (T2).
