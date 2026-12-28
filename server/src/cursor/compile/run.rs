@@ -700,7 +700,7 @@ mod workspace_tests {
 
     #[tokio::test]
     async fn only_the_current_composer_uri_identifies_the_workspace_machine() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let db = dir.path().join("state.vscdb");
         let mut conn = SqliteConnectOptions::new()
             .filename(&db)
@@ -801,8 +801,8 @@ mod pruned_history_tests {
         PromptCompiler::new(assets)
     }
 
-    async fn temp_store() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
+    async fn temp_store() -> (crate::store::testing::TempDbDir, Store) {
+        let directory = crate::store::testing::TempDbDir::new();
         let url = format!("sqlite://{}", directory.path().join("test.db").display());
         let store = Store::connect(&url).await.unwrap();
         (directory, store)

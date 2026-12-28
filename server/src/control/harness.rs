@@ -78,7 +78,7 @@ mod tests {
 
     #[tokio::test]
     async fn daemon_guard_route_updates_the_status() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()
@@ -115,7 +115,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_stale_daemon_routes_answer_without_takeover() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()

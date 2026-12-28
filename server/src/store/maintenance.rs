@@ -584,8 +584,8 @@ mod tests {
     use crate::store::Store;
     use std::collections::HashSet;
 
-    async fn store() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
+    async fn store() -> (crate::store::testing::TempDbDir, Store) {
+        let directory = crate::store::testing::TempDbDir::new();
         let database_url = format!("sqlite://{}", directory.path().join("test.db").display());
         let store = Store::connect(&database_url).await.unwrap();
         (directory, store)
@@ -622,7 +622,8 @@ mod tests {
     fn automatic_vacuum_requires_both_size_and_disk_budgets() {
         const LIMIT: u64 = MAX_AUTO_VACUUM_DB_BYTES;
         const REQUIRED: u64 = 2 * LIMIT + VACUUM_HEADROOM_BYTES;
-        let file = tempfile::NamedTempFile::new().unwrap();
+        let temp = crate::store::testing::TestTempDir::new("vacuum");
+        let file = tempfile::NamedTempFile::new_in(temp.path()).unwrap();
         let path = file.path();
         assert!(check_vacuum_budget(path, LIMIT, Some(LIMIT), |_| Ok(REQUIRED)).is_ok());
         assert!(check_vacuum_budget(path, LIMIT + 1, Some(LIMIT), |_| Ok(u64::MAX)).is_err());
@@ -1249,7 +1250,7 @@ mod tests {
         assert_eq!(checkpoint_ids(&reopened).await.len(), remaining.len() + 2);
     }
 
-    async fn store_with_free_pages() -> (tempfile::TempDir, Store) {
+    async fn store_with_free_pages() -> (crate::store::testing::TempDbDir, Store) {
         let (directory, store) = store().await;
         sqlx::query("INSERT INTO blobs(blob_id, data, created_at_ms) VALUES (zeroblob(32), zeroblob(1048576), 0)")
             .execute(store.pool())

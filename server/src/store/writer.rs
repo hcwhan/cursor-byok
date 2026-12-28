@@ -76,8 +76,8 @@ mod tests {
     use super::*;
     use crate::model::ConversationId;
 
-    async fn store() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
+    async fn store() -> (crate::store::testing::TempDbDir, Store) {
+        let directory = crate::store::testing::TempDbDir::new();
         let database_url = format!("sqlite://{}", directory.path().join("test.db").display());
         let store = Store::connect(&database_url).await.unwrap();
         (directory, store)

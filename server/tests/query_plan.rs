@@ -20,7 +20,7 @@ async fn plan(pool: &SqlitePool, sql: &str, bindings: &[&str]) -> String {
 
 #[tokio::test]
 async fn latest_conversation_calls_seek_in_final_order() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = cursor_server::store::testing::TempDbDir::new();
     let store = Store::connect(&format!(
         "sqlite://{}",
         dir.path().join("plans.db").display()
@@ -71,7 +71,7 @@ async fn latest_conversation_calls_seek_in_final_order() {
 
 #[tokio::test]
 async fn history_load_seeks_each_persistent_table() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = cursor_server::store::testing::TempDbDir::new();
     let store = Store::connect(&format!(
         "sqlite://{}",
         dir.path().join("plans.db").display()
@@ -104,7 +104,7 @@ async fn history_load_seeks_each_persistent_table() {
 
 #[tokio::test]
 async fn retention_seeks_by_time() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = cursor_server::store::testing::TempDbDir::new();
     let store = Store::connect(&format!(
         "sqlite://{}",
         dir.path().join("plans.db").display()
@@ -125,7 +125,7 @@ async fn retention_seeks_by_time() {
 
 #[tokio::test]
 async fn narrow_overview_window_seeks_calls_by_creation_time() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = cursor_server::store::testing::TempDbDir::new();
     let store = Store::connect(&format!(
         "sqlite://{}",
         dir.path().join("plans.db").display()

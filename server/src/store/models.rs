@@ -396,7 +396,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_model_can_be_marked_text_only_without_changing_its_id() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()
@@ -425,7 +425,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_model_edits_keep_the_existing_id() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             dir.path().join("test.db").display()
@@ -456,7 +456,7 @@ mod tests {
     /// 更新分组名不得改变模型身份哈希。
     #[tokio::test]
     async fn group_name_round_trips_without_changing_model_identity() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()

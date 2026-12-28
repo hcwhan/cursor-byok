@@ -1262,7 +1262,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-single-instance",
- "tempfile",
+ "test-temp",
  "tokio",
  "tokio-util",
  "tracing",
@@ -1312,6 +1312,7 @@ dependencies = [
  "sysinfo",
  "system-configuration 0.7.0",
  "tempfile",
+ "test-temp",
  "thiserror 2.0.20",
  "time",
  "tokio",
@@ -7386,6 +7387,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
 dependencies = [
  "new_debug_unreachable",
+]
+
+[[package]]
+name = "test-temp"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

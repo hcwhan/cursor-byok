@@ -3,11 +3,11 @@
 
 use cursor_server::{
     model::{CanonicalMessage, Origin, Role},
-    store::Store,
+    store::{testing::TempDbDir, Store},
 };
 
-pub async fn temp_store() -> (tempfile::TempDir, Store) {
-    let directory = tempfile::tempdir().unwrap();
+pub async fn temp_store() -> (TempDbDir, Store) {
+    let directory = TempDbDir::new();
     let url = format!("sqlite://{}", directory.path().join("test.db").display());
     let store = Store::connect(&url).await.unwrap();
     (directory, store)

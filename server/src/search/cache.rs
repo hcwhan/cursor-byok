@@ -109,7 +109,6 @@ mod tests {
         body::{to_bytes, Body},
         http::{Request, StatusCode},
     };
-    use tempfile::tempdir;
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -117,7 +116,7 @@ mod tests {
 
     #[tokio::test]
     async fn stores_uuid_named_content_and_serves_it_from_existing_router() {
-        let directory = tempdir().unwrap();
+        let directory = crate::store::testing::TestTempDir::new("cache");
         let cache = WebCache::at(directory.path().join("cache").join("web")).unwrap();
         cache.set_service_addr("0.0.0.0:4312".parse().unwrap());
 

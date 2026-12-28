@@ -336,8 +336,8 @@ fn run_kind_columns(kind: &RunKind) -> (Option<&str>, Option<&str>, &'static str
 mod tests {
     use super::*;
 
-    async fn crashed_store() -> (tempfile::TempDir, String, i64) {
-        let dir = tempfile::tempdir().unwrap();
+    async fn crashed_store() -> (crate::store::testing::TempDbDir, String, i64) {
+        let dir = crate::store::testing::TempDbDir::new();
         let url = format!("sqlite://{}", dir.path().join("runs.db").display());
         let store = Store::connect(&url).await.unwrap();
         let conversation = ConversationId("conversation".into());

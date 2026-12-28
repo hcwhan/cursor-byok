@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { checkDocs } from './docs-check.mjs';
+import { testWorkspace } from './test-temp.mjs';
 
 const map = [
   '## 仓库结构', '```text', '.', '├── .agents/skills/  Area policies',
@@ -13,8 +13,7 @@ const map = [
 ].join('\n');
 
 function check(t, changes = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'docs-gate-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = testWorkspace(t, 'docs-gate-');
   const docs = {
     'AGENTS.md': map,
     'README.md': '[guide](./AGENTS.md#工程指南)\n`make check`\n`npm --prefix apps/desktop run check`\n\n```bash\ncargo test -p cursor-server --test recovery\n```',

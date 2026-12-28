@@ -1265,7 +1265,7 @@ mod tests {
 
     #[test]
     fn merge_local_rules_appends_and_dedupes_by_content() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TestTempDir::new("rules");
         std::fs::write(directory.path().join("a.md"), "shared rule").unwrap();
         std::fs::write(directory.path().join("b.md"), "local only rule").unwrap();
         std::fs::write(directory.path().join("c.md"), "   \n").unwrap();
@@ -1290,7 +1290,7 @@ mod tests {
 
     #[test]
     fn desktop_rules_only_follow_their_own_workspace_repositories() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TestTempDir::new("rules");
         let store =
             crate::cursor::services::knowledge::RuleStore::open(directory.path().into()).unwrap();
         for (id, git_origin) in [
@@ -1339,7 +1339,7 @@ mod tests {
 
     #[test]
     fn personal_markdown_is_still_loaded_after_refreshing_cursor_rules() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("rules");
         let store = crate::cursor::services::knowledge::RuleStore::open(dir.path().into()).unwrap();
         let personal = dir.path().join("personal");
         std::fs::create_dir(&personal).unwrap();
@@ -1360,7 +1360,7 @@ mod tests {
 
     #[test]
     fn merge_local_rules_survives_a_missing_directory() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TestTempDir::new("rules");
         let mut context = pb::RequestContext::default();
         merge_local_rules(&mut context, &directory.path().join("nested/rules"));
         assert!(context.non_file_rules.is_empty());

@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn restoring_a_binding_keeps_the_port_and_credential() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("ssh-agent");
         let path = dir.path().join("binding.json");
         assert!(Binding::load(&path).unwrap().is_none());
         let secret = uuid::Uuid::new_v4().simple().to_string();

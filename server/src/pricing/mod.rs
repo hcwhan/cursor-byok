@@ -115,7 +115,7 @@ mod tests {
 
     #[tokio::test]
     async fn published_prices_reach_past_and_later_models_and_survive_an_outage() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()

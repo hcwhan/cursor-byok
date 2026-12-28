@@ -469,9 +469,9 @@ mod routing_tests {
         Router,
         CursorProxy,
         tokio::task::JoinHandle<()>,
-        tempfile::TempDir,
+        crate::store::testing::TempDbDir,
     ) {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()
@@ -659,7 +659,7 @@ mod routing_tests {
 
     #[tokio::test]
     async fn cursor_rpcs_skip_the_browser_guard() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()
@@ -693,7 +693,7 @@ mod routing_tests {
 
     #[tokio::test]
     async fn run_sse_with_a_missing_first_append_has_a_deadline() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()
@@ -741,7 +741,7 @@ mod routing_tests {
 
     #[tokio::test]
     async fn unavailable_byok_models_never_reach_cursor_upstream() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()
@@ -844,7 +844,7 @@ mod routing_tests {
 
     #[tokio::test]
     async fn legacy_plugin_model_requests_are_forwarded_to_cursor_upstream() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()
@@ -916,7 +916,7 @@ mod routing_tests {
 
     #[tokio::test]
     async fn out_of_order_client_heartbeat_waits_for_first_run_request_route() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()
@@ -1050,7 +1050,7 @@ mod routing_tests {
         Router,
         TransportRegistry,
         tokio::task::JoinHandle<()>,
-        tempfile::TempDir,
+        crate::store::testing::TempDbDir,
     ) {
         let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = socket.local_addr().unwrap();
@@ -1063,8 +1063,8 @@ mod routing_tests {
     async fn bidi_routing_app_with_url(
         upstream_url: String,
         route_wait_timeout: std::time::Duration,
-    ) -> (Router, TransportRegistry, tempfile::TempDir) {
-        let temp = tempfile::tempdir().unwrap();
+    ) -> (Router, TransportRegistry, crate::store::testing::TempDbDir) {
+        let temp = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()

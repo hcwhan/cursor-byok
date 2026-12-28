@@ -1,7 +1,32 @@
-//! Gives SQLite tests a migrated database whose directory lives as long as the fixture.
+//! Provides SQLite fixtures and the database directory guard for tests.
 
+use std::path::Path;
+
+pub use test_temp::TestTempDir;
+
+#[cfg(test)]
 use super::Store;
 
+/// A database directory under `<system temp>/cursor-byok/test/.tmp-db-*`.
+pub struct TempDbDir(TestTempDir);
+
+impl TempDbDir {
+    pub fn new() -> Self {
+        Self(TestTempDir::new("db"))
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Default for TempDbDir {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(crate) struct OfficialSummarySnapshot {
     pub attempt_id: i64,
@@ -18,13 +43,15 @@ pub(crate) struct OfficialSummarySnapshot {
     pub error_message: Option<String>,
 }
 
-pub(crate) async fn temp_store() -> (tempfile::TempDir, Store) {
-    let directory = tempfile::tempdir().unwrap();
+#[cfg(test)]
+pub(crate) async fn temp_store() -> (TempDbDir, Store) {
+    let directory = TempDbDir::new();
     let url = format!("sqlite://{}", directory.path().join("test.db").display());
     let store = Store::connect(&url).await.unwrap();
     (directory, store)
 }
 
+#[cfg(test)]
 pub(crate) async fn fetch_official_summary(
     store: &Store,
     request_id: &str,
@@ -41,12 +68,14 @@ pub(crate) async fn fetch_official_summary(
     .unwrap()
 }
 
+#[cfg(test)]
 pub(crate) async fn official_summary(store: &Store, request_id: &str) -> OfficialSummarySnapshot {
     fetch_official_summary(store, request_id)
         .await
         .expect("official summary row must exist")
 }
 
+#[cfg(test)]
 pub(crate) async fn wait_for_official_summary(
     store: &Store,
     request_id: &str,

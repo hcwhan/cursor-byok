@@ -944,7 +944,7 @@ mod tests {
 
     #[tokio::test]
     async fn filtered_pages_include_older_calls_and_interleave_official_history() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()
@@ -1094,7 +1094,7 @@ mod tests {
     #[tokio::test]
     async fn context_usage_requires_the_same_history_prefix_and_execution_path() {
         use crate::model::{CanonicalMessage, ConversationId, Origin, Role};
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()

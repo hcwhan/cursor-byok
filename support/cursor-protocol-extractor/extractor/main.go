@@ -24,9 +24,13 @@ func (paths *inputPaths) Set(value string) error {
 	return nil
 }
 
-// bailIf 在不可恢复错误时打印信息并退出。
+// cleanupTempFiles 在正常结束或错误退出前删除已复制的临时 bundle 文件。
+var cleanupTempFiles = func() {}
+
+// bailIf 在不可恢复错误时先清理临时文件，再打印信息并退出。
 func bailIf(err error) {
 	if err != nil {
+		cleanupTempFiles()
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -83,11 +87,20 @@ func main() {
 
 	// 复制到临时文件后再格式化，避免修改 Cursor 安装目录。
 	fmt.Printf("Copying %d source bundle(s) to temp directory...\n", len(inputs))
+	tempRoot := filepath.Join(os.TempDir(), "cursor-byok", "extractor")
+	bailIf(os.MkdirAll(tempRoot, 0o755))
 	tempFileNames := make([]string, 0, len(inputs))
+	cleanupTempFiles = func() {
+		for _, tempFileName := range tempFileNames {
+			_ = os.Remove(tempFileName)
+		}
+		_ = os.Remove(tempRoot)
+	}
+	defer cleanupTempFiles()
 	for _, inputPath := range inputs {
 		originalFile, err := os.Open(inputPath)
 		bailIf(err)
-		tempFile, err := os.CreateTemp(os.TempDir(), "cursor-source-*.js")
+		tempFile, err := os.CreateTemp(tempRoot, "cursor-source-*.js")
 		bailIf(err)
 		_, err = io.Copy(tempFile, originalFile)
 		bailIf(err)
@@ -123,10 +136,6 @@ func main() {
 	fmt.Println("Extracting Proto definitions...")
 	SetStrictMode(*strict)
 	ExtractProtosFromFiles(tempFileNames, *outputDir)
-
-	for _, tempFileName := range tempFileNames {
-		_ = os.Remove(tempFileName)
-	}
 
 	fmt.Printf("\nOutput directory: %s\n", *outputDir)
 }

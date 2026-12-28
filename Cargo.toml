@@ -3,6 +3,7 @@ members = [
     "server",
     "apps/desktop/src-tauri",
     "crates/proxy-tunnel",
+    "crates/test-temp",
     "apps/remote-proxy",
 ]
 resolver = "2"

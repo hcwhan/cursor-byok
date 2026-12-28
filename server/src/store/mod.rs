@@ -16,8 +16,8 @@ mod runs;
 mod settings;
 mod sqlite;
 mod storage;
-#[cfg(test)]
-pub(crate) mod testing;
+#[doc(hidden)]
+pub mod testing;
 mod tool_rounds;
 mod vision;
 mod writer;

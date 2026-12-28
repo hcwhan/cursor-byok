@@ -195,7 +195,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_busy_daemon_is_not_replaced() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("agent-host");
         let path = dir.path().join("daemon.sock");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
         let router = axum::Router::new().route(

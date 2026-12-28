@@ -434,8 +434,8 @@ mod tests {
     use super::*;
     use crate::store::ProxyMode;
 
-    async fn test_store() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
+    async fn test_store() -> (crate::store::testing::TempDbDir, Store) {
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()

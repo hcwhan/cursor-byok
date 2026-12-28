@@ -298,7 +298,7 @@ mod tests {
     use super::*;
     use crate::model::{NewLlmCall, ProviderType};
 
-    async fn fixture() -> (tempfile::TempDir, Store, CallRecorder) {
+    async fn fixture() -> (crate::store::testing::TempDbDir, Store, CallRecorder) {
         let (dir, store) = crate::store::testing::temp_store().await;
         let recorder = start(&store, "cancel-on-drop").await;
         (dir, store, recorder)
@@ -430,7 +430,7 @@ mod tests {
             }
             unreachable!();
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let status = tokio::process::Command::new(std::env::current_exe().unwrap())
             .arg("--exact").arg("provider::recorder::tests::restart_preserves_completed_calls_and_interrupts_only_unfinished_work")
             .current_dir(dir.path()).env(CHILD, "1").env("HOME", dir.path())

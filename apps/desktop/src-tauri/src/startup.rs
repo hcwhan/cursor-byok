@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn panic_record_is_persisted_synchronously_to_log_directory() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = test_temp::TestTempDir::new("startup");
         let backtrace = Backtrace::disabled();
         append_panic_record(
             dir.path(),

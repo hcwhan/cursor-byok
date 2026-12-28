@@ -291,7 +291,7 @@ mod tests {
         }
     }
 
-    async fn registry() -> (tempfile::TempDir, Store, TransportRegistry) {
+    async fn registry() -> (crate::store::testing::TempDbDir, Store, TransportRegistry) {
         let (directory, store) = temp_store().await;
         let registry = TransportRegistry::new(
             store.clone(),

@@ -1145,7 +1145,7 @@ mod tests {
             .await
             .unwrap();
         }
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let report = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
             .await;
@@ -1179,7 +1179,7 @@ mod tests {
         .execute(store.pool())
         .await
         .unwrap();
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let report = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
             .await;
@@ -1225,7 +1225,7 @@ mod tests {
             .await
             .unwrap();
         }
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         fs::create_dir_all(data_dir.path().join("pi-sandbox")).unwrap();
         let report = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
@@ -1342,7 +1342,7 @@ mod tests {
         ] {
             store.start_llm_call(record).await.unwrap();
         }
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let report = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
             .await;
@@ -1370,7 +1370,7 @@ mod tests {
 
     #[tokio::test]
     async fn startup_store_removes_retired_running_calls_before_recovering_the_rest() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let data_dir = dir.path().join("managed");
         let url = format!("sqlite://{}", dir.path().join("startup.db").display());
         let seeded = Store::connect(&url).await.unwrap();
@@ -1584,7 +1584,7 @@ mod tests {
 
     #[test]
     fn one_failed_directory_does_not_block_the_rest_and_the_next_run_retries_it() {
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         seed_data_dir(data_dir.path());
         let failed = data_dir.path().join("pi-agent");
         let failures = Arc::new(Mutex::new(Vec::new()));
@@ -1619,7 +1619,7 @@ mod tests {
 
     #[test]
     fn retired_phone_hosts_file_is_removed_and_failed_items_retry() {
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let root = data_dir.path();
         let retired = root.join("ssh-agent-hosts.json");
         fs::write(&retired, b"[]").unwrap();
@@ -1671,7 +1671,7 @@ mod tests {
             .await
             .unwrap();
         }
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let root = data_dir.path();
         let blocked = root.join("ssh-agent-hosts.json");
         fs::create_dir_all(blocked.join("blocker")).unwrap();
@@ -1715,7 +1715,7 @@ mod tests {
     #[tokio::test]
     async fn cleanup_on_a_fresh_install_changes_nothing() {
         let (_database, store) = crate::store::testing::temp_store().await;
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let prices_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM model_prices")
             .fetch_one(store.pool())
             .await
@@ -1766,7 +1766,7 @@ mod tests {
 
     #[test]
     fn browser_host_data_files_are_removed_and_failed_items_retry() {
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let root = data_dir.path();
         let paths = browser_host_data_paths(root);
         assert_eq!(paths.len(), if cfg!(windows) { 3 } else { 2 });
@@ -1848,7 +1848,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn browser_manifest_cleanup_removes_only_the_retired_host_from_existing_profiles() {
-        let config = tempfile::tempdir().unwrap();
+        let config = crate::store::testing::TestTempDir::new("cleanup");
         for profile in LINUX_BROWSER_PROFILES {
             let directory = config.path().join(profile).join("NativeMessagingHosts");
             fs::create_dir_all(&directory).unwrap();
@@ -1926,7 +1926,7 @@ mod tests {
     #[tokio::test]
     async fn browser_host_cleanup_counts_are_reported_and_failures_are_isolated() {
         let (_database, store) = crate::store::testing::temp_store().await;
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let report = store
             .cleanup_retired_state(data_dir.path(), |_| (2, 1))
             .await;
@@ -2006,7 +2006,7 @@ mod tests {
             .unwrap();
         }
 
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let first = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
             .await;
@@ -2253,7 +2253,7 @@ mod tests {
             .unwrap();
         }
 
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let report = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
             .await;
@@ -2328,7 +2328,7 @@ mod tests {
         .execute(store.pool())
         .await
         .unwrap();
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         let first = store
             .cleanup_retired_state(data_dir.path(), |_| (0, 0))
             .await;
@@ -2382,7 +2382,7 @@ mod tests {
 
     #[test]
     fn failed_plugin_directory_cleanup_does_not_block_other_directories_and_retries() {
-        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir = crate::store::testing::TestTempDir::new("cleanup");
         seed_data_dir(data_dir.path());
         let failed = data_dir.path().join("plugins");
         let (removed, failures) = cleanup_retired_files_with(data_dir.path(), |path| {

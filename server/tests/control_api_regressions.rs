@@ -48,7 +48,7 @@ fn model_input() -> ModelConfigInput {
     }
 }
 
-async fn setup() -> (Router, Store, tempfile::TempDir) {
+async fn setup() -> (Router, Store, cursor_server::store::testing::TempDbDir) {
     let (directory, store) = fixtures::temp_store().await;
     store.create_model(&model_input()).await.unwrap();
     let control = ControlService::new(

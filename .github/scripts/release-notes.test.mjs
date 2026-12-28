@@ -1,41 +1,41 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { releaseNotes } from "./release-notes.mjs";
+import { testWorkspace } from "./test-temp.mjs";
 
-async function withNotes(content) {
-  const root = await mkdtemp(join(tmpdir(), "release-notes-"));
+async function withNotes(t, content) {
+  const root = testWorkspace(t, "release-notes-");
   await mkdir(join(root, "docs/releases"), { recursive: true });
   if (content !== undefined) await writeFile(join(root, "docs/releases/v1.2.3.md"), content);
   return root;
 }
 
-test("publishes the changes written for the version", async () => {
-  const root = await withNotes("## 主要更新\n\n- 修复压缩\n");
+test("publishes the changes written for the version", async (t) => {
+  const root = await withNotes(t, "## 主要更新\n\n- 修复压缩\n");
   const notes = await releaseNotes({ root, version: "1.2.3" });
   assert.match(notes, /^## 主要更新\n\n- 修复压缩\n/);
   assert.match(notes, /Download the installer/);
   assert.doesNotMatch(notes, /Beta release/);
 });
 
-test("a version without written changes cannot be released", async () => {
+test("a version without written changes cannot be released", async (t) => {
   for (const content of [undefined, "", "## 主要更新\n\nTBD\n"]) {
-    const root = await withNotes(content);
+    const root = await withNotes(t, content);
     await assert.rejects(releaseNotes({ root, version: "1.2.3" }), /docs\/releases\/v1\.2\.3\.md/);
   }
 });
 
-test("a beta says so", async () => {
-  const root = await withNotes();
+test("a beta says so", async (t) => {
+  const root = await withNotes(t);
   await writeFile(join(root, "docs/releases/v1.2.3-beta.1.md"), "- 试用\n");
   assert.match(await releaseNotes({ root, version: "1.2.3-beta.1" }), /Beta release/);
 });
 
-test("the version cannot leave the notes directory", async () => {
-  const root = await withNotes("- x\n");
+test("the version cannot leave the notes directory", async (t) => {
+  const root = await withNotes(t, "- x\n");
   await assert.rejects(releaseNotes({ root, version: "../v1.2.3" }), /semantic version/);
 });
 

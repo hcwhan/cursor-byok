@@ -53,7 +53,7 @@ async fn v0_1_5_beta_1_schema_upgrades_to_checkpoints_without_losing_rows() {
 
     static ALL_MIGRATIONS: Migrator = sqlx::migrate!("./migrations");
 
-    let directory = tempfile::tempdir().unwrap();
+    let directory = cursor_server::store::testing::TempDbDir::new();
     let database_path = directory.path().join("upgrade.db");
     let database_url = format!("sqlite://{}", database_path.display());
     let pool = SqlitePoolOptions::new()

@@ -71,7 +71,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_wal_file_is_capped_so_it_cannot_keep_its_high_water_mark() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("test.db").display()

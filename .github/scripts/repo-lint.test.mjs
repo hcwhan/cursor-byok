@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { lintDependencies, lintRepository } from './repo-lint.mjs';
+import { testWorkspace } from './test-temp.mjs';
 
 function workspace(t, changes = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'repo-gate-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = testWorkspace(t, 'repo-gate-');
   const version = '{"version":"1.2.3"}';
   const files = {
     'server/src/api.rs': '//! Serves requests.\nconst SQL: &str = "SELECT count(*) FROM calls";',

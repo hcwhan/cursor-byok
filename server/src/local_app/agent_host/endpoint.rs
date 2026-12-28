@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_root_base_that_is_not_a_directory_is_reported() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("agent-host");
         let base = dir.path().join("grok");
         std::fs::write(&base, b"not a directory").unwrap();
         let (roots, errors) = daemon_roots_under(&base);
@@ -331,7 +331,7 @@ mod tests {
             time::{Duration, SystemTime},
         };
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("agent-host");
         let stable = dir.path().join("agent-host-daemon");
         let nightly = dir.path().join("agent-host-daemon-nightly");
         std::fs::create_dir_all(&stable).unwrap();
@@ -370,7 +370,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_backend_url_is_read_from_reactive_storage() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let path = dir.path().join("state.vscdb");
         let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(&path)

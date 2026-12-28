@@ -223,7 +223,7 @@ async fn answering_the_approval_settles_the_question_card_without_waiting_for_th
 async fn a_directory_removed_before_approval_fails_the_call_and_still_settles_the_question() {
     let runtime = CursorToolRuntime::default();
     let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
-    let directory = tempfile::tempdir().unwrap();
+    let directory = crate::store::testing::TestTempDir::new("local-run");
     let mcp_call = call(
         "local_run",
         json!({"command":"printf gone", "cwd":directory.path()}),
@@ -370,7 +370,7 @@ async fn the_approval_question_is_english_without_a_store() {
 async fn approving_local_run_once_allows_all_commands_in_the_same_conversation() {
     let runtime = CursorToolRuntime::default();
     let (results, _receiver) = crate::cursor::tools::tool_call_result::tool_result_channel();
-    let other_dir = tempfile::tempdir().unwrap();
+    let other_dir = crate::store::testing::TestTempDir::new("local-run");
     let first = start_call(
         &runtime,
         &results,
@@ -422,7 +422,7 @@ async fn only_the_bound_allowlisted_ssh_host_dispatches_a_desktop_command_withou
         })
         .await
         .unwrap();
-    let desktop = tempfile::tempdir().unwrap();
+    let desktop = crate::store::testing::TestTempDir::new("local-run");
     let shared = desktop.path().join("project__SSH__allowed_");
     std::fs::create_dir(&shared).unwrap();
     let args = json!({"command": "test-command", "cwd": shared});

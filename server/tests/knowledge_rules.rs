@@ -117,7 +117,7 @@ async fn decode<M: Message + Default>(response: Response<Body>) -> M {
 async fn offline_crud_round_trip_persists_markdown() {
     let (_store_dir, store) = fixtures::temp_store().await;
     let upstream = unreachable_upstream(&store);
-    let rules_dir = tempfile::tempdir().unwrap();
+    let rules_dir = cursor_server::store::testing::TestTempDir::new("rules");
     let rules_root = rules_dir.path().join("rules");
     let service = KnowledgeService::with_root(rules_root.clone()).unwrap();
 
@@ -207,7 +207,7 @@ async fn offline_crud_round_trip_persists_markdown() {
 async fn updating_missing_rule_reports_failure() {
     let (_store_dir, store) = fixtures::temp_store().await;
     let upstream = unreachable_upstream(&store);
-    let rules_dir = tempfile::tempdir().unwrap();
+    let rules_dir = cursor_server::store::testing::TestTempDir::new("rules");
     let service = KnowledgeService::with_root(rules_dir.path().join("rules")).unwrap();
 
     let response = knowledge::update(

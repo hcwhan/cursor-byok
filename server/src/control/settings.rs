@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn local_run_known_hosts_use_saved_entries_and_ssh_config() {
-        let home = tempfile::tempdir().unwrap();
+        let home = crate::store::testing::TestTempDir::new("settings");
         let ssh = home.path().join(".ssh");
         std::fs::create_dir_all(&ssh).unwrap();
         std::fs::write(

@@ -278,7 +278,7 @@ mod tests {
         use hudsucker::hyper::Request;
         use hudsucker::hyper_util::rt::{TokioExecutor, TokioIo};
 
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("agent-host");
         let socket = dir.path().join("daemon.sock");
         let (_shutdown, _receiver) = watch::channel(false);
         let placeholder = Placeholder::start(Endpoint::Unix(socket.clone()))
@@ -313,7 +313,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_non_socket_file_is_not_removed() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("agent-host");
         let path = dir.path().join("daemon.sock");
         std::fs::write(&path, b"not a socket").unwrap();
         assert!(!is_socket(&path));

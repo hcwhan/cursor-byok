@@ -258,7 +258,7 @@ mod tests {
 
     #[tokio::test]
     async fn management_listener_recovers_interrupted_calls_and_serves_models() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let database_url = format!("sqlite://{}", dir.path().join("config.db").display());
         let store = crate::store::Store::connect(&database_url).await.unwrap();
         sqlx::query(

@@ -37,7 +37,7 @@ fn run_in_isolated_home(test: &str) -> bool {
 
     // A temporary database alone is not enough: constructing the control
     // service also initializes paths used by the runtime and Cursor harness.
-    let home = tempfile::tempdir().unwrap();
+    let home = cursor_server::store::testing::TestTempDir::new("home");
     let result = Command::new(env::current_exe().unwrap())
         .args(["--exact", test])
         .env(CHILD_TEST, test)
@@ -57,14 +57,14 @@ fn run_in_isolated_home(test: &str) -> bool {
 }
 
 struct Fixture {
-    _directory: tempfile::TempDir,
+    _directory: cursor_server::store::testing::TempDbDir,
     store: Store,
     router: Router,
 }
 
 impl Fixture {
     async fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = cursor_server::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             directory.path().join("moonshot.db").display()

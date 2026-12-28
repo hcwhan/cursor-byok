@@ -176,7 +176,7 @@ mod tests {
 
     #[tokio::test]
     async fn reinjection_repairs_local_membership_cache() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let path = directory.path().join("state.vscdb");
         inject_if_missing_at(&path).await.unwrap();
 
@@ -232,7 +232,7 @@ mod tests {
 
     #[tokio::test]
     async fn disabling_takeover_removes_only_the_injected_account() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let path = directory.path().join("state.vscdb");
         inject_if_missing_at(&path).await.unwrap();
         remove_injected_at(&path).await.unwrap();

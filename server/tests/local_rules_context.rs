@@ -39,7 +39,7 @@ async fn local_markdown_rules_land_in_the_request_context_message() {
     )
     .unwrap();
 
-    let rules_dir = tempfile::tempdir().unwrap();
+    let rules_dir = cursor_server::store::testing::TestTempDir::new("rules");
     let rules_root = rules_dir.path().join("rules");
     std::fs::create_dir_all(&rules_root).unwrap();
     std::fs::write(rules_root.join("17353272.md"), "Always answer in haiku.").unwrap();

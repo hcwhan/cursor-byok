@@ -115,7 +115,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_byok_token_is_not_an_official_image_session() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             dir.path().join("local.db").display()
@@ -165,7 +165,7 @@ mod tests {
             }),
         );
         let server = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let store = crate::store::Store::connect(&format!(
             "sqlite://{}",
             dir.path().join("test.db").display()

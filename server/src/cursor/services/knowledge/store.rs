@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn upserts_lists_and_removes_rules() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::store::testing::TestTempDir::new("rules");
         let store = RuleStore::open(root.path().join("rules")).unwrap();
         store
             .upsert(&record("100", "older", "2026-01-01T00:00:00.000Z"))
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn rejects_path_traversal_ids() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::store::testing::TestTempDir::new("rules");
         let store = RuleStore::open(root.path().join("rules")).unwrap();
         assert!(store.get("../escape").is_err());
         assert!(store.get("a/b").is_err());
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn compacts_offline_journal() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::store::testing::TestTempDir::new("rules");
         let store = RuleStore::open(root.path().join("rules")).unwrap();
 
         // 离线新增后再更新:回放 add 即可携带最新内容,不产生 update 日志。
@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn promote_renames_rule_and_journal_ids() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::store::testing::TestTempDir::new("rules");
         let store = RuleStore::open(root.path().join("rules")).unwrap();
         store
             .upsert(&record("local-a", "content", "2026-01-01T00:00:00.000Z"))
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn replace_all_mirrors_upstream_state() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::store::testing::TestTempDir::new("rules");
         let store = RuleStore::open(root.path().join("rules")).unwrap();
         store
             .upsert(&record("stale", "gone soon", "2026-01-01T00:00:00.000Z"))
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn lists_hand_written_markdown_without_metadata() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::store::testing::TestTempDir::new("rules");
         let store = RuleStore::open(root.path().join("rules")).unwrap();
         std::fs::write(root.path().join("rules/manual_rule.md"), "hand written").unwrap();
 

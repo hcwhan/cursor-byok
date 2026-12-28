@@ -293,7 +293,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_locked_root_keeps_another_lock_out() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TestTempDir::new("agent-host");
         let root = dir.path();
         let _first = lock_root(root).await.unwrap();
         assert!(lock_root(root).await.is_err());

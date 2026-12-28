@@ -53,7 +53,7 @@ mod tests {
 
     #[tokio::test]
     async fn engine_and_publisher_share_one_load_per_current_checkpoint() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!("sqlite://{}", dir.path().join("run.db").display()))
             .await
             .unwrap();

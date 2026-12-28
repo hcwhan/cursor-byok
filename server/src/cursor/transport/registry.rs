@@ -558,8 +558,8 @@ mod tests {
         }
     }
 
-    async fn registry() -> (TransportRegistry, tempfile::TempDir) {
-        let temp = tempfile::tempdir().unwrap();
+    async fn registry() -> (TransportRegistry, crate::store::testing::TempDbDir) {
+        let temp = crate::store::testing::TempDbDir::new();
         let store = Store::connect(&format!(
             "sqlite://{}",
             temp.path().join("state.db").display()

@@ -150,7 +150,9 @@ def report(db, label, queries, lookup):
         assert not any(step.startswith(("SCAN tc", "SCAN tr")) for step in plan), plan
     return canonical(db, queries)
 
-with tempfile.TemporaryDirectory(prefix="byok-calls-bench-") as temp:
+bench_root = Path(tempfile.gettempdir()) / "cursor-byok" / "bench"
+bench_root.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(prefix="byok-calls-bench-", dir=bench_root) as temp:
     path = Path(temp) / "bench.db"
     db = seeded(path)
     print(f"SQLite {sqlite3.sqlite_version}: 100000 calls and 100000 tool calls, seven-day window")

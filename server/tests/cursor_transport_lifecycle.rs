@@ -13,7 +13,7 @@ use cursor_server::cursor::{
     transport::TransportRegistry,
 };
 
-async fn registry() -> (tempfile::TempDir, TransportRegistry) {
+async fn registry() -> (cursor_server::store::testing::TempDbDir, TransportRegistry) {
     let (directory, store) = fixtures::temp_store().await;
     let assets = PromptAssets::load(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

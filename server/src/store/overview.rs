@@ -678,7 +678,7 @@ mod tests {
         use sqlx::sqlite::SqlitePoolOptions;
         use tokio::sync::oneshot;
 
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::store::testing::TempDbDir::new();
         let url = format!(
             "sqlite://{}",
             directory.path().join("snapshot.db").display()
