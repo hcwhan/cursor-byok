@@ -48,6 +48,12 @@
 └── .github/                CI、发布工作流与仓库门禁
 ```
 
+## 临时目录
+
+- 项目代码在系统临时目录（`%TEMP%`、`/tmp` 等）中创建的文件或目录，统一放在 `<temp>/cursor-byok/<组件>/` 下，不得直接散落在系统临时目录根下。
+- 测试统一使用 `test` 组件，即 `<temp>/cursor-byok/test/`；benchmark、协议提取器等非测试用途使用各自的组件名（如 `bench`、`extractor`）。
+- 临时目录或文件必须由创建方负责清理；测试在结束时通过 `t.after` 或夹具 `Drop` 等机制删除，不能只依赖人工清理。共享辅助位于 `crates/test-temp` 与 `.github/scripts/test-temp.mjs`。
+
 ## 开发与验证
 
 命令与启动方式见[本地开发](README.md#本地开发)及 [Makefile](Makefile)，此处不重复列出。全量检查集中在 git commit 前执行一次。
