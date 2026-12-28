@@ -1,9 +1,5 @@
-//! Projects call timing, conversation costs, and credential-scrubbed diagnostic exports.
-use std::{
-    collections::{BTreeMap, HashSet},
-    ops::Range,
-    sync::LazyLock,
-};
+//! Projects call timing and conversation costs with credential redaction.
+use std::collections::{BTreeMap, HashSet};
 
 use axum::{
     extract::{Path, State},
@@ -16,11 +12,8 @@ use sqlx::SqliteConnection;
 use url::Url;
 
 use crate::{
-    model::{
-        is_sensitive_header, CredentialRedactor, CursorRunTraceArtifact, LlmCallResponseChunk,
-        LlmCallSummary,
-    },
-    store::{now_ms, Store},
+    model::{CredentialRedactor, LlmCallSummary},
+    store::{call_input_parts, Store},
     Error, Result,
 };
 
@@ -41,56 +34,11 @@ pub(super) async fn cost(
     Path(conversation_id): Path<String>,
 ) -> Result<impl IntoResponse> {
     let mut tx = service.store.pool().begin().await?;
-    let (mut cost, calls) = read_cost(&mut tx, &conversation_id).await?;
-    let headers = Store::conversation_error_headers(&mut tx, &conversation_id).await?;
+    let (mut cost, _) = read_cost(&mut tx, &conversation_id).await?;
     tx.commit().await?;
-    let mut secrets = service.diagnostic_secrets().await?;
-    for headers in headers {
-        secrets.observe_headers(&serde_json::from_str(&headers)?, false);
-    }
-    for call in &calls {
-        secrets.observe_call(call);
-    }
-    scrub_json(&mut cost, &secrets.redactor(), &secrets.header_names, false);
+    let secrets = service.diagnostic_secrets().await?;
+    scrub_json(&mut cost, &secrets.redactor());
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(cost)))
-}
-
-pub(super) async fn diagnostic_pack(
-    State(service): State<ControlService>,
-    Path(conversation_id): Path<String>,
-) -> Result<impl IntoResponse> {
-    let pack = service
-        .conversation_diagnostic_pack(&conversation_id)
-        .await?;
-    let safe_id: String = pack["conversation_id"]
-        .as_str()
-        .unwrap_or_default()
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .take(72)
-        .collect();
-    let name = if safe_id.is_empty() {
-        "conversation"
-    } else {
-        &safe_id
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/json".to_owned()),
-            (header::CACHE_CONTROL, "no-store".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"diagnostic-{name}.json\""),
-            ),
-        ],
-        serde_json::to_string_pretty(&pack)?,
-    ))
 }
 
 impl ControlService {
@@ -100,29 +48,11 @@ impl ControlService {
             .diagnostic_call(id)
             .await?
             .ok_or_else(|| Error::RunNotFound("provider call".into()))?;
-        let timing = if !call.detailed {
-            Vec::new()
-        } else if let Some(request_id) = id.strip_prefix("cursor:") {
-            self.store.cursor_trace_chunk_timing(request_id).await?
-        } else {
-            self.store.llm_chunk_timing(id).await?
-        };
-        let first_event_ms = timing.first().map(|(_, offset, _)| *offset).or_else(|| {
-            call.first_event_at_ms.map(|event| {
-                event
-                    .saturating_sub(call.request_started_at_ms.unwrap_or(call.created_at_ms))
-                    .max(0)
-            })
+        let first_event_ms = call.first_event_at_ms.map(|event| {
+            event
+                .saturating_sub(call.request_started_at_ms.unwrap_or(call.created_at_ms))
+                .max(0)
         });
-        let mut previous = 0;
-        let chunks = timing
-            .into_iter()
-            .map(|(seq, offset, bytes)| {
-                let delta = offset.saturating_sub(previous).max(0);
-                previous = offset;
-                json!({"seq": seq, "offset_ms": offset, "delta_ms": delta, "bytes": bytes})
-            })
-            .collect::<Vec<_>>();
 
         let mut result = json!({
             "call_id": call.call_id,
@@ -130,7 +60,6 @@ impl ControlService {
             "model_display_name": call.display_name,
             "provider_type": call.provider_type,
             "status": call_status(&call.status),
-            "detailed": call.detailed,
             "started_at_ms": call.created_at_ms,
             "finished_at_ms": call.finished_at_ms,
             "duration_ms": call.duration_ms,
@@ -143,145 +72,12 @@ impl ControlService {
             "cache_read_tokens": call.cache_read_tokens,
             "cache_write_tokens": call.cache_write_tokens,
             "output_tokens": call.output_tokens,
-            "cache_hit_ratio": cache_ratio(call.cache_read_tokens.unwrap_or(0), prompt_input(&call)),
+            "cache_hit_ratio": call_cache_ratio(&call),
             "phases": phases(&call),
-            "chunks": chunks,
         });
         let secrets = self.diagnostic_secrets().await?;
-        scrub_json(
-            &mut result,
-            &secrets.redactor(),
-            &secrets.header_names,
-            false,
-        );
+        scrub_json(&mut result, &secrets.redactor());
         Ok(result)
-    }
-
-    async fn conversation_diagnostic_pack(&self, id: &str) -> Result<Value> {
-        let mut secrets = self.diagnostic_secrets().await?;
-        let mut tx = self.store.pool().begin().await?;
-        let (mut cost, calls) = read_cost(&mut tx, id).await?;
-        let mut requests: BTreeMap<_, _> = Store::conversation_requests(&mut tx, id)
-            .await?
-            .into_iter()
-            .collect();
-        let mut chunks: BTreeMap<String, Vec<LlmCallResponseChunk>> = BTreeMap::new();
-        for (call_id, chunk) in Store::conversation_chunks(&mut tx, id).await? {
-            chunks.entry(call_id).or_default().push(chunk);
-        }
-        let traces = Store::conversation_cursor_traces(&mut tx, id).await?;
-        let mut artifacts: BTreeMap<String, Vec<CursorRunTraceArtifact>> = BTreeMap::new();
-        if !traces.is_empty() {
-            let ids = traces
-                .iter()
-                .map(|trace| &trace.request_id)
-                .collect::<Vec<_>>();
-            let ids = serde_json::to_string(&ids)?;
-            for (request_id, artifact) in Store::cursor_trace_artifact_batch(&mut tx, &ids).await? {
-                artifacts.entry(request_id).or_default().push(artifact);
-            }
-        }
-        tx.commit().await?;
-
-        // Discover credentials from all historical material before emitting any
-        // of it. A header from one request can be echoed in a different event.
-        for call in &calls {
-            secrets.observe_call(call);
-        }
-        for trace in &traces {
-            if let Some(message) = &trace.error_message {
-                secrets.observe_text(message);
-            }
-        }
-        for request in requests.values() {
-            secrets.observe_headers(&request.headers, false);
-            secrets.observe_json(&request.body);
-        }
-        for events in chunks.values() {
-            secrets.observe_parts(events.iter().map(|chunk| chunk.data.as_str()));
-        }
-        for group in artifacts.values() {
-            for artifact in group {
-                secrets.observe_json(&artifact.metadata);
-                // Standalone artifacts are independent documents, not chunks of
-                // one JSON stream. Inspect each before joining stream fragments.
-                if artifact.artifact_type != "run_sse_chunk" {
-                    if let Some(text) = readable_text(&artifact.data) {
-                        secrets.observe_text(text);
-                    }
-                }
-            }
-            secrets.observe_parts(
-                group
-                    .iter()
-                    .filter(|artifact| artifact.artifact_type == "run_sse_chunk")
-                    .filter_map(|artifact| readable_text(&artifact.data)),
-            );
-        }
-        let redactor = secrets.redactor();
-        let names = &secrets.header_names;
-        scrub_json(&mut cost, &redactor, names, false);
-
-        let calls = calls
-            .into_iter()
-            .map(|call| {
-                let mut request = requests.remove(&call.call_id);
-                if let Some(request) = &mut request {
-                    request.headers = json!({});
-                    scrub_json(&mut request.body, &redactor, names, true);
-                }
-                let mut response_chunks = chunks.remove(&call.call_id).unwrap_or_default();
-                scrub_parts(
-                    response_chunks.iter_mut().map(|chunk| &mut chunk.data),
-                    &redactor,
-                );
-                let mut summary = serde_json::to_value(call)?;
-                scrub_json(&mut summary, &redactor, names, false);
-                Ok(json!({"call": summary, "request": request, "response_chunks": response_chunks}))
-            })
-            .collect::<Result<Vec<_>>>()?;
-
-        let traces = traces
-            .into_iter()
-            .map(|trace| {
-                let exported = artifacts.remove(&trace.request_id).unwrap_or_default();
-                let mut text_parts: Vec<_> = exported
-                    .iter()
-                    .map(|artifact| readable_text(&artifact.data).map(str::to_owned))
-                    .collect();
-                scrub_parts(text_parts.iter_mut().filter_map(Option::as_mut), &redactor);
-                let artifacts = exported
-                    .into_iter()
-                    .zip(text_parts)
-                    .map(|(mut artifact, text)| {
-                        scrub_json(&mut artifact.metadata, &redactor, names, true);
-                        json!({
-                            "seq": artifact.seq,
-                            "artifact_type": redact_diagnostic_text(&artifact.artifact_type, &redactor),
-                            "source": redactor.redact(&artifact.source, false),
-                            "metadata": artifact.metadata,
-                            "created_at_ms": artifact.created_at_ms,
-                            "byte_count": artifact.data.len(),
-                            "encoding": if text.is_some() { "utf8" } else { "omitted" },
-                            "data": text.unwrap_or_default(),
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                let mut trace = serde_json::to_value(trace)?;
-                scrub_json(&mut trace, &redactor, names, false);
-                Ok(json!({"trace": trace, "artifacts": artifacts}))
-            })
-            .collect::<Result<Vec<_>>>()?;
-
-        Ok(json!({
-            "exported_at_ms": now_ms(),
-            "version": redactor.redact(&self.app_version, false),
-            "conversation_id": redact_diagnostic_text(id, &redactor),
-            "cost": cost,
-            "calls": calls,
-            "traces": traces,
-            "redacted": true,
-        }))
     }
 
     pub(super) async fn diagnostic_secrets(&self) -> Result<DiagnosticSecrets> {
@@ -289,7 +85,7 @@ impl ControlService {
         let models = self.store.configured_models().await?;
         for model in models {
             secrets.values.push(model.api_key);
-            secrets.observe_headers(&model.custom_headers, true);
+            secrets.observe_headers(&model.custom_headers);
             secrets.observe_url(&model.base_url);
         }
         let proxy = self.store.proxy_settings_secret().await?;
@@ -343,8 +139,164 @@ mod tests {
         tx.commit().await.unwrap();
         assert_eq!(cost["call_count"], 1);
         assert_eq!(cost["by_model"][0]["calls"], 1);
+        assert_eq!(cost["total_input_tokens"], Value::Null);
+        assert_eq!(cost["total_cache_read_tokens"], Value::Null);
+        assert_eq!(cost["total_cache_write_tokens"], Value::Null);
+        assert_eq!(cost["total_output_tokens"], Value::Null);
+        assert_eq!(cost["cache_hit_ratio"], Value::Null);
+        assert_eq!(cost["by_model"][0]["input_tokens"], Value::Null);
+        assert_eq!(cost["by_model"][0]["cache_read_tokens"], Value::Null);
+        assert_eq!(cost["by_model"][0]["output_tokens"], Value::Null);
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].call_id, "cursor:official-view");
+    }
+
+    #[tokio::test]
+    async fn cost_keeps_cache_ratio_and_mixed_totals_unknown_until_all_calls_report() {
+        use crate::model::{NewLlmCall, ProviderType};
+
+        let (_directory, store) = crate::store::testing::temp_store().await;
+        store
+            .start_llm_call(&NewLlmCall {
+                call_id: "partial-cache".into(),
+                run_id: "partial-run".into(),
+                conversation_id: "partial-conversation".into(),
+                provider_call_index: 0,
+                model_hash: "partial-model-hash".into(),
+                provider_type: ProviderType::OpenAiResponses,
+                provider_url: "https://example.test".into(),
+                request_type: ProviderType::OpenAiResponses,
+                request_url: "https://example.test/v1/responses".into(),
+                model_id: "partial-model".into(),
+                display_name: "Partial Model".into(),
+                reasoning_effort: None,
+                fast: false,
+                message_count: 1,
+                tool_count: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .record_llm_usage(
+                "partial-cache",
+                crate::model::Usage {
+                    input_tokens: Some(1_000),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let service = crate::control::test_support::test_service(store.clone());
+        let flame = service.call_flame("partial-cache").await.unwrap();
+        assert_eq!(flame["cache_hit_ratio"], Value::Null);
+
+        let mut tx = store.pool().begin().await.unwrap();
+        let (cost, _) = read_cost(&mut tx, "partial-conversation").await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(cost["total_input_tokens"], 1_000);
+        assert_eq!(cost["total_cache_read_tokens"], Value::Null);
+        assert_eq!(cost["total_output_tokens"], Value::Null);
+        assert_eq!(cost["cache_hit_ratio"], Value::Null);
+        assert_eq!(cost["by_model"][0]["input_tokens"], 1_000);
+        assert_eq!(cost["by_model"][0]["cache_read_tokens"], Value::Null);
+        assert_eq!(cost["by_model"][0]["output_tokens"], Value::Null);
+
+        store
+            .start_official_call_at(
+                "official-mixed",
+                5,
+                Some("partial-conversation"),
+                Some("partial-model"),
+                12,
+                2_000,
+            )
+            .await
+            .unwrap();
+        store
+            .start_official_call_response_at("official-mixed", 5, 200, 2_050)
+            .await
+            .unwrap();
+        store
+            .finish_official_call_at("official-mixed", 5, None, 34, 2, 2_300)
+            .await
+            .unwrap();
+        let mut tx = store.pool().begin().await.unwrap();
+        let (cost, _) = read_cost(&mut tx, "partial-conversation").await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(cost["call_count"], 2);
+        for field in [
+            "total_input_tokens",
+            "total_cache_read_tokens",
+            "total_output_tokens",
+            "cache_hit_ratio",
+        ] {
+            assert_eq!(cost[field], Value::Null, "{field}");
+        }
+    }
+
+    #[tokio::test]
+    async fn anthropic_incomplete_cache_components_keep_input_totals_and_ratio_unknown() {
+        use crate::model::{NewLlmCall, ProviderType, Usage};
+
+        let (_directory, store) = crate::store::testing::temp_store().await;
+        store
+            .start_llm_call(&NewLlmCall {
+                call_id: "anthropic-partial".into(),
+                run_id: "anthropic-run".into(),
+                conversation_id: "anthropic-conversation".into(),
+                provider_call_index: 0,
+                model_hash: "anthropic-model-hash".into(),
+                provider_type: ProviderType::Anthropic,
+                provider_url: "https://example.test".into(),
+                request_type: ProviderType::Anthropic,
+                request_url: "https://example.test/v1/messages".into(),
+                model_id: "anthropic-model".into(),
+                display_name: "Anthropic Model".into(),
+                reasoning_effort: None,
+                fast: false,
+                message_count: 1,
+                tool_count: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .record_llm_usage(
+                "anthropic-partial",
+                Usage {
+                    input_tokens: Some(1_000),
+                    cache_read_tokens: Some(100),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let service = crate::control::test_support::test_service(store.clone());
+        let flame = service.call_flame("anthropic-partial").await.unwrap();
+        assert_eq!(flame["cache_hit_ratio"], Value::Null);
+        let mut tx = store.pool().begin().await.unwrap();
+        let (cost, calls) = read_cost(&mut tx, "anthropic-conversation").await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(cost["total_input_tokens"], Value::Null);
+        assert_eq!(cost["total_cache_read_tokens"], 100);
+        assert_eq!(cost["total_cache_write_tokens"], Value::Null);
+        assert_eq!(cost["cache_hit_ratio"], Value::Null);
+        assert_eq!(cost["by_model"][0]["input_tokens"], Value::Null);
+        assert_eq!(cost["calls"][0]["input_tokens"], Value::Null);
+        assert_eq!(calls.len(), 1);
+        let summary = store
+            .llm_call_summary(&crate::store::LlmCallFilter {
+                time: i64::MIN..=i64::MAX,
+                status: "all",
+                model: None,
+                conversation_id: None,
+                agent: None,
+                error_kind: None,
+                search: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary.total_input_tokens, 0);
+        assert_eq!(summary.points_total, 0);
     }
 }
 
@@ -384,17 +336,29 @@ fn phases(call: &LlmCallSummary) -> Vec<Value> {
     .collect()
 }
 
-fn prompt_input(call: &LlmCallSummary) -> i64 {
-    let input = call.input_tokens.unwrap_or(0).max(0);
-    let cached = call
-        .cache_read_tokens
-        .unwrap_or(0)
-        .max(0)
-        .saturating_add(call.cache_write_tokens.unwrap_or(0).max(0));
-    if call.request_type == "anthropic" {
-        input.saturating_add(cached)
+fn call_input_tokens(call: &LlmCallSummary) -> (i64, i64, Option<i64>) {
+    let context = call
+        .usage
+        .as_ref()
+        .and_then(|usage| usage.get("context_input_tokens"))
+        .and_then(Value::as_i64);
+    let (read, write, _, total) = call_input_parts(
+        &call.request_type,
+        call.input_tokens,
+        call.cache_read_tokens,
+        call.cache_write_tokens,
+        context,
+    );
+    let clamp = |value: u64| value.min(i64::MAX as u64) as i64;
+    (clamp(read), clamp(write), total.map(clamp))
+}
+
+fn call_cache_ratio(call: &LlmCallSummary) -> Option<f64> {
+    let (read, _, total_input) = call_input_tokens(call);
+    if call.cache_read_tokens.is_some() {
+        total_input.and_then(|total| cache_ratio(read, total))
     } else {
-        input.max(cached)
+        None
     }
 }
 
@@ -409,6 +373,10 @@ struct Totals {
     read: i64,
     write: i64,
     output: i64,
+    missing_input: bool,
+    missing_read: bool,
+    missing_write: bool,
+    missing_output: bool,
     duration: i64,
     latency_count: usize,
     latency_sum: f64,
@@ -418,13 +386,14 @@ struct Totals {
 impl Totals {
     fn add(&mut self, call: &LlmCallSummary, currency: Option<&str>, cost: Option<f64>) {
         self.calls += 1;
-        self.input = self.input.saturating_add(prompt_input(call));
-        self.read = self
-            .read
-            .saturating_add(call.cache_read_tokens.unwrap_or(0).max(0));
-        self.write = self
-            .write
-            .saturating_add(call.cache_write_tokens.unwrap_or(0).max(0));
+        let (read, write, total_input) = call_input_tokens(call);
+        self.missing_input |= total_input.is_none();
+        self.missing_read |= call.cache_read_tokens.is_none();
+        self.missing_write |= call.cache_write_tokens.is_none();
+        self.missing_output |= call.output_tokens.is_none();
+        self.input = self.input.saturating_add(total_input.unwrap_or(0));
+        self.read = self.read.saturating_add(read);
+        self.write = self.write.saturating_add(write);
         self.output = self
             .output
             .saturating_add(call.output_tokens.unwrap_or(0).max(0));
@@ -479,7 +448,7 @@ async fn read_cost(tx: &mut SqliteConnection, id: &str) -> Result<(Value, Vec<Ll
             "created_at_ms": call.created_at_ms,
             "duration_ms": call.duration_ms,
             "ttft_ms": call.ttft_ms,
-            "input_tokens": call.input_tokens.map(|_| prompt_input(call)),
+            "input_tokens": call_input_tokens(call).2,
             "cache_read_tokens": call.cache_read_tokens,
             "output_tokens": call.output_tokens,
             "estimated_cost": record.estimated_cost,
@@ -501,9 +470,9 @@ async fn read_cost(tx: &mut SqliteConnection, id: &str) -> Result<(Value, Vec<Ll
             "model_hash": model.model_hash,
             "display_name": model.display_name,
             "calls": usage.calls,
-            "input_tokens": usage.input,
-            "cache_read_tokens": usage.read,
-            "output_tokens": usage.output,
+            "input_tokens": (!usage.missing_input).then_some(usage.input),
+            "cache_read_tokens": (!usage.missing_read).then_some(usage.read),
+            "output_tokens": (!usage.missing_output).then_some(usage.output),
             "avg_ttft_ms": (usage.latency_count > 0).then(|| usage.latency_sum / usage.latency_count as f64),
             "total_cost": price.map(|(_, cost)| cost),
             "currency": price.map(|(currency, _)| currency),
@@ -518,11 +487,15 @@ async fn read_cost(tx: &mut SqliteConnection, id: &str) -> Result<(Value, Vec<Ll
         "conversation_id": id,
         "run_count": runs.len(),
         "call_count": total.calls,
-        "total_input_tokens": total.input,
-        "total_cache_read_tokens": total.read,
-        "total_cache_write_tokens": total.write,
-        "total_output_tokens": total.output,
-        "cache_hit_ratio": cache_ratio(total.read, total.input),
+        "total_input_tokens": (!total.missing_input).then_some(total.input),
+        "total_cache_read_tokens": (!total.missing_read).then_some(total.read),
+        "total_cache_write_tokens": (!total.missing_write).then_some(total.write),
+        "total_output_tokens": (!total.missing_output).then_some(total.output),
+        "cache_hit_ratio": if !total.missing_input && !total.missing_read {
+            cache_ratio(total.read, total.input)
+        } else {
+            None
+        },
         "total_duration_ms": total.duration,
         "costs_by_currency": costs,
         "by_model": by_model,
@@ -538,7 +511,6 @@ async fn read_cost(tx: &mut SqliteConnection, id: &str) -> Result<(Value, Vec<Ll
 #[derive(Default)]
 pub(super) struct DiagnosticSecrets {
     values: Vec<String>,
-    header_names: HashSet<String>,
 }
 
 impl DiagnosticSecrets {
@@ -546,58 +518,8 @@ impl DiagnosticSecrets {
         CredentialRedactor::new(self.values.iter().map(String::as_str))
     }
 
-    pub(super) fn observe_headers(&mut self, value: &Value, configured: bool) {
-        if let Some(fields) = value.as_object() {
-            for (name, value) in fields {
-                if configured || !safe_header(name) {
-                    self.observe_header(name, value);
-                }
-            }
-        } else if let Some(fields) = value.as_array() {
-            for entry in fields {
-                if let Some((name, value)) = entry.get(0).and_then(Value::as_str).zip(entry.get(1))
-                {
-                    if configured || !safe_header(name) {
-                        self.observe_header(name, value);
-                    }
-                }
-            }
-        } else if let Some(text) = value.as_str() {
-            self.observe_parts(std::iter::once(text));
-        }
-    }
-
-    fn observe_call(&mut self, call: &LlmCallSummary) {
-        // A successful call can also echo credentials from its request URL.
-        self.observe_url(&call.provider_url);
-        self.observe_url(&call.request_url);
-        if let Some(message) = &call.error_message {
-            self.observe_text(message);
-        }
-        if let Some(usage) = &call.usage {
-            self.observe_json(usage);
-        }
-    }
-
-    fn observe_header(&mut self, name: &str, value: &Value) {
-        self.header_names.insert(name.to_ascii_lowercase());
+    pub(super) fn observe_headers(&mut self, value: &Value) {
         self.add_values(value);
-        if name.to_ascii_lowercase().contains("cookie") {
-            self.observe_cookie_pairs(value);
-        }
-    }
-
-    fn observe_cookie_pairs(&mut self, value: &Value) {
-        match value {
-            Value::String(value) => self.values.extend(value.split(';').filter_map(|pair| {
-                pair.split_once('=')
-                    .map(|(_, val)| val.trim().trim_matches('"').to_owned())
-            })),
-            Value::Array(items) => items
-                .iter()
-                .for_each(|item| self.observe_cookie_pairs(item)),
-            _ => {}
-        }
     }
 
     fn add_values(&mut self, value: &Value) {
@@ -614,220 +536,21 @@ impl DiagnosticSecrets {
         if let Ok(url) = Url::parse(value) {
             self.values.push(url.username().to_owned());
             self.values.extend(url.password().map(str::to_owned));
-            self.values.extend(
-                url.query_pairs()
-                    .filter(|(name, _)| sensitive(name, &self.header_names))
-                    .map(|(_, val)| val.into_owned()),
-            );
-        }
-    }
-
-    fn observe_json(&mut self, value: &Value) {
-        match value {
-            Value::Object(fields) => {
-                for (name, value) in fields {
-                    if is_header_block(name) {
-                        self.observe_headers(value, false);
-                    } else if sensitive(name, &self.header_names) {
-                        self.observe_header(name, value);
-                    } else {
-                        self.observe_json(value);
-                    }
-                }
-            }
-            Value::Array(items) => items.iter().for_each(|item| self.observe_json(item)),
-            _ => {}
-        }
-    }
-
-    fn observe_parts<'a>(&mut self, parts: impl Iterator<Item = &'a str>) {
-        let joined: String = parts.collect();
-        self.observe_text(&joined);
-    }
-
-    pub(super) fn observe_text(&mut self, text: &str) {
-        for matched in HTTP_URLS.find_iter(text) {
-            self.observe_url(matched.as_str());
-        }
-        if let Ok(value) = serde_json::from_str::<Value>(text) {
-            self.observe_json(&value);
-            return;
-        }
-        for line in text.lines() {
-            if let Some((name, value)) = line.split_once(':') {
-                let name = name.trim();
-                if name.eq_ignore_ascii_case("data") {
-                    if let Ok(value) = serde_json::from_str::<Value>(value.trim()) {
-                        self.observe_json(&value);
-                    }
-                } else if sensitive(name, &self.header_names) {
-                    self.observe_header(name, &Value::String(value.trim().to_owned()));
-                }
-            }
+            self.values
+                .extend(url.query_pairs().map(|(_, val)| val.into_owned()));
         }
     }
 }
 
-fn safe_header(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "accept" | "content-type" | "content-length" | "anthropic-version" | "user-agent"
-    )
-}
-
-fn is_header_block(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "header"
-            | "headers"
-            | "request_headers"
-            | "response_headers"
-            | "requestheaders"
-            | "responseheaders"
-    )
-}
-
-fn sensitive(name: &str, names: &HashSet<String>) -> bool {
-    let lower = name.to_ascii_lowercase();
-    is_sensitive_header(&lower)
-        || names.contains(&lower)
-        || matches!(
-            lower.as_str(),
-            "refreshtoken"
-                | "idtoken"
-                | "sessiontoken"
-                | "privatekey"
-                | "setcookie"
-                | "proxyauthorization"
-                | "oauthaccesstoken"
-        )
-}
-
-fn scrub_json(
-    value: &mut Value,
-    redactor: &CredentialRedactor,
-    names: &HashSet<String>,
-    raw: bool,
-) {
+fn scrub_json(value: &mut Value, redactor: &CredentialRedactor) {
     match value {
-        Value::String(text) => *text = redact_diagnostic_text(text, redactor),
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|item| scrub_json(item, redactor, names, raw)),
-        Value::Object(fields) if raw => {
-            for (name, mut value) in std::mem::take(fields) {
-                if is_header_block(&name) {
-                    value = json!({});
-                } else if sensitive(&name, names) {
-                    value = "[redacted]".into();
-                } else {
-                    scrub_json(&mut value, redactor, names, true);
-                }
-                fields.insert(redactor.redact(&name, false), value);
-            }
-        }
+        Value::String(text) => *text = redactor.redact(text, false),
+        Value::Array(items) => items.iter_mut().for_each(|item| scrub_json(item, redactor)),
         Value::Object(fields) => {
-            for (name, value) in fields {
-                // A recorded endpoint may contain opaque userinfo or query
-                // parameters whose names aren't recognizable as credentials.
-                if matches!(name.as_str(), "provider_url" | "request_url") {
-                    if let Some(clean) = value.as_str().and_then(clean_url) {
-                        *value = clean.into();
-                    }
-                }
-                scrub_json(value, redactor, names, name == "usage");
+            for value in fields.values_mut() {
+                scrub_json(value, redactor);
             }
-        }
-        Value::Number(number) if raw && !redactor.ranges(&number.to_string(), false).is_empty() => {
-            *value = "[redacted]".into();
         }
         _ => {}
-    }
-}
-
-static HTTP_URLS: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r#"(?i)\bhttps?://[^\s"'<>\\]+"#).expect("static diagnostic URL pattern")
-});
-
-fn diagnostic_ranges(text: &str, redactor: &CredentialRedactor) -> Vec<Range<usize>> {
-    let mut ranges = redactor.ranges(text, false);
-    ranges.extend(HTTP_URLS.find_iter(text).filter_map(|matched| {
-        let url = Url::parse(matched.as_str()).ok()?;
-        (!url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some())
-        .then(|| matched.range())
-    }));
-    ranges.sort_unstable_by_key(|range| range.start);
-    let mut merged: Vec<Range<usize>> = Vec::new();
-    for range in ranges {
-        match merged.last_mut() {
-            Some(last) if last.end >= range.start => last.end = last.end.max(range.end),
-            _ => merged.push(range),
-        }
-    }
-    merged
-}
-
-pub(super) fn redact_diagnostic_text(text: &str, redactor: &CredentialRedactor) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut start = 0;
-    for range in diagnostic_ranges(text, redactor) {
-        out.push_str(&text[start..range.start]);
-        out.push_str("[redacted]");
-        start = range.end;
-    }
-    out.push_str(&text[start..]);
-    out
-}
-
-fn clean_url(text: &str) -> Option<String> {
-    let mut url = Url::parse(text).ok()?;
-    if !url.username().is_empty() || url.password().is_some() {
-        url.set_username("").ok()?;
-        url.set_password(None).ok()?;
-    }
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url.into())
-}
-
-fn readable_text(bytes: &[u8]) -> Option<&str> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    text.chars()
-        .all(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r'))
-        .then_some(text)
-}
-
-fn scrub_parts<'a>(parts: impl Iterator<Item = &'a mut String>, redactor: &CredentialRedactor) {
-    let parts: Vec<_> = parts.collect();
-    let combined: String = parts.iter().map(|part| part.as_str()).collect();
-    let mut ranges = diagnostic_ranges(&combined, redactor)
-        .into_iter()
-        .peekable();
-    if ranges.peek().is_none() {
-        return;
-    }
-    // Keep chunk boundaries and offsets, including when a token spans chunks.
-    let mut start = 0;
-    for part in parts {
-        let end = start + part.len();
-        let mut position = start;
-        let mut out = String::new();
-        while let Some(range) = ranges.peek().filter(|range| range.start < end) {
-            if range.start >= position {
-                out.push_str(&combined[position..range.start]);
-                out.push_str("[redacted]");
-            }
-            position = range.end.min(end);
-            if range.end > end {
-                break;
-            }
-            ranges.next();
-        }
-        out.push_str(&combined[position..end]);
-        *part = out;
-        start = end;
     }
 }

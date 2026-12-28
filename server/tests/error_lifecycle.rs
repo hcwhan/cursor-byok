@@ -349,8 +349,8 @@ async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_e
     assert_eq!(decoded.is_expected, Some(true));
     let custom = decoded.details.unwrap();
     assert_eq!(custom.title, "Provider Error");
-    assert_eq!(custom.is_retryable, Some(true));
-    assert_eq!(custom.should_show_immediate_error, Some(false));
+    assert_eq!(custom.is_retryable, Some(false));
+    assert_eq!(custom.should_show_immediate_error, Some(true));
     assert_eq!(
         tokio::time::timeout(std::time::Duration::from_secs(1), output.recv())
             .await

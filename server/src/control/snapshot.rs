@@ -1,14 +1,13 @@
-//! Reports a local, secret-free operational snapshot without loading call bodies.
+//! Reports a local, secret-free operational snapshot without loading call content.
 use axum::{extract::State, http::header, response::IntoResponse, Json};
 use serde_json::{json, Value};
 
 use crate::{
-    cursor::services::observability::trace_dropped_events,
     store::{now_ms, Store},
     Result,
 };
 
-use super::{diagnostics::redact_diagnostic_text, ControlService};
+use super::ControlService;
 
 pub(super) async fn get(State(service): State<ControlService>) -> Result<impl IntoResponse> {
     Ok((
@@ -32,24 +31,13 @@ impl ControlService {
         let mut activity = Store::snapshot_activity(&mut tx, now).await?;
         tx.commit().await?;
 
-        let (detailed_logging, mut secrets) =
-            tokio::try_join!(self.store.detailed_logging(), self.diagnostic_secrets(),)?;
-        // Old detailed logs can contain keys that are no longer configured.
-        for error in &activity.top_errors_24h {
-            if let Some(headers) = &error.headers_json {
-                secrets.observe_headers(&serde_json::from_str(headers)?, false);
-            }
-            secrets.observe_url(&error.request_url);
-            if let Some(message) = &error.sample_message {
-                secrets.observe_text(message);
-            }
-        }
+        let secrets = self.diagnostic_secrets().await?;
         let redactor = secrets.redactor();
         for error in &mut activity.top_errors_24h {
-            error.sample_call_id = redact_diagnostic_text(&error.sample_call_id, &redactor);
-            error.error_kind = redact_diagnostic_text(&error.error_kind, &redactor);
+            error.sample_call_id = redactor.redact(&error.sample_call_id, false);
+            error.error_kind = redactor.redact(&error.error_kind, false);
             if let Some(message) = &mut error.sample_message {
-                *message = redact_diagnostic_text(message, &redactor);
+                *message = redactor.redact(message, false);
                 message.truncate(message.floor_char_boundary(2048));
             }
         }
@@ -62,9 +50,9 @@ impl ControlService {
                 let metrics = window.remove(&model.hash).unwrap_or_default();
                 json!({
                     "model_hash": redactor.redact(&model.hash, false),
-                    "display_name": redact_diagnostic_text(&model.name, &redactor),
-                    "provider_type": redact_diagnostic_text(&model.provider_type, &redactor),
-                    "group_name": model.group_name.map(|name| redact_diagnostic_text(&name, &redactor)),
+                    "display_name": redactor.redact(&model.name, false),
+                    "provider_type": redactor.redact(&model.provider_type, false),
+                    "group_name": model.group_name.map(|name| redactor.redact(&name, false)),
                     "calls_24h": metrics.calls_24h,
                     "success_rate_24h": metrics.success_rate_24h,
                     "p50_ttft_ms_24h": metrics.p50_ttft_ms_24h,
@@ -80,13 +68,9 @@ impl ControlService {
             "version": redactor.redact(&self.app_version, false),
             "service": {
                 "uptime_ms": now.saturating_sub(self.started_at_ms).max(0),
-                "trace_dropped_events": trace_dropped_events(),
             },
             "providers": providers,
             "activity": activity,
-            "gates": {
-                "detailed_logging": detailed_logging,
-            },
         }))
     }
 

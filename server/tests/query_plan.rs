@@ -37,11 +37,11 @@ async fn latest_conversation_calls_seek_in_final_order() {
              call_id, run_id, conversation_id, provider_call_index, model_hash,
              provider_type, provider_url, request_type, request_url, model_id, display_name,
              status, created_at_ms, request_started_at_ms, queue_ms, message_count, tool_count,
-             detailed, usage_json
+             usage_json
          )
          SELECT 'call-' || n, 'run-' || n, 'conv-' || (n % 50), 0, 'model-' || (n % 5),
                 'openai', 'https://api.example.test', 'openai_responses', 'https://api.example.test',
-                'gpt-test', 'GPT Test', 'completed', n * 1000, n * 1000, 0, 2, 0, 0,
+                'gpt-test', 'GPT Test', 'completed', n * 1000, n * 1000, 0, 2, 0,
                 '{\"context_input_tokens\":100}'
          FROM ids;
          ANALYZE",

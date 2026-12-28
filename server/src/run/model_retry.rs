@@ -52,8 +52,8 @@ mod tests {
     use super::*;
     use crate::{
         model::{
-            CanonicalMessage, ConversationId, ModelInvocation, ModelSpec, Origin, PreparedRun,
-            PromptSpec, Role, RunAction, RunId, RunKind,
+            CanonicalMessage, ConversationId, ErrorTextRedactor, ModelInvocation, ModelSpec,
+            Origin, PreparedRun, PromptSpec, Role, RunAction, RunId, RunKind,
         },
         provider::{FinishReason, ModelEvent, Provider, ProviderStream},
         run::{channel, ModelCycleFailure, RunEngine, RunEvent, RunFailure, RunOutcome},
@@ -93,6 +93,14 @@ mod tests {
     async fn run_with_first_attempt(
         first: Vec<crate::Result<ModelEvent>>,
     ) -> (usize, RunOutcome, Vec<RunEvent>) {
+        let (calls, outcome, events, _store) = run_with_attempt_redactor(first, None).await;
+        (calls, outcome, events)
+    }
+
+    async fn run_with_attempt_redactor(
+        first: Vec<crate::Result<ModelEvent>>,
+        error_redactor: Option<ErrorTextRedactor>,
+    ) -> (usize, RunOutcome, Vec<RunEvent>, Store) {
         let provider = Arc::new(RecoveringProvider {
             first: Mutex::new(Some(first)),
             calls: AtomicUsize::new(0),
@@ -125,7 +133,12 @@ mod tests {
             action: RunAction::Start,
             base_checkpoint_id,
         };
-        let engine = RunEngine::new(store, provider.clone());
+        let engine = match error_redactor {
+            Some(redactor) => {
+                RunEngine::new(store.clone(), provider.clone()).with_error_redactor(redactor)
+            }
+            None => RunEngine::new(store.clone(), provider.clone()),
+        };
         let (port, mut session, handle) = channel(prepared.run_id.clone(), 16);
         let (outcome, events) =
             tokio::join!(engine.run(prepared, port, handle.cancellation()), async {
@@ -141,7 +154,12 @@ mod tests {
                 }
                 observed
             });
-        (provider.calls.load(Ordering::Relaxed), outcome, events)
+        (
+            provider.calls.load(Ordering::Relaxed),
+            outcome,
+            events,
+            store,
+        )
     }
 
     fn start() -> crate::Result<ModelEvent> {
@@ -249,6 +267,41 @@ mod tests {
         assert_interrupted(calls, outcome, &events, "context_length_exceeded");
     }
 
+    #[tokio::test]
+    async fn a_redacted_failure_after_output_is_not_replayed_and_resets_policy() {
+        let (calls, outcome, events) = run_with_first_attempt(vec![
+            start(),
+            Ok(ModelEvent::TextStart),
+            Ok(ModelEvent::TextDelta("partial".into())),
+            Err(Error::ProviderRedacted {
+                message: "[redacted]".into(),
+                retryable: true,
+                retry_with_compaction: true,
+            }),
+        ])
+        .await;
+        assert_interrupted(
+            calls,
+            outcome.clone(),
+            &events,
+            "model stream interrupted after output; request was not replayed: [redacted]",
+        );
+        let RunOutcome::Failed(RunFailure::ProviderRedacted {
+            message,
+            retryable,
+            retry_with_compaction,
+        }) = outcome
+        else {
+            panic!("expected redacted interruption, got {outcome:?}");
+        };
+        assert_eq!(
+            message,
+            "model stream interrupted after output; request was not replayed: [redacted]"
+        );
+        assert!(!retryable);
+        assert!(!retry_with_compaction);
+    }
+
     fn failure(retryable: bool) -> ModelCycleFailure {
         ModelCycleFailure {
             failure: RunFailure::Provider("failed".into()),
@@ -316,5 +369,44 @@ mod tests {
             retryable: true,
         };
         assert_ne!(retry_delay(&first, 3), retry_delay(&second, 3));
+    }
+
+    #[tokio::test]
+    async fn terminal_failure_redacts_events_and_persisted_errors() {
+        let redactor = ErrorTextRedactor::from_values([
+            "fixture-api-key".to_owned(),
+            "fixture-custom-header".to_owned(),
+        ]);
+        let first = vec![
+            start(),
+            Err(Error::ProviderRefusal(
+                "upstream rejected fixture-api-key with header fixture-custom-header at https://api.example.test/v1?signature=fixture-query-secret".into(),
+            )),
+        ];
+        let (calls, outcome, events, store) =
+            run_with_attempt_redactor(first, Some(redactor)).await;
+        assert_eq!(calls, 1);
+        let RunOutcome::Failed(RunFailure::ProviderRefusal(message)) = &outcome else {
+            panic!("expected terminal refusal, got {outcome:?}");
+        };
+        let event_debug = format!("{events:?}");
+        let stored_run: Option<String> = sqlx::query_scalar("SELECT failure_summary FROM runs")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        for secret in [
+            "fixture-api-key",
+            "fixture-custom-header",
+            "fixture-query-secret",
+        ] {
+            assert!(!message.contains(secret), "{message}");
+            assert!(!event_debug.contains(secret), "{event_debug}");
+            assert!(
+                !stored_run.as_deref().unwrap_or_default().contains(secret),
+                "{stored_run:?}"
+            );
+        }
+        assert!(message.contains("[redacted]"), "{message}");
+        assert_eq!(stored_run.as_deref(), Some(message.as_str()));
     }
 }

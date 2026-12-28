@@ -16,9 +16,8 @@ import { CallDetails } from "./CallDetails";
 import { ConversationCostPanel } from "./ConversationCostPanel";
 import { TokenBar } from "./TokenBar";
 import { callErrorLabel } from "./callDiagnostics";
-import { callTokens } from "./callMetrics";
 import { callCost } from "./modelPrices";
-import { agentLabel, compactTokens, duration, isFailed, outputSpeed, tokenTotal } from "./tokenParts";
+import { agentLabel, compactTokens, duration, isFailed, outputSpeed, tokenParts, tokenTotal } from "./tokenParts";
 import styles from "./CallList.module.scss";
 
 function when(ms: number) {
@@ -29,7 +28,7 @@ function when(ms: number) {
     : `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${time.slice(0, 5)}`;
 }
 
-const count = (value: number | null) => value ? compactTokens(value) : "—";
+const count = (value: number | null) => value == null ? "—" : compactTokens(value);
 
 type PaginationProps = {
   page: number;
@@ -49,7 +48,7 @@ export function CallList({ calls, dark, selected, pagination }: {
   const [open, setOpen] = useState<string | null>(selected ?? null);
   const [costId, setCostId] = useState<string | null>(null);
   useEffect(() => setOpen(selected ?? null), [selected]);
-  const scale = Math.max(0, ...calls.map(tokenTotal));
+  const scale = Math.max(0, ...calls.map(call => tokenTotal(call) ?? 0));
   const priceMap = useMemo(() => {
     const map = new Map<string, ModelPrice>();
     for (const entry of modelPrices) {
@@ -120,7 +119,8 @@ function CallRow({ call, price, scale, dark, open, onToggle, onCost }: {
   const failed = isFailed(call);
   const running = call.status === "running";
   const category = callErrorLabel(call.error_kind ?? (failed ? call.status : null));
-  const tokens = callTokens(call);
+  const parts = tokenParts(call);
+  const tokenValue = (part: "input" | "read" | "output") => parts.find(item => item.part === part)?.value ?? null;
   const speed = outputSpeed(call);
   const cost = price ? formatMoney(price.currency, callCost(call, price)) : "—";
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -147,9 +147,9 @@ function CallRow({ call, price, scale, dark, open, onToggle, onCost }: {
           </span>
           <span className={styles.inlineBar}>{bar}</span>
         </span>
-        <span className={[styles.number, styles.mid].join(" ")}>{count(tokens.input)}</span>
-        <span className={[styles.number, styles.mid].join(" ")}>{count(tokens.read)}</span>
-        <span className={[styles.number, styles.mid].join(" ")}>{count(tokens.output)}</span>
+        <span className={[styles.number, styles.mid].join(" ")}>{count(tokenValue("input"))}</span>
+        <span className={[styles.number, styles.mid].join(" ")}>{count(tokenValue("read"))}</span>
+        <span className={[styles.number, styles.mid].join(" ")}>{count(tokenValue("output"))}</span>
         <span className={[styles.number, styles.wide].join(" ")}>{duration(call.ttft_ms)}</span>
         <span className={styles.number}>{duration(call.duration_ms)}</span>
         <span className={[styles.number, styles.wide].join(" ")}>{speed === null ? "—" : speed.toFixed(0)}</span>

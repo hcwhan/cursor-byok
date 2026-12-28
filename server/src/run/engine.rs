@@ -6,8 +6,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::{
-        CanonicalMessage, MessageContent, Origin, PreparedRun, Role, RunAction, ToolRoundAssistant,
-        ToolRoundId, Usage,
+        CanonicalMessage, ErrorTextRedactor, MessageContent, Origin, PreparedRun, Role, RunAction,
+        ToolRoundAssistant, ToolRoundId, Usage,
     },
     provider::Provider,
     store::{ContextUsageAnchor, RunStatus, Store},
@@ -22,6 +22,7 @@ pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
     cursor_reader: Option<crate::cursor::services::describe_image::CursorImageReader>,
+    error_redactor: ErrorTextRedactor,
 }
 
 /// Provider-visible tail appended when the committed history ends with the
@@ -36,7 +37,13 @@ impl RunEngine {
             store,
             provider,
             cursor_reader: None,
+            error_redactor: ErrorTextRedactor::default(),
         }
+    }
+
+    pub(crate) fn with_error_redactor(mut self, redactor: ErrorTextRedactor) -> Self {
+        self.error_redactor = redactor;
+        self
     }
 
     pub(crate) fn with_image_readers(
@@ -60,6 +67,7 @@ impl RunEngine {
         let claimed = match self.store.claim_run(&prepared).await {
             Ok(claimed) => claimed,
             Err(error) => {
+                let error = error.redact_with(&self.error_redactor);
                 let outcome = RunOutcome::Failed(error.into());
                 client.phase.finish();
                 let _ = client.events.send(RunEvent::Ended(outcome.clone())).await;
@@ -76,7 +84,12 @@ impl RunEngine {
             )
             .await;
         let usage = outcome.1;
-        let outcome = outcome.0;
+        let outcome = match outcome.0 {
+            RunOutcome::Failed(failure) => {
+                RunOutcome::Failed(failure.redacted(&self.error_redactor))
+            }
+            other => other,
+        };
         let (status, failure) = match &outcome {
             RunOutcome::Completed => (RunStatus::Completed, None),
             RunOutcome::Cancelled => (RunStatus::Cancelled, None),
@@ -473,7 +486,9 @@ impl RunEngine {
                         let Some(retry_delay) = retry_delay(&cycle_failure, retries) else {
                             return (RunOutcome::Failed(cycle_failure.failure), usage);
                         };
-                        let message = failure_message(&cycle_failure.failure);
+                        let message = self
+                            .error_redactor
+                            .redact(&failure_message(&cycle_failure.failure));
                         tracing::warn!(
                             provider_call_index,
                             retries,
@@ -487,7 +502,7 @@ impl RunEngine {
                             client,
                             RunEvent::ModelAttemptFailed {
                                 attempt: retries,
-                                message,
+                                message: message.clone(),
                             },
                         )
                         .await
@@ -887,7 +902,8 @@ impl RunEngine {
                     failure = Some(RunFailure::Protocol(reason.into()));
                 }
                 Err(error) => {
-                    tracing::warn!(?attempt, error = ?error.failure, "compaction model failed");
+                    let message = self.error_redactor.redact(&failure_message(&error.failure));
+                    tracing::warn!(?attempt, error = %message, "compaction model failed");
                     failure = Some(error.failure);
                 }
             }
@@ -1079,6 +1095,7 @@ fn failure_message(failure: &RunFailure) -> String {
     match failure {
         RunFailure::Protocol(message)
         | RunFailure::Provider(message)
+        | RunFailure::ProviderRedacted { message, .. }
         | RunFailure::ProviderRefusal(message)
         | RunFailure::Store(message)
         | RunFailure::Client(message) => message.clone(),

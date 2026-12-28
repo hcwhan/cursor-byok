@@ -44,7 +44,7 @@ export function callsLocation(q: string, call?: string) {
 export function createCommands(ctx: CommandContext): Command[] {
   const pages = [
     ["/", t("数据概览"), "overview home"],
-    ["/calls", t("调用详细"), "calls traces"],
+    ["/calls", t("调用详细"), "calls flame ttft"],
     ["/snapshot", t("态势快照"), "snapshot health"],
     ["/harness/cursor", "Grok Build", "grok build cursor models providers"],
     ["/agent", t("Agent 设置"), "agent local run"],

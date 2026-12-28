@@ -160,21 +160,13 @@ async fn every_new_method_is_protected_by_the_same_origin_gate() {
         (Method::GET, "/snapshot"),
         (Method::GET, "/llm-calls/call/flame"),
         (Method::GET, "/conversations/conv/cost"),
-        (Method::GET, "/conversations/conv/diagnostic-pack"),
     ] {
         let response = send(&fixture.router, method, path, None, true).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
     }
 }
 
-async fn recorded_call(
-    store: &Store,
-    model: &ModelConfig,
-    id: &str,
-    detailed: bool,
-    status: &str,
-    ttft: i64,
-) {
+async fn recorded_call(store: &Store, model: &ModelConfig, id: &str, status: &str, ttft: i64) {
     let model_type = ProviderType::OpenAiResponses;
     store
         .start_llm_call(&NewLlmCall {
@@ -187,18 +179,12 @@ async fn recorded_call(
             request_type: model_type,
             model_id: model.model_id.clone(),
             provider_url: "https://fixture.invalid".into(),
-            request_url: if detailed {
-                "https://old-user:old-pass@fixture.invalid/v1?secret=fixture-query-value"
-            } else {
-                "https://fixture.invalid/v1?token=fixture-completed-token"
-            }
-            .into(),
+            request_url: "https://fixture.invalid/v1".into(),
             display_name: model.display_name.clone(),
             reasoning_effort: None,
             fast: false,
             message_count: 1,
             tool_count: 0,
-            detailed,
         })
         .await
         .unwrap();
@@ -215,7 +201,7 @@ async fn recorded_call(
                 cache_read_tokens: Some(800),
                 cache_write_tokens: Some(0),
                 output_tokens: Some(100),
-                total_tokens: if detailed { Some(1150) } else { None },
+                total_tokens: Some(1150),
                 ..Usage::default()
             },
         )
@@ -223,6 +209,11 @@ async fn recorded_call(
         .unwrap();
     store.record_llm_first_valid_response(id, 15).await.unwrap();
     store.record_llm_first_text(id, ttft).await.unwrap();
+    let error_message = failed.then(|| {
+        format!(
+            "fixture throttle Bearer fixture-history-token; {SYNTHETIC_KEY}; header={SYNTHETIC_HEADER}; api_key=fixture-obsolete-custom"
+        )
+    });
     store
         .finish_llm_call(
             id,
@@ -230,18 +221,15 @@ async fn recorded_call(
             None,
             100,
             failed.then_some("provider"),
-            failed.then_some(
-                "fixture throttle Bearer fixture-history-token; fixture-obsolete-custom",
-            ),
+            error_message.as_deref(),
         )
         .await
         .unwrap();
 }
 
 #[tokio::test]
-async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
-    if !run_in_isolated_home("flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials")
-    {
+async fn flame_cost_and_snapshot_keep_timing_costs_and_hide_credentials() {
+    if !run_in_isolated_home("flame_cost_and_snapshot_keep_timing_costs_and_hide_credentials") {
         return;
     }
     let Fixture {
@@ -257,159 +245,38 @@ async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
         .execute(store.pool())
         .await
         .unwrap();
-    store.set_detailed_logging(true).await.unwrap();
-    recorded_call(&store, &model, "detailed", true, "error", 20).await;
-    recorded_call(&store, &model, "summary", false, "completed", 40).await;
-    store.record_llm_request(
-        "detailed",
-        &json!({
-            "content-type":"application/json",
-            "authorization": "Bearer fixture-obsolete-auth",
-            "Cookie": "sid=fixture-cookie-1; uid=fixture-cookie-2",
-            "x-private-key": "fixture-obsolete-custom"
-        }),
-        &json!({"prompt": format!("visible fixture input {SYNTHETIC_KEY}"), "apiKey":"fixture-request-secret"}),
-        true,
-    ).await.unwrap();
-    store
-        .record_llm_chunk("detailed", 1, 12, b"data: \"fixture-obsolete-", true)
-        .await
-        .unwrap();
-    store
-        .record_llm_chunk("detailed", 2, 19, b"custom\"\n\n", true)
-        .await
-        .unwrap();
-
-    assert!(store
-        .start_cursor_trace_if_detailed("standalone-trace", Some("fixture"), "local_byok", None)
-        .await
-        .unwrap());
-    store
-        .append_cursor_trace_request(
-            "standalone-trace",
-            "fixture-event",
-            "cursor_client",
-            b"\x00fixture-opaque-blob",
-            &json!({"headers": {"Cookie": "fixture-trace-cookie"}, "note": SYNTHETIC_HEADER}),
-        )
-        .await
-        .unwrap();
-    store
-        .add_cursor_trace_response_chunk(
-            "standalone-trace",
-            "byok_server",
-            b"harmless event fixture-completed-token",
-        )
-        .await
-        .unwrap();
-    store
-        .append_cursor_trace_artifact(
-            "standalone-trace",
-            "fixture-json",
-            "byok_server",
-            br#"{"responseHeaders":{"X-Device-Proof":"fixture-historical-proof","Cookie":["sid=fixture-cookie-array; scope=local"]},"idToken":91234567831}"#,
-            &json!({}),
-        )
-        .await
-        .unwrap();
-    store
-        .finish_cursor_trace("standalone-trace", None)
-        .await
-        .unwrap();
-    let persisted = store
-        .cursor_trace_artifacts("standalone-trace")
-        .await
-        .unwrap();
-    assert_eq!(
-        persisted
-            .iter()
-            .map(|artifact| artifact.seq)
-            .collect::<Vec<_>>(),
-        vec![0, 1, 2]
-    );
-    assert!(persisted[1].metadata["received_offset_ms"]
-        .as_i64()
-        .is_some());
-
+    recorded_call(&store, &model, "failed-call", "error", 20).await;
+    recorded_call(&store, &model, "completed-call", "completed", 40).await;
     sqlx::query(
         "INSERT INTO model_prices(provider_url, model_id, input_per_million, output_per_million, currency, updated_at_ms)
          VALUES ('https://fixture.invalid', ?, 2, 5, 'USD', 0)"
     ).bind(&model.model_id).execute(store.pool()).await.unwrap();
-    let detail_flame = request(&api, Method::GET, "/llm-calls/detailed/flame", None).await;
-    assert_eq!(detail_flame["status"], "failed");
-    assert_eq!(detail_flame["ttfr_ms"], 15);
+    let failed_flame = request(&api, Method::GET, "/llm-calls/failed-call/flame", None).await;
+    assert_eq!(failed_flame["status"], "failed");
+    assert_eq!(failed_flame["ttfr_ms"], 15);
     assert_eq!(
-        detail_flame["chunks"][1],
-        json!({"seq":2,"offset_ms":19,"delta_ms":7,"bytes":9})
-    );
-    assert_eq!(
-        detail_flame["phases"].as_array().unwrap().last().unwrap(),
+        failed_flame["phases"].as_array().unwrap().last().unwrap(),
         &json!({
             "name":"stream","start_ms":20,"end_ms":100,"duration_ms":80
         })
     );
-    let summary = request(&api, Method::GET, "/llm-calls/summary/flame", None).await;
-    assert_eq!(summary["chunks"], json!([]));
-    assert!(!summary["phases"].as_array().unwrap().is_empty());
+    assert!(failed_flame.get("chunks").is_none());
+    assert!(failed_flame.get("detailed").is_none());
+    let completed_flame = request(&api, Method::GET, "/llm-calls/completed-call/flame", None).await;
+    assert_eq!(completed_flame["status"], "completed");
+    assert!(!completed_flame["phases"].as_array().unwrap().is_empty());
 
     let cost = request(&api, Method::GET, "/conversations/fixture/cost", None).await;
     assert_eq!(cost["run_count"], 1);
     assert_eq!(cost["call_count"], 2);
     assert_eq!(cost["total_input_tokens"], 2000);
     assert_eq!(cost["cache_hit_ratio"], 0.8);
-    assert!(!cost.to_string().contains("fixture-obsolete-custom"));
     assert_eq!(cost["costs_by_currency"][0]["currency"], "USD");
     assert!((cost["costs_by_currency"][0]["total_cost"].as_f64().unwrap() - 0.005).abs() < 1e-12);
+    assert!(!cost.to_string().contains("fixture-obsolete-custom"));
+    assert!(!cost.to_string().contains("fixture-history-token"));
+    assert!(!cost.to_string().contains(SYNTHETIC_HEADER));
 
-    let pack = send(
-        &api,
-        Method::GET,
-        "/conversations/fixture/diagnostic-pack",
-        None,
-        false,
-    )
-    .await;
-    assert_eq!(pack.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(
-        pack.headers()[header::CONTENT_DISPOSITION],
-        "attachment; filename=\"diagnostic-fixture.json\""
-    );
-    let pack = json_response(pack, StatusCode::OK).await;
-    assert_eq!(pack["redacted"], true);
-    assert_eq!(pack["traces"].as_array().unwrap().len(), 1);
-    assert_eq!(pack["calls"].as_array().unwrap().len(), 2);
-    assert!(pack.to_string().contains("visible fixture input"));
-    let detailed = pack["calls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["call"]["call_id"] == "detailed")
-        .unwrap();
-    assert_eq!(detailed["request"]["headers"], json!({}));
-    for secret in [
-        SYNTHETIC_KEY,
-        SYNTHETIC_HEADER,
-        "fixture-history-token",
-        "fixture-request-secret",
-        "fixture-obsolete-auth",
-        "fixture-obsolete-custom",
-        "fixture-cookie-1",
-        "fixture-cookie-2",
-        "fixture-query-value",
-        "fixture-completed-token",
-        "old-user",
-        "old-pass",
-        "fixture-opaque-blob",
-        "fixture-trace-cookie",
-        "fixture-historical-proof",
-        "fixture-cookie-array",
-        "91234567831",
-    ] {
-        assert!(
-            !pack.to_string().contains(secret),
-            "diagnostic pack leaked a fixture credential"
-        );
-    }
     let snapshot = request(&api, Method::GET, "/snapshot", None).await;
     assert_eq!(snapshot["version"], VERSION);
     assert_eq!(snapshot["activity"]["calls_24h"], 2);
@@ -419,7 +286,9 @@ async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
     );
     assert_eq!(snapshot["providers"][0]["p50_ttft_ms_24h"], 20);
     assert_eq!(snapshot["providers"][0]["p95_ttft_ms_24h"], 40);
-    assert_eq!(snapshot["providers"][0]["total_tokens_24h"], 2250);
+    assert_eq!(snapshot["providers"][0]["total_tokens_24h"], 2300);
+    assert!(snapshot.get("gates").is_none());
+    assert!(snapshot["service"].get("trace_dropped_events").is_none());
     for secret in [
         SYNTHETIC_KEY,
         SYNTHETIC_HEADER,
@@ -432,11 +301,7 @@ async fn flame_cost_and_snapshot_keep_the_frozen_fields_and_hide_credentials() {
             "snapshot leaked a fixture credential"
         );
     }
-    for path in [
-        "/llm-calls/missing/flame",
-        "/conversations/missing/cost",
-        "/conversations/missing/diagnostic-pack",
-    ] {
+    for path in ["/llm-calls/missing/flame", "/conversations/missing/cost"] {
         assert_eq!(
             send(&api, Method::GET, path, None, false).await.status(),
             StatusCode::NOT_FOUND

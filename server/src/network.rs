@@ -360,29 +360,17 @@ pub async fn client(store: &Store) -> Result<reqwest::Client> {
 
 pub(crate) async fn send_provider_request(
     builder: reqwest::RequestBuilder,
-) -> Result<(reqwest::Response, crate::model::CredentialRedactor)> {
+) -> Result<reqwest::Response> {
     let (client, request) = builder.build_split();
     let request = request.map_err(reqwest::Error::without_url)?;
-    let redactor = crate::model::CredentialRedactor::new(
-        request
-            .headers()
-            .iter()
-            .filter(|(name, value)| {
-                value.is_sensitive() || crate::model::is_sensitive_header(name.as_str())
-            })
-            .filter_map(|(_, value)| value.to_str().ok()),
-    );
     let response = client
         .execute(request)
         .await
         .map_err(reqwest::Error::without_url)?;
-    Ok((response, redactor))
+    Ok(response)
 }
 
-pub(crate) async fn upstream_error_body(
-    mut response: reqwest::Response,
-    redactor: &crate::model::CredentialRedactor,
-) -> Result<String> {
+pub(crate) async fn upstream_error_body(mut response: reqwest::Response) -> Result<(String, bool)> {
     const MAX: usize = 2048;
     let mut prefix = Vec::with_capacity(MAX + 1);
     while prefix.len() <= MAX {
@@ -399,9 +387,8 @@ pub(crate) async fn upstream_error_body(
     let body = std::str::from_utf8(bytes).unwrap_or_else(|error| {
         std::str::from_utf8(&bytes[..error.valid_up_to()]).expect("valid UTF-8 prefix")
     });
-    let mut body = redactor.redact(body, body.len() < prefix.len());
-    body.truncate(body.floor_char_boundary(MAX));
-    Ok(body)
+    let truncated = body.len() < prefix.len();
+    Ok((body.to_owned(), truncated))
 }
 
 fn custom_proxy(settings: &ProxySettingsSecret) -> Result<reqwest::Proxy> {

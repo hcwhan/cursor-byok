@@ -1,7 +1,7 @@
-//! Shows and exports a single server-generated operational snapshot, never a client-side dump of settings.
+//! Shows and copies a single server-generated operational snapshot, never a client-side dump of settings.
 import { useNavigate } from "react-router-dom";
 import { useKeepAliveContext } from "keepalive-for-react";
-import { api, type Snapshot } from "../../shared/api";
+import { api } from "../../shared/api";
 import { callsLocation } from "../../shared/commands/registry";
 import { useOperatorRevision } from "../../shared/store/operatorViews";
 import { useResource } from "../../shared/store/useResource";
@@ -24,11 +24,6 @@ function uptime(ms: number) {
   const minutes = Math.floor(ms / 60000), hours = Math.floor(minutes / 60);
   if (hours >= 24) return t("{days} 天 {hours} 小时", { days: Math.floor(hours / 24), hours: hours % 24 });
   return t("{hours} 小时 {minutes} 分钟", { hours, minutes: minutes % 60 });
-}
-function gates(data: Snapshot) {
-  return [
-    [t("详细模式"), data.gates.detailed_logging],
-  ] as const;
 }
 export function SnapshotPage() {
   const { active } = useKeepAliveContext(), navigate = useNavigate(), notify = useMessage();
@@ -93,12 +88,6 @@ export function SnapshotPage() {
                         calls: a.calls_1h,
                         chats: a.active_conversations_1h,
                       })}
-                    />
-                    <StatCard
-                      label={t("追踪丢帧")}
-                      value={count(service.trace_dropped_events)}
-                      detail={t("近 24 小时异常：{count}", { count: a.error_calls_24h })}
-                      detailTone={a.error_calls_24h ? "warning" : "muted"}
                     />
                   </div>
                 </div>
@@ -177,28 +166,6 @@ export function SnapshotPage() {
                               </TextButton>
                             )
                             : "—",
-                      },
-                    ]}
-                  />
-                </Card>
-              ),
-            },
-            {
-              key: "gates",
-              estimatedHeight: 155,
-              content: (
-                <Card className={ui.panel}>
-                  <Table
-                    label={t("功能开关")}
-                    rows={[...gates(data)]}
-                    rowKey={(r) => r[0]}
-                    columns={[
-                      { label: t("功能开关"), cell: (r) => r[0] },
-                      {
-                        label: t("状态"),
-                        cell: (r) => (
-                          <StatusBadge tone={r[1] ? "success" : "neutral"}>{r[1] ? t("已开启") : t("已关闭")}</StatusBadge>
-                        ),
                       },
                     ]}
                   />

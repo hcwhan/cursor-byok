@@ -29,7 +29,7 @@ use crate::{
             ToolBatchState, ToolDispatcher,
         },
     },
-    model::{ConversationId, ToolCall, ToolRoundId, Usage},
+    model::{ConversationId, ErrorTextRedactor, ToolCall, ToolRoundId, Usage},
     run::{CommandResult, CommitCause, RunEvent, RunFailure, RunHandle, RunOutcome, RunSession},
     store::{Store, ToolRoundStatus},
     Error, Result,
@@ -55,6 +55,7 @@ pub struct ConversationOutput {
     injection_ids: HashSet<String>,
     pending_injections: HashMap<String, PendingInjection>,
     superseded: CancellationToken,
+    error_redactor: ErrorTextRedactor,
 }
 
 struct PendingInjection {
@@ -79,6 +80,7 @@ pub(crate) struct ConversationOutputDependencies {
     pub runtime_actions: mpsc::UnboundedReceiver<RuntimeAction>,
     pub compiler: PromptCompiler,
     pub blob_sync: BlobSynchronizer,
+    pub error_redactor: ErrorTextRedactor,
 }
 
 impl ConversationOutput {
@@ -108,27 +110,19 @@ impl ConversationOutput {
             injection_ids: HashSet::new(),
             pending_injections: HashMap::new(),
             superseded: runtime.superseded,
+            error_redactor: runtime.error_redactor,
         }
     }
 
     pub async fn run(mut self) -> Result<RunFinish> {
-        let result = self.run_inner().await;
+        let result = self
+            .run_inner()
+            .await
+            .map_err(|error| error.redact_with(&self.error_redactor));
         if let Err(error) = &result {
             if !self.superseded.is_cancelled() {
                 self.abort_execs().await;
-                let (category, summary) = match error {
-                    Error::Provider(_) | Error::Http(_) => ("provider", error.to_string()),
-                    Error::Store(_) | Error::Database(_) | Error::Migration(_) => {
-                        ("store", error.to_string())
-                    }
-                    _ => (
-                        "protocol",
-                        match error {
-                            Error::Protocol(message) => message.clone(),
-                            _ => error.to_string(),
-                        },
-                    ),
-                };
+                let (category, summary) = run_failure_detail(error);
                 let _ = self
                     .store
                     .finish_run(
@@ -1029,9 +1023,35 @@ fn cursor_error(failure: RunFailure) -> Error {
     match failure {
         RunFailure::Protocol(message) => Error::Protocol(message),
         RunFailure::Provider(message) => Error::Provider(message),
+        RunFailure::ProviderRedacted {
+            message,
+            retryable,
+            retry_with_compaction,
+        } => Error::ProviderRedacted {
+            message,
+            retryable,
+            retry_with_compaction,
+        },
         RunFailure::ProviderRefusal(message) => Error::ProviderRefusal(message),
         RunFailure::Store(message) => Error::Store(message),
         RunFailure::Client(message) => Error::Protocol(message),
+    }
+}
+
+fn run_failure_detail(error: &Error) -> (&'static str, String) {
+    match error {
+        Error::Provider(_)
+        | Error::ProviderRedacted { .. }
+        | Error::ProviderRefusal(_)
+        | Error::Http(_) => ("provider", error.to_string()),
+        Error::Store(_) | Error::Database(_) | Error::Migration(_) => ("store", error.to_string()),
+        _ => (
+            "protocol",
+            match error {
+                Error::Protocol(message) => message.clone(),
+                _ => error.to_string(),
+            },
+        ),
     }
 }
 
@@ -1081,10 +1101,16 @@ pub(crate) fn finish_success(handle: &TransportHandle) {
 }
 
 pub(crate) fn finish_failed(handle: &TransportHandle, error: &Error) -> Result<()> {
-    use crate::cursor::protocol::connect::{
-        encode_end_stream, encode_error_end_stream, ConnectCode, ConnectErrorDetail,
-        ConnectStreamError,
-    };
+    let stream_error = failure_stream_error(error);
+    let encoded = crate::cursor::protocol::connect::encode_error_end_stream(&stream_error)
+        .unwrap_or_else(|_| crate::cursor::protocol::connect::encode_end_stream());
+    handle.emit_frame(encoded);
+    handle.close_output();
+    Ok(())
+}
+
+fn failure_stream_error(error: &Error) -> crate::cursor::protocol::connect::ConnectStreamError {
+    use crate::cursor::protocol::connect::{ConnectCode, ConnectErrorDetail, ConnectStreamError};
     use crate::cursor::protocol::proto::aiserver::v1 as ai;
 
     let plain = |code, message| ConnectStreamError {
@@ -1092,40 +1118,45 @@ pub(crate) fn finish_failed(handle: &TransportHandle, error: &Error) -> Result<(
         message,
         details: Vec::new(),
     };
-    let stream_error = match error {
-        Error::Provider(_) | Error::ProviderRefusal(_) | Error::Http(_) => {
+    let redactor = ErrorTextRedactor::default();
+    let display = redactor.redact(&error.to_string());
+    match error {
+        Error::Provider(_)
+        | Error::ProviderRedacted { .. }
+        | Error::ProviderRefusal(_)
+        | Error::Http(_) => {
             let refused = matches!(error, Error::ProviderRefusal(_));
+            let retryable = match error {
+                Error::ProviderRedacted { retryable, .. } => *retryable,
+                _ => !refused,
+            };
             let detail = ai::ErrorDetails {
                 error: ai::error_details::Error::ProviderError as i32,
                 details: Some(ai::CustomErrorDetails {
                     title: "Provider Error".into(),
-                    detail: error.to_string(),
+                    detail: display.clone(),
                     allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown: Some(true),
-                    is_retryable: Some(!refused),
+                    is_retryable: Some(retryable),
                     show_request_id: Some(true),
-                    should_show_immediate_error: Some(refused),
+                    should_show_immediate_error: Some(!retryable),
                 }),
                 is_expected: Some(true),
             };
             ConnectStreamError {
                 code: ConnectCode::Unavailable,
-                message: error.to_string(),
+                message: display.clone(),
                 details: vec![ConnectErrorDetail {
                     type_name: "aiserver.v1.ErrorDetails".into(),
                     value: STANDARD_NO_PAD.encode(detail.encode_to_vec()),
                 }],
             }
         }
-        Error::Protocol(message) => plain(ConnectCode::InvalidArgument, message.clone()),
-        Error::Decode(_) | Error::Json(_) => plain(ConnectCode::InvalidArgument, error.to_string()),
-        Error::RunNotFound(_) => plain(ConnectCode::NotFound, error.to_string()),
-        Error::Cancelled => plain(ConnectCode::Canceled, error.to_string()),
-        _ => plain(ConnectCode::Internal, error.to_string()),
-    };
-    handle
-        .emit_frame(encode_error_end_stream(&stream_error).unwrap_or_else(|_| encode_end_stream()));
-    handle.close_output();
-    Ok(())
+        Error::Protocol(message) => plain(ConnectCode::InvalidArgument, redactor.redact(message)),
+        Error::Decode(_) | Error::Json(_) => plain(ConnectCode::InvalidArgument, display),
+        Error::RunNotFound(_) => plain(ConnectCode::NotFound, display),
+        Error::Cancelled => plain(ConnectCode::Canceled, display),
+        _ => plain(ConnectCode::Internal, display),
+    }
 }
 
 pub(crate) fn finish_cancelled(handle: &TransportHandle) -> Result<()> {
@@ -1151,8 +1182,14 @@ fn checkpoint_context_tokens(checkpoint: &pb::ConversationStateStructure) -> Opt
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_tool_completion, await_checkpoint, checkpoint_context_tokens};
-    use crate::{cursor::protocol::proto::agent::v1 as pb, run::CommandResult, Error};
+    use super::{
+        accept_tool_completion, await_checkpoint, checkpoint_context_tokens, failure_stream_error,
+        run_failure_detail,
+    };
+    use crate::{
+        cursor::protocol::proto::agent::v1 as pb, model::ErrorTextRedactor, run::CommandResult,
+        Error,
+    };
     use std::time::Duration;
     use tokio::sync::oneshot;
     use tokio_util::sync::CancellationToken;
@@ -1187,6 +1224,48 @@ mod tests {
             accept_tool_completion(CommandResult::StaleTarget, "request", "run", "call"),
             Err(Error::RunNotFound(request_id)) if request_id == "request"
         ));
+    }
+
+    #[test]
+    fn early_run_failure_text_is_sanitized_before_storage() {
+        let redactor = ErrorTextRedactor::from_values(["fixture-api-key".to_owned()]);
+        let error = Error::Provider(
+            "upstream echoed fixture-api-key and Bearer fixture-bearer-token at https://api.example.test/v1?signature=fixture-query-secret".into(),
+        )
+        .redact_with(&redactor);
+        let (category, summary) = run_failure_detail(&error);
+        assert_eq!(category, "provider");
+        for secret in [
+            "fixture-api-key",
+            "fixture-bearer-token",
+            "fixture-query-secret",
+        ] {
+            assert!(!summary.contains(secret), "{summary}");
+        }
+        assert!(summary.contains("[redacted]"), "{summary}");
+    }
+
+    #[test]
+    fn provider_redacted_policy_controls_wire_retry_flags() {
+        use crate::cursor::protocol::proto::aiserver::v1 as ai;
+        use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+        use prost::Message;
+
+        let error = Error::ProviderRedacted {
+            message: "[redacted]".into(),
+            retryable: false,
+            retry_with_compaction: true,
+        };
+        let frame = failure_stream_error(&error);
+        assert_eq!(frame.message, "provider error: [redacted]");
+        let decoded = STANDARD_NO_PAD
+            .decode(frame.details[0].value.as_str())
+            .unwrap();
+        let details = ai::ErrorDetails::decode(decoded.as_slice()).unwrap();
+        let custom = details.details.unwrap();
+        assert_eq!(custom.is_retryable, Some(false));
+        assert_eq!(custom.should_show_immediate_error, Some(true));
+        assert_eq!(custom.detail, "provider error: [redacted]");
     }
 
     /// The checkpoint worker blocks on the client's KV acknowledgement. A run

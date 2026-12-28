@@ -264,9 +264,9 @@ mod tests {
         sqlx::query(
             "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
                 provider_type, provider_url, request_type, request_url, model_id, display_name,
-                status, created_at_ms, message_count, tool_count, detailed)
+                status, created_at_ms, message_count, tool_count)
              VALUES ('from-crashed-server', 'old-run', 'old-conversation', 0, 'openai_chat', '',
-                'openai_chat', '', 'test', 'test', 'running', 1, 0, 0, 0)",
+                'openai_chat', '', 'test', 'test', 'running', 1, 0, 0)",
         )
         .execute(store.pool())
         .await

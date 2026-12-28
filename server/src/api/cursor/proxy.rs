@@ -197,6 +197,7 @@ async fn forward_request(
     let upstream = match upstream {
         Ok(response) => response,
         Err(error) => {
+            let error = error.without_url();
             tracing::error!(
                 method = %parts.method,
                 path,

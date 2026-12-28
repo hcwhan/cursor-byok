@@ -1,6 +1,6 @@
 //! Implements provider call inspection endpoints.
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Query, State},
     http::header,
     response::IntoResponse,
     Json,
@@ -92,34 +92,6 @@ pub async fn summary(
     ))
 }
 
-pub async fn detail(
-    State(service): State<ControlService>,
-    Path(call_id): Path<String>,
-) -> Result<impl IntoResponse> {
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(service.call(&call_id).await?),
-    ))
-}
-
-pub async fn diagnostic(
-    State(service): State<ControlService>,
-    Path(call_id): Path<String>,
-) -> Result<impl IntoResponse> {
-    let body = serde_json::to_string_pretty(&service.call(&call_id).await?)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/json"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"byok-call-diagnostic.json\"",
-            ),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        body,
-    ))
-}
-
 fn all_statuses() -> String {
     "all".into()
 }
@@ -133,124 +105,6 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::Request, routing::get, Router};
     use tower::ServiceExt;
-
-    #[tokio::test]
-    async fn diagnostic_download_keeps_request_and_events_but_not_credentials() {
-        use crate::{
-            model::{NewLlmCall, ProviderType},
-            store::Store,
-        };
-
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap();
-        store
-            .create_model(
-                &serde_json::from_value(serde_json::json!({
-                    "type": "openai",
-                    "display_name": "Diagnostic Fixture",
-                    "model_id": "diagnostic-fixture",
-                    "tooltip_data": "Diagnostic fixture",
-                    "base_url": "http://127.0.0.1:1",
-                    "api_key": "fixture-api-key",
-                    "openai_endpoint": "/v1/chat/completions"
-                }))
-                .unwrap(),
-            )
-            .await
-            .unwrap();
-        let call_id = "diagnostic-fixture";
-        store
-            .start_llm_call(&NewLlmCall {
-                call_id: call_id.into(),
-                run_id: "test-run".into(),
-                conversation_id: "test-session".into(),
-                provider_call_index: 0,
-                model_hash: "test-model".into(),
-                provider_type: ProviderType::OpenAiResponses,
-                request_type: ProviderType::OpenAiResponses,
-                provider_url: "https://example.invalid".into(),
-                request_url:
-                    "https://user:pass@example.invalid/v1/responses?token=fixture-url-token".into(),
-                model_id: "test-model".into(),
-                display_name: "Test Model".into(),
-                reasoning_effort: None,
-                fast: false,
-                message_count: 1,
-                tool_count: 0,
-                detailed: true,
-            })
-            .await
-            .unwrap();
-        store.record_llm_request(call_id,
-            &serde_json::json!({"x-private-token": "fixture-header", "accept": "application/json"}),
-            &serde_json::json!({"input": "fixture-api-key", "nested": {"apiKey": "fixture-body-key"}}),
-            true,
-        ).await.unwrap();
-        store
-            .record_llm_chunk(call_id, 0, 10, b"event: first\ndata: fixture-", true)
-            .await
-            .unwrap();
-        store
-            .record_llm_chunk(call_id, 1, 20, b"header\n", true)
-            .await
-            .unwrap();
-        store
-            .finish_llm_call(
-                call_id,
-                "error",
-                None,
-                30,
-                Some("provider"),
-                Some("response rejected fixture-api-key sk-obsolete-key"),
-            )
-            .await
-            .unwrap();
-        let service = super::super::test_support::test_service(store.clone());
-        let response = super::super::api_router(service)
-            .oneshot(
-                Request::get(format!("/__byok-api__/api/llm-calls/{call_id}/diagnostic"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 200);
-        assert!(response.headers()["content-disposition"]
-            .to_str()
-            .unwrap()
-            .starts_with("attachment;"));
-        assert_eq!(response.headers()["cache-control"], "no-store");
-        let bytes = axum::body::to_bytes(response.into_body(), 65_536)
-            .await
-            .unwrap();
-        let text = std::str::from_utf8(&bytes).unwrap();
-        for secret in [
-            "fixture-api-key",
-            "fixture-header",
-            "fixture-url-token",
-            "fixture-body-key",
-            "sk-obsolete-key",
-            "user:pass",
-        ] {
-            assert!(
-                !text.contains(secret),
-                "diagnostic leaked a stored credential"
-            );
-        }
-        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(body["call"]["stream_event_count"], 2);
-        assert_eq!(body["request"]["headers"]["accept"], "application/json");
-        assert_eq!(
-            body["response_chunks"][0]["data"],
-            "event: first\ndata: [redacted]"
-        );
-        assert_eq!(body["response_chunks"][1]["received_offset_ms"], 20);
-    }
 
     #[tokio::test]
     async fn individual_outcomes_and_invalid_time_ranges_are_distinguished() {

@@ -45,12 +45,6 @@ const RETIRED_CALL_RUN_PREFIXES: &[&str] = &["external-api:"];
 /// Suffix appended only to replayed cache-warmup calls that share the original run id.
 const CACHE_WARMUP_CALL_SUFFIX: &str = ":cache-warmup";
 
-/// Terminal error prefixes written only by the retired provider fault drills.
-const FAULT_DRILL_ERROR_PREFIXES: &[(&str, &str)] = &[
-    ("provider", "provider error: provider fault drill HTTP "),
-    ("internal", "protocol error: provider fault drill: "),
-];
-
 /// Managed data subtrees owned only by retired features.
 const RETIRED_DATA_DIRS: &[&str] = &[
     "bin/pi",
@@ -224,16 +218,6 @@ impl Store {
         let (predicate, args) = retired_call_predicate();
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let sql = format!(
-                "DELETE FROM {table} WHERE call_id IN (SELECT call_id FROM llm_calls WHERE {predicate})"
-            );
-            let mut delete = sqlx::query(&sql);
-            for arg in &args {
-                delete = delete.bind(arg);
-            }
-            delete.execute(&mut *tx).await?;
-        }
         let prices_removed =
             sqlx::query("DELETE FROM model_prices WHERE substr(provider_url, 1, length(?)) = ?")
                 .bind(PLUGIN_URL_PREFIX)
@@ -285,14 +269,6 @@ fn retired_call_predicate() -> (String, Vec<String>) {
     clauses.push("substr(call_id, -length(?)) = ?");
     args.push(CACHE_WARMUP_CALL_SUFFIX.to_owned());
     args.push(CACHE_WARMUP_CALL_SUFFIX.to_owned());
-    for (error_kind, prefix) in FAULT_DRILL_ERROR_PREFIXES {
-        clauses.push(
-            "(status = 'error' AND error_kind = ? AND substr(error_message, 1, length(?)) = ?)",
-        );
-        args.push((*error_kind).to_owned());
-        args.push((*prefix).to_owned());
-        args.push((*prefix).to_owned());
-    }
     (format!("({})", clauses.join(" OR ")), args)
 }
 
@@ -547,7 +523,6 @@ mod tests {
             fast: false,
             message_count: 1,
             tool_count: 0,
-            detailed: true,
         }
     }
 
@@ -597,8 +572,6 @@ mod tests {
             "runs",
             "tool_rounds",
             "tool_round_calls",
-            "cursor_run_traces",
-            "cursor_run_trace_artifacts",
             "blobs",
             "blob_edges",
             "image_descriptions",
@@ -621,30 +594,10 @@ mod tests {
             .import_checkpoint(&conversation, &[message])
             .await
             .unwrap();
-        store.set_detailed_logging(true).await.unwrap();
-        assert!(store
-            .start_cursor_trace_if_detailed(
-                "trace-preserved",
-                Some(conversation.as_str()),
-                "local_byok",
-                Some("model"),
-            )
-            .await
-            .unwrap());
-        store
-            .append_cursor_trace_request(
-                "trace-preserved",
-                "request",
-                "byok_server",
-                b"request-body",
-                &json!({"artifact": true}),
-            )
-            .await
-            .unwrap();
         sqlx::query(
             "INSERT INTO runs (run_id, conversation_id, cursor_request_id, base_checkpoint_id,
                 head_checkpoint_id, run_kind, status, created_at_ms, updated_at_ms)
-             VALUES ('preserved-run', ?, 'trace-preserved', ?, ?, 'root', 'completed', 1, 2)",
+             VALUES ('preserved-run', ?, 'preserved-request', ?, ?, 'root', 'completed', 1, 2)",
         )
         .bind(conversation.as_str())
         .bind(checkpoint.0)
@@ -750,19 +703,6 @@ mod tests {
             ),
         ] {
             store.start_llm_call(&record).await.unwrap();
-            store
-                .record_llm_request(
-                    &record.call_id,
-                    &json!({"authorization": "secret"}),
-                    &json!({"messages": ["secret"]}),
-                    true,
-                )
-                .await
-                .unwrap();
-            store
-                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                .await
-                .unwrap();
         }
         let preserved_checkpoint = seed_preserved_history(&store).await;
         let preserved_before = preserved_table_counts(&store).await;
@@ -800,10 +740,6 @@ mod tests {
         let vision: Value =
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision, json!({"mode": "cursor"}));
-        assert_eq!(
-            setting(&store, "llm_detailed_logging").await.as_deref(),
-            Some("true")
-        );
         assert_eq!(preserved_table_counts(&store).await, preserved_before);
         assert_eq!(
             store
@@ -813,7 +749,6 @@ mod tests {
                 .len(),
             1
         );
-        assert!(store.cursor_trace_exists("trace-preserved").await.unwrap());
 
         let calls: Vec<String> =
             sqlx::query_scalar("SELECT call_id FROM llm_calls ORDER BY call_id")
@@ -821,15 +756,6 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(calls, ["manual-call"]);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, ["manual-call"], "unexpected {table} rows");
-        }
 
         for relative in RETIRED_DATA_DIRS {
             assert!(!data_dir.join(relative).exists(), "{relative} survived");
@@ -861,19 +787,7 @@ mod tests {
             "https://api.example.com/v1/chat/completions",
         );
         store.start_llm_call(&kept).await.unwrap();
-        store
-            .record_llm_request(
-                &kept.call_id,
-                &json!({"authorization": "secret"}),
-                &json!({"messages": ["secret"]}),
-                true,
-            )
-            .await
-            .unwrap();
-        store
-            .record_llm_chunk(&kept.call_id, 0, 1, b"chunk", true)
-            .await
-            .unwrap();
+
         let preserved_before = preserved_table_counts(&store).await;
         let data_dir = database.path().join("managed");
         fs::create_dir_all(data_dir.join("cache/web")).unwrap();
@@ -890,25 +804,12 @@ mod tests {
                 .execute(store.pool())
                 .await
                 .unwrap();
-                sqlx::query(
-                    "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
-                     ON CONFLICT(setting_key) DO NOTHING",
-                )
-                .bind("llm_detailed_logging")
-                .bind("true")
-                .execute(store.pool())
-                .await
-                .unwrap();
             }
 
             let report = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
             assert_eq!(report.settings_removed, expected_report);
             assert_eq!(report.failures, 0);
             assert_eq!(setting(&store, "minimal_mode").await, None);
-            assert_eq!(
-                setting(&store, "llm_detailed_logging").await.as_deref(),
-                Some("true")
-            );
             assert_eq!(preserved_table_counts(&store).await, preserved_before);
             assert_eq!(calls_after(&store).await, ["kept-call"]);
             assert_eq!(
@@ -944,19 +845,7 @@ mod tests {
             "https://api.example.com/v1/chat/completions",
         );
         store.start_llm_call(&kept).await.unwrap();
-        store
-            .record_llm_request(
-                &kept.call_id,
-                &json!({"authorization": "secret"}),
-                &json!({"messages": ["secret"]}),
-                true,
-            )
-            .await
-            .unwrap();
-        store
-            .record_llm_chunk(&kept.call_id, 0, 1, b"chunk", true)
-            .await
-            .unwrap();
+
         let preserved_before = preserved_table_counts(&store).await;
         let data_dir = database.path().join("managed");
         let presets = json!({
@@ -980,15 +869,6 @@ mod tests {
                 .execute(store.pool())
                 .await
                 .unwrap();
-                sqlx::query(
-                    "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
-                     ON CONFLICT(setting_key) DO NOTHING",
-                )
-                .bind("llm_detailed_logging")
-                .bind("true")
-                .execute(store.pool())
-                .await
-                .unwrap();
             }
 
             let report = store.cleanup_retired_state(&data_dir, |_| (0, 0)).await;
@@ -1000,10 +880,6 @@ mod tests {
                 }
             );
             assert_eq!(setting(&store, "provider_presets").await, None);
-            assert_eq!(
-                setting(&store, "llm_detailed_logging").await.as_deref(),
-                Some("true")
-            );
             assert_eq!(preserved_table_counts(&store).await, preserved_before);
             assert_eq!(calls_after(&store).await, ["kept-call"]);
             assert_eq!(
@@ -1045,7 +921,7 @@ mod tests {
         );
         retry.run_id = "run-main".into();
         retry.conversation_id = "conversation-main".into();
-        let mut records = vec![(main, true), (retry, true)];
+        let mut records = vec![main, retry];
         let mut kept = vec!["run-main:0".to_owned(), "run-main:0:retry-1".to_owned()];
         for id in [
             "run-lookalike:0:cache-warmup-extra",
@@ -1063,7 +939,7 @@ mod tests {
                 "https://api.example.com/v1/chat/completions",
             );
             lookalike.conversation_id = "conversation-main".into();
-            records.push((lookalike, true));
+            records.push(lookalike);
             kept.push(id.to_owned());
         }
         kept.sort();
@@ -1093,8 +969,7 @@ mod tests {
                 format!("run-warmup-{status}")
             };
             record.conversation_id = "conversation-main".into();
-            // A failed replay may have no recorded bodies; cleanup must still remove its call.
-            records.push((record, status != "failed"));
+            records.push(record);
             warmups.push((id, status));
         }
         let mut retry_warmup = call(
@@ -1104,26 +979,11 @@ mod tests {
         );
         retry_warmup.run_id = "run-main".into();
         retry_warmup.conversation_id = "conversation-main".into();
-        records.push((retry_warmup, true));
+        records.push(retry_warmup);
         warmups.push(("run-main:0:retry-1:cache-warmup".to_owned(), "completed"));
 
-        for (record, with_bodies) in &records {
+        for record in &records {
             store.start_llm_call(record).await.unwrap();
-            if *with_bodies {
-                store
-                    .record_llm_request(
-                        &record.call_id,
-                        &json!({"authorization": "secret"}),
-                        &json!({"messages": ["secret"]}),
-                        true,
-                    )
-                    .await
-                    .unwrap();
-                store
-                    .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                    .await
-                    .unwrap();
-            }
         }
         for (id, status) in &warmups {
             sqlx::query("UPDATE llm_calls SET status = ? WHERE call_id = ?")
@@ -1179,21 +1039,8 @@ mod tests {
         );
         assert!(first.changed());
         assert_eq!(setting(&store, "cache_warmup_enabled").await, None);
-        assert_eq!(
-            setting(&store, "llm_detailed_logging").await.as_deref(),
-            Some("true")
-        );
         assert_eq!(preserved_table_counts(&store).await, preserved_before);
         assert_eq!(calls_after(&store).await, kept);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, kept, "unexpected {table} rows");
-        }
         assert_eq!(
             store
                 .load_checkpoint_messages(preserved_checkpoint)
@@ -1397,19 +1244,6 @@ mod tests {
         for (id, model_hash, provider_url) in records {
             let record = call(id, model_hash, provider_url);
             store.start_llm_call(&record).await.unwrap();
-            store
-                .record_llm_request(
-                    &record.call_id,
-                    &json!({"authorization": "secret"}),
-                    &json!({"messages": ["secret"]}),
-                    true,
-                )
-                .await
-                .unwrap();
-            store
-                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                .await
-                .unwrap();
         }
         sqlx::query(
             "UPDATE llm_calls SET provider_type = 'acp', request_type = 'acp' WHERE call_id = 'typed-acp'",
@@ -1454,19 +1288,6 @@ mod tests {
             &uppercase_external_lookalike,
         ] {
             store.start_llm_call(record).await.unwrap();
-            store
-                .record_llm_request(
-                    &record.call_id,
-                    &json!({"authorization": "secret"}),
-                    &json!({"messages": ["secret"]}),
-                    true,
-                )
-                .await
-                .unwrap();
-            store
-                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                .await
-                .unwrap();
         }
         let data_dir = tempfile::tempdir().unwrap();
         let report = store
@@ -1492,286 +1313,6 @@ mod tests {
             "kept-word",
         ];
         assert_eq!(calls_after(&store).await, kept);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, kept, "unexpected {table} rows");
-        }
-    }
-
-    #[tokio::test]
-    async fn fault_drill_cleanup_removes_only_terminal_synthetic_errors_with_their_bodies() {
-        let (_database, store) = crate::store::testing::temp_store().await;
-        let checkpoint = seed_preserved_history(&store).await;
-        let preserved_model: crate::model::ModelConfigInput = serde_json::from_value(json!({
-            "type": "openai",
-            "display_name": "Preserved Model",
-            "model_id": "fixture-preserved-model",
-            "tooltip_data": "fixture",
-            "base_url": "https://api.example.com/v1",
-            "api_key": "fixture-key",
-            "openai_endpoint": "/v1/responses"
-        }))
-        .unwrap();
-        let preserved_model = store.create_model(&preserved_model).await.unwrap();
-        sqlx::query(
-            "INSERT INTO model_prices(
-                provider_url, model_id, input_per_million, output_per_million,
-                currency, updated_at_ms, source)
-             VALUES ('https://api.example.com/v1/responses', ?, 1.0, 2.0, 'USD', 0, NULL)",
-        )
-        .bind(&preserved_model.model_id)
-        .execute(store.pool())
-        .await
-        .unwrap();
-        let preserved_before = preserved_table_counts(&store).await;
-        let records = [
-            (
-                "retired-fault-error",
-                "error",
-                Some("provider"),
-                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
-            ),
-            (
-                "retired-fault-garbage",
-                "error",
-                Some("internal"),
-                Some("protocol error: provider fault drill: fixture malformed stream"),
-            ),
-            ("kept-fault-cancelled", "cancelled", None, None),
-            ("kept-fault-completed", "completed", None, None),
-            (
-                "kept-real-provider-error",
-                "error",
-                Some("provider"),
-                Some("provider error: HTTP 503: upstream unavailable"),
-            ),
-            (
-                "kept-misclassified-fault-message",
-                "error",
-                Some("provider"),
-                Some("protocol error: provider fault drill: fixture malformed stream"),
-            ),
-            (
-                "kept-embedded-fault-message",
-                "error",
-                Some("provider"),
-                Some(
-                    "provider error: upstream echoed provider error: provider fault drill HTTP 503",
-                ),
-            ),
-            (
-                "kept-fault-message-without-provider-display",
-                "error",
-                Some("provider"),
-                Some("provider fault drill HTTP 503: fixture custom message"),
-            ),
-            (
-                "kept-protocol-fault-wrong-kind",
-                "error",
-                Some("internal"),
-                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
-            ),
-            (
-                "kept-fault-message-wrong-status",
-                "completed",
-                Some("provider"),
-                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
-            ),
-            (
-                "kept-stall-idle-timeout",
-                "error",
-                Some("provider"),
-                Some("provider error: provider stream idle timeout: no events received for 30 seconds (0 minutes)"),
-            ),
-            (
-                "kept-connectivity-test-timeout",
-                "error",
-                Some("timeout"),
-                Some("model connectivity test timed out after 45 seconds"),
-            ),
-            (
-                "kept-fault-interrupted",
-                "interrupted",
-                Some("provider"),
-                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
-            ),
-            (
-                "kept-fault-message-case",
-                "error",
-                Some("provider"),
-                Some("Provider error: provider fault drill HTTP 503: fixture uppercase display"),
-            ),
-            (
-                "kept-fault-kind-case",
-                "error",
-                Some("Provider"),
-                Some("provider error: provider fault drill HTTP 503: fixture custom message"),
-            ),
-            (
-                "kept-fault-missing-space",
-                "error",
-                Some("provider"),
-                Some("provider error: provider fault drill HTTP503: fixture missing delimiter"),
-            ),
-            (
-                "kept-protocol-fault-missing-space",
-                "error",
-                Some("internal"),
-                Some("protocol error: provider fault drill:fixture missing delimiter"),
-            ),
-        ];
-        for (id, status, error_kind, error_message) in records {
-            let record = call(
-                id,
-                "byok-manual",
-                "https://api.example.com/v1/chat/completions",
-            );
-            store.start_llm_call(&record).await.unwrap();
-            store
-                .record_llm_request(
-                    &record.call_id,
-                    &json!({"authorization": "secret"}),
-                    &json!({"messages": ["secret"]}),
-                    true,
-                )
-                .await
-                .unwrap();
-            store
-                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                .await
-                .unwrap();
-            store
-                .finish_llm_call(id, status, None, 1, error_kind, error_message)
-                .await
-                .unwrap();
-        }
-        let running = call(
-            "kept-fault-running",
-            "byok-manual",
-            "https://api.example.com/v1/chat/completions",
-        );
-        store.start_llm_call(&running).await.unwrap();
-        store
-            .record_llm_request(
-                &running.call_id,
-                &json!({"authorization": "secret"}),
-                &json!({"messages": ["secret"]}),
-                true,
-            )
-            .await
-            .unwrap();
-        store
-            .record_llm_chunk(&running.call_id, 0, 1, b"chunk", true)
-            .await
-            .unwrap();
-        store
-            .record_llm_usage(
-                "kept-fault-completed",
-                Usage {
-                    input_tokens: Some(10),
-                    output_tokens: Some(5),
-                    total_tokens: Some(15),
-                    ..Usage::default()
-                },
-            )
-            .await
-            .unwrap();
-        let data_dir = tempfile::tempdir().unwrap();
-        let report = store
-            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
-            .await;
-        assert_eq!(
-            report,
-            CleanupReport {
-                settings_removed: 0,
-                settings_reset: 0,
-                calls_removed: 2,
-                prices_removed: 0,
-                files_removed: 0,
-                external_items_removed: 0,
-                failures: 0,
-            }
-        );
-        let kept = [
-            "kept-connectivity-test-timeout",
-            "kept-embedded-fault-message",
-            "kept-fault-cancelled",
-            "kept-fault-completed",
-            "kept-fault-interrupted",
-            "kept-fault-kind-case",
-            "kept-fault-message-case",
-            "kept-fault-message-without-provider-display",
-            "kept-fault-message-wrong-status",
-            "kept-fault-missing-space",
-            "kept-fault-running",
-            "kept-misclassified-fault-message",
-            "kept-protocol-fault-missing-space",
-            "kept-protocol-fault-wrong-kind",
-            "kept-real-provider-error",
-            "kept-stall-idle-timeout",
-        ];
-        assert_eq!(calls_after(&store).await, kept);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, kept, "unexpected {table} rows");
-        }
-        assert_eq!(preserved_table_counts(&store).await, preserved_before);
-        assert_eq!(
-            store
-                .model(&preserved_model.model_hash)
-                .await
-                .unwrap()
-                .expect("preserved model must remain")
-                .model_id,
-            preserved_model.model_id
-        );
-        let prices: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM model_prices WHERE provider_url = ? AND model_id = ?",
-        )
-        .bind("https://api.example.com/v1/responses")
-        .bind(&preserved_model.model_id)
-        .fetch_one(store.pool())
-        .await
-        .unwrap();
-        assert_eq!(prices, 1);
-        let usage = sqlx::query(
-            "SELECT input_tokens, output_tokens, total_tokens FROM llm_calls WHERE call_id = ?",
-        )
-        .bind("kept-fault-completed")
-        .fetch_one(store.pool())
-        .await
-        .unwrap();
-        assert_eq!(usage.get::<Option<i64>, _>("input_tokens"), Some(10));
-        assert_eq!(usage.get::<Option<i64>, _>("output_tokens"), Some(5));
-        assert_eq!(usage.get::<Option<i64>, _>("total_tokens"), Some(15));
-        assert_eq!(
-            setting(&store, "llm_detailed_logging").await.as_deref(),
-            Some("true")
-        );
-        assert_eq!(
-            store
-                .load_checkpoint_messages(checkpoint)
-                .await
-                .unwrap()
-                .len(),
-            1
-        );
-        let second = store
-            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
-            .await;
-        assert_eq!(second, CleanupReport::default());
-        assert_eq!(calls_after(&store).await, kept);
-        assert_eq!(preserved_table_counts(&store).await, preserved_before);
     }
 
     #[tokio::test]
@@ -1859,9 +1400,9 @@ mod tests {
             sqlx::query(
                 "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
                     model_hash, provider_type, provider_url, request_type, request_url, model_id,
-                    display_name, status, created_at_ms, message_count, tool_count, detailed)
+                    display_name, status, created_at_ms, message_count, tool_count)
                  VALUES (?, ?, ?, 0, ?, 'openai-chat', ?, 'openai-chat', ?, 'model',
-                    'Model', 'running', 1, 0, 0, 0)",
+                    'Model', 'running', 1, 0, 0)",
             )
             .bind(id)
             .bind(run_id)
@@ -1895,16 +1436,6 @@ mod tests {
             )
             .await
             .unwrap();
-        seeded.set_detailed_logging(true).await.unwrap();
-        assert!(seeded
-            .start_cursor_trace_if_detailed(
-                "preserved-trace",
-                Some(conversation.as_str()),
-                "local_byok",
-                Some("model"),
-            )
-            .await
-            .unwrap());
         sqlx::query("CREATE TABLE update_audit (call_id TEXT NOT NULL, status TEXT NOT NULL)")
             .execute(seeded.pool())
             .await
@@ -1996,7 +1527,6 @@ mod tests {
                 .len(),
             1
         );
-        assert!(store.cursor_trace_exists("preserved-trace").await.unwrap());
     }
 
     #[test]
@@ -2077,7 +1607,6 @@ mod tests {
             ("pi", "{}"),
             ("remote_enabled", "true"),
             ("remote_devices", "[]"),
-            ("llm_detailed_logging", "true"),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
@@ -2106,10 +1635,6 @@ mod tests {
         for key in ["pi", "remote_enabled", "remote_devices"] {
             assert_eq!(setting(&store, key).await, None, "{key} survived");
         }
-        assert_eq!(
-            setting(&store, "llm_detailed_logging").await.as_deref(),
-            Some("true")
-        );
         assert!(blocked.is_dir());
         assert_eq!(
             fs::read(root.join("ssh-proxy-binding.json")).unwrap(),
@@ -2374,7 +1899,6 @@ mod tests {
                 "vision",
                 json!({"mode": "model", "model_id": "plugin:dev.example/codex/gpt-test"}),
             ),
-            ("llm_detailed_logging", json!(true)),
         ] {
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, 0)
@@ -2424,19 +1948,6 @@ mod tests {
             &lookalike_url,
         ] {
             store.start_llm_call(record).await.unwrap();
-            store
-                .record_llm_request(
-                    &record.call_id,
-                    &json!({"authorization": "secret"}),
-                    &json!({"messages": ["secret"]}),
-                    true,
-                )
-                .await
-                .unwrap();
-            store
-                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                .await
-                .unwrap();
         }
         sqlx::query(
             "UPDATE llm_calls SET provider_type = 'plugin' WHERE call_id = 'provider-typed'",
@@ -2509,22 +2020,9 @@ mod tests {
         let vision: Value =
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision, json!({"mode": "cursor"}));
-        assert_eq!(
-            setting(&store, "llm_detailed_logging").await.as_deref(),
-            Some("true")
-        );
 
         let kept = ["kept-lookalike-model", "kept-lookalike-url", "manual-call"];
         assert_eq!(calls_after(&store).await, kept);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, kept, "unexpected {table} rows");
-        }
         let prices: Vec<(String, String)> =
             sqlx::query_as("SELECT provider_url, model_id FROM model_prices ORDER BY provider_url")
                 .fetch_all(store.pool())
@@ -2558,10 +2056,6 @@ mod tests {
         let vision_after: Value =
             serde_json::from_str(&setting(&store, "vision").await.unwrap()).unwrap();
         assert_eq!(vision_after, vision);
-        assert_eq!(
-            setting(&store, "llm_detailed_logging").await.as_deref(),
-            Some("true")
-        );
         assert!(!plugins.exists());
         assert_eq!(
             fs::read(data_dir.join("plugins-other/marker")).unwrap(),
@@ -2633,7 +2127,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_plugin_call_cleanup_rolls_back_bodies_and_prices_until_retry() {
+    async fn failed_plugin_call_cleanup_rolls_back_calls_and_prices_until_retry() {
         let (_database, store) = crate::store::testing::temp_store().await;
         for record in [
             call(
@@ -2648,19 +2142,6 @@ mod tests {
             ),
         ] {
             store.start_llm_call(&record).await.unwrap();
-            store
-                .record_llm_request(
-                    &record.call_id,
-                    &json!({"authorization": "secret"}),
-                    &json!({"messages": ["secret"]}),
-                    true,
-                )
-                .await
-                .unwrap();
-            store
-                .record_llm_chunk(&record.call_id, 0, 1, b"chunk", true)
-                .await
-                .unwrap();
         }
         for (provider_url, model_id) in [
             ("https://api.example.com/v1/chat/completions", "gpt-4o"),
@@ -2700,15 +2181,6 @@ mod tests {
         );
         let both = ["manual-call", "plugin-call"];
         assert_eq!(calls_after(&store).await, both);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, both, "{table} must roll back with the failed cleanup");
-        }
         assert_eq!(
             price_rows(&store).await,
             [
@@ -2739,15 +2211,6 @@ mod tests {
             }
         );
         assert_eq!(calls_after(&store).await, ["manual-call"]);
-        for table in ["llm_call_requests", "llm_call_response_chunks"] {
-            let ids: Vec<String> = sqlx::query_scalar(&format!(
-                "SELECT DISTINCT call_id FROM {table} ORDER BY call_id"
-            ))
-            .fetch_all(store.pool())
-            .await
-            .unwrap();
-            assert_eq!(ids, ["manual-call"]);
-        }
         assert_eq!(
             price_rows(&store).await,
             [(

@@ -1,6 +1,6 @@
 import { TextButton } from "../../shared/ui/TextButton";
 import { useEffect, useState } from "react";
-import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy, type RetentionSettings, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
+import { api, type ProxySettings, type ProxySettingsInput, type RetentionPolicy, type RetentionSettings, type StatisticsStorage, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { VisionSettingsCard } from "./VisionSettingsCard";
@@ -8,7 +8,6 @@ import { CommitSettingsCard } from "./CommitSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
 import { Button } from "../../shared/ui/Button";
-import { Switch } from "../../shared/ui/Switch";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
@@ -20,7 +19,7 @@ import { themeOptions } from "../../shared/theme/theme";
 import styles from "./SettingsPage.module.scss";
 
 export function SettingsPage() {
-  const { detailed, ports, theme } = useAppStore();
+  const { ports, theme } = useAppStore();
   const { preference, locale } = useI18n();
   const message = useMessage();
   const [proxyPort, setProxyPort] = useState(String(ports.proxy_port));
@@ -29,7 +28,6 @@ export function SettingsPage() {
   const [savingPorts, setSavingPorts] = useState(false);
   const [storage, setStorage] = useState<StatisticsStorage | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
   const [clearing, setClearing] = useState(false);
   const [compacting, setCompacting] = useState(false);
   const [retention, setRetention] = useState<RetentionSettings | null>(null);
@@ -99,10 +97,10 @@ export function SettingsPage() {
   const clearStorage = async () => {
     try {
       setClearing(true);
-      setStorage(await api.clearStatisticsStorage(clearScope));
+      setStorage(await api.clearStatisticsStorage());
       setConfirmClear(false);
       await appStore.refresh();
-      message(clearScope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
+      message(t("全部统计数据已清理"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -187,27 +185,10 @@ export function SettingsPage() {
       setSavingTab(false);
     }
   };
-  const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
-  const clearDescription = clearScope === "all"
-    ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
-    : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
+  const clearTitle = t("确定要清理全部统计数据吗？");
+  const clearDescription = t("所有调用记录和调用摘要都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。");
   const content = (
     <div className={styles.page}>
-      <TitledCard title={t("调用观测")}>
-        <div className={styles.settingRow}>
-          <div>
-            <strong>{t("详细模式")}</strong>
-            <small>
-              {t("额外保存完整请求和流响应；默认只保存时间、状态与用量。")}
-            </small>
-          </div>
-          <Switch
-            label={t("详细模式")}
-            checked={detailed}
-            onChange={(checked) => void appStore.updateDetailed(checked)}
-          />
-        </div>
-      </TitledCard>
       <TitledCard title={t("端口设置")} action={editingPorts ? (
         <div className={styles.cardActions}>
           <Button size="small" disabled={savingPorts} onClick={cancelPortEdit}>{t("取消")}</Button>
@@ -302,20 +283,16 @@ export function SettingsPage() {
         <div className={styles.storageRow}>
           <div>
             <strong>{t("统计数据")}</strong>
-            <small>{storage ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.call_count, traces: storage.trace_count }) : t("计算中…")}</small>
+            <small>{storage ? t("调用记录 {calls} 条", { calls: storage.call_count }) : t("计算中…")}</small>
           </div>
-          <TextButton
-
-
-            onClick={() => { setClearScope("details"); setConfirmClear(true); }}
-          >
+          <TextButton onClick={() => setConfirmClear(true)}>
             {t("清理存储空间")}
           </TextButton>
         </div>
         <div className={styles.storageRow}>
           <div>
             <strong>{t("数据保留")}</strong>
-            <small>{retention ? t("超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除(当前保留 {days} 天)。对话和设置不受影响。", { days: retention.policy === "unlimited" ? t("全部") : retention.policy === "custom" ? String(retention.custom_days) : retention.policy === "180_days" ? "180" : "90" }) : t("超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除。对话和设置不受影响。")}</small>
+            <small>{retention ? retention.policy === "unlimited" ? t("模型调用记录不设保留期限，对话和设置不受影响。") : t("超过保留期的模型调用记录会被自动删除(当前保留 {days} 天)。对话和设置不受影响。", { days: retention.policy === "custom" ? String(retention.custom_days) : retention.policy === "180_days" ? "180" : "90" }) : t("超过保留期的模型调用记录会被自动删除。对话和设置不受影响。")}</small>
           </div>
           <div className={styles.retentionControls}>
             <Select
@@ -342,12 +319,7 @@ export function SettingsPage() {
                 }}
               />
             )}
-            <TextButton
-
-
-              disabled={savingRetention || !retentionDraft}
-              onClick={() => void saveRetention()}
-            >
+            <TextButton disabled={savingRetention || !retentionDraft} onClick={() => void saveRetention()}>
               {savingRetention ? t("保存中…") : t("保存")}
             </TextButton>
           </div>
@@ -357,12 +329,7 @@ export function SettingsPage() {
             <strong>{t("压缩数据库")}</strong>
             <small>{t("把已删除数据占用的空间还给磁盘。压缩期间数据库会被独占，通常只需要几秒。")}</small>
           </div>
-          <TextButton
-
-
-            disabled={compacting}
-            onClick={() => void compactStorage()}
-          >
+          <TextButton disabled={compacting} onClick={() => void compactStorage()}>
             {compacting ? t("压缩中…") : t("压缩")}
           </TextButton>
         </div>
@@ -377,15 +344,6 @@ export function SettingsPage() {
         onConfirm={() => void clearStorage()}
       >
         <div className={styles.confirmContent}>
-          <Select
-            value={clearScope}
-            ariaLabel={t("清理范围")}
-            options={[
-              { value: "details", label: t("仅清理详细记录") },
-              { value: "all", label: t("清理全部统计数据") },
-            ]}
-            onChange={(value) => setClearScope(value as StatisticsStorageScope)}
-          />
           <small>{clearDescription}</small>
         </div>
       </ConfirmDialog>

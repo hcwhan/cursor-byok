@@ -9,11 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::{
     CommitMode, CommitPromptLocale, CommitSettings, DesktopSettings, LocalRunSettings,
-    PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope,
-    TabSettings,
+    PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, TabSettings,
 };
 
-use super::{ControlService, ObservabilitySettings};
+use super::ControlService;
 
 macro_rules! json_settings {
     ($($get:ident, $put:ident: $input:ty => $output:ty, $read:ident, $write:ident;)*) => {
@@ -27,7 +26,6 @@ macro_rules! json_settings {
 }
 
 json_settings! {
-    get, update: ObservabilitySettings => ObservabilitySettings, observability, set_observability;
     get_ports, update_ports: PortSettings => PortSettings, ports, set_ports;
     get_retention, update_retention: crate::store::RetentionSettings => crate::store::RetentionSettings, retention_settings, set_retention_settings;
     get_proxy, update_proxy: ProxySettingsInput => ProxySettings, proxy_settings, set_proxy_settings;
@@ -40,20 +38,26 @@ pub async fn get_storage(State(service): State<ControlService>) -> Result<Json<S
 
 pub async fn clear_storage(
     State(service): State<ControlService>,
-    input: Option<Json<ClearStorageInput>>,
+    input: std::result::Result<Json<ClearStorageInput>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<StatisticsStorage>> {
-    let scope = input.map(|Json(input)| input.scope).unwrap_or_default();
-    let storage = match scope {
-        StatisticsStorageScope::Details => service.clear_statistics_storage().await?,
-        StatisticsStorageScope::All => service.clear_all_statistics_storage().await?,
+    let Ok(Json(input)) = input else {
+        return Err(crate::Error::Config(
+            "clearing statistics requires explicit scope \"all\"".into(),
+        ));
     };
-    Ok(Json(storage))
+    let ClearStorageScope::All = input.scope;
+    Ok(Json(service.clear_all_statistics_storage().await?))
 }
 
 #[derive(Deserialize)]
 pub struct ClearStorageInput {
-    #[serde(default)]
-    pub scope: StatisticsStorageScope,
+    pub scope: ClearStorageScope,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClearStorageScope {
+    All,
 }
 
 /// VACUUM rewrites the whole file while holding the write session, so the

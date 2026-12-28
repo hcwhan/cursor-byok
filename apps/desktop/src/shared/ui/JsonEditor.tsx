@@ -21,28 +21,12 @@ function loadMonaco() {
   return monacoPromise;
 }
 
-function json(value: string) {
+function formatJson(value: string) {
   try {
     return JSON.stringify(JSON.parse(value), null, 2);
   } catch {
-    return null;
+    return value;
   }
-}
-
-export function formatStructuredText(value: string) {
-  const whole = json(value);
-  if (whole !== null) return whole;
-
-  let changed = false;
-  const formatted = value.split("\n").map((line) => {
-    const match = /^(\s*data:\s*)(.*)$/.exec(line);
-    if (!match || match[2] === "[DONE]") return line;
-    const payload = json(match[2]);
-    if (payload === null) return line;
-    changed = true;
-    return `${match[1]}${payload}`;
-  }).join("\n");
-  return changed ? formatted : value;
 }
 
 function hexByte(value: number) {
@@ -94,7 +78,7 @@ function applyEditorTheme(monaco: MonacoApi) {
     colors: {
       "editor.background": themeColor(rootStyles, "--vscode-input-background", light ? "#ffffff" : "#222222"),
       "editor.foreground": themeColor(rootStyles, "--vscode-input-foreground", light ? "#202020" : "#ffffffe6"),
-      "editorCursor.foreground": themeColor(rootStyles, "--vscode-editorCursor-foreground", light ? "#202020" : "#ffffff"),
+      "editorCursor.foreground": themeColor(rootStyles, "--vscode-editorCursor-foreground", light ? "#202020" : "#ffffffe6"),
       "editorLineNumber.foreground": themeColor(rootStyles, "--vscode-editorLineNumber-foreground", light ? "#999999" : "#ffffff40"),
       "editorLineNumber.activeForeground": themeColor(rootStyles, "--vscode-editorLineNumber-activeForeground", light ? "#202020" : "#ffffffe6"),
       "editor.selectionBackground": themeColor(rootStyles, "--vscode-editor-selectionBackground", light ? "#0069cc33" : "#49b0ff33"),
@@ -103,15 +87,10 @@ function applyEditorTheme(monaco: MonacoApi) {
   monaco.editor.setTheme("cursor-byok");
 }
 
-export function JsonEditor({ value, onChange, readOnly = false, autoFormat = true, detail = false, ariaLabel, language = "json", height }: {
+export function JsonEditor({ value, onChange, ariaLabel }: {
   value: string;
   onChange?: (value: string) => void;
-  readOnly?: boolean;
-  autoFormat?: boolean;
-  detail?: boolean;
   ariaLabel: string;
-  language?: "json" | "plaintext";
-  height?: number;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -119,22 +98,16 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
   const modelRef = useRef<Monaco.editor.ITextModel | null>(null);
   const onChangeRef = useRef(onChange);
   const valueRef = useRef(value);
-  const readOnlyRef = useRef(readOnly);
-  const autoFormatRef = useRef(autoFormat);
   const ariaLabelRef = useRef(ariaLabel);
-  const languageRef = useRef(language);
   const changingRef = useRef(false);
   onChangeRef.current = onChange;
   valueRef.current = value;
-  readOnlyRef.current = readOnly;
-  autoFormatRef.current = autoFormat;
   ariaLabelRef.current = ariaLabel;
-  languageRef.current = language;
 
   const format = () => {
     const model = modelRef.current;
     if (!model) return;
-    const formatted = formatStructuredText(model.getValue());
+    const formatted = formatJson(model.getValue());
     if (formatted === model.getValue()) return;
     changingRef.current = true;
     model.setValue(formatted);
@@ -156,20 +129,19 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
       const rootStyles = getComputedStyle(root);
       const fontSize = Number.parseFloat(rootStyles.getPropertyValue("--json-editor-font-size"));
       const fontFamily = rootStyles.getPropertyValue("--oa-code-font").trim();
-      const initialValue = autoFormatRef.current ? formatStructuredText(valueRef.current) : valueRef.current;
-      const model = monaco.editor.createModel(initialValue, languageRef.current);
+      const model = monaco.editor.createModel(formatJson(valueRef.current), "json");
       const editor = monaco.editor.create(host, {
         model,
         theme: "cursor-byok",
         ariaLabel: ariaLabelRef.current,
-        readOnly: readOnlyRef.current,
-        domReadOnly: readOnlyRef.current,
         automaticLayout: true,
         fontFamily: fontFamily || undefined,
         fontSize: Number.isFinite(fontSize) ? fontSize : undefined,
         minimap: { enabled: false },
         glyphMargin: false,
         folding: true,
+        formatOnPaste: true,
+        formatOnType: true,
         lineNumbersMinChars: 3,
         overviewRulerLanes: 0,
         overviewRulerBorder: false,
@@ -180,8 +152,6 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
         padding: { top: 8, bottom: 16 },
         stickyScroll: { enabled: false },
         contextmenu: true,
-        formatOnPaste: !readOnlyRef.current,
-        formatOnType: !readOnlyRef.current,
         scrollbar: { alwaysConsumeMouseWheel: false },
       });
       editorRef.current = editor;
@@ -196,9 +166,7 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
       contentSubscription = model.onDidChangeContent(() => {
         if (!changingRef.current) onChangeRef.current?.(model.getValue());
       });
-      blurSubscription = editor.onDidBlurEditorWidget(() => {
-        if (!readOnlyRef.current && autoFormatRef.current) format();
-      });
+      blurSubscription = editor.onDidBlurEditorWidget(() => format());
       themeObserver = new MutationObserver(() => applyEditorTheme(monaco));
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     });
@@ -216,21 +184,20 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
 
   useEffect(() => {
     const model = modelRef.current;
-    const next = readOnly && autoFormat ? formatStructuredText(value) : value;
-    if (!model || model.getValue() === next) return;
+    if (!model || model.getValue() === value) return;
     changingRef.current = true;
-    model.setValue(next);
+    model.setValue(value);
     changingRef.current = false;
-  }, [autoFormat, readOnly, value]);
+  }, [value]);
 
   useEffect(() => {
-    editorRef.current?.updateOptions({ readOnly, domReadOnly: readOnly, ariaLabel });
-  }, [ariaLabel, readOnly]);
+    editorRef.current?.updateOptions({ ariaLabel });
+  }, [ariaLabel]);
 
-  return <div ref={rootRef} className={[styles.root, detail && styles.detail].filter(Boolean).join(" ")} style={height === undefined ? undefined : { height }}>
-    {!readOnly && <div className={styles.toolbar}>
+  return <div ref={rootRef} className={styles.root}>
+    <div className={styles.toolbar}>
       <button type="button" className={styles.formatButton} onClick={format}>{t("格式化")}</button>
-    </div>}
+    </div>
     <div ref={hostRef} className={styles.host} />
   </div>;
 }

@@ -15,10 +15,7 @@ use std::sync::atomic::AtomicUsize;
 use tokio::sync::{mpsc, Mutex, Notify};
 
 use crate::{
-    cursor::{
-        conversation::ConversationRegistry, prompting::PromptCompiler,
-        services::observability::CursorTraceService,
-    },
+    cursor::{conversation::ConversationRegistry, prompting::PromptCompiler},
     provider::Provider,
     search::WebCache,
     store::{OfficialCallWrite, Store},
@@ -46,7 +43,6 @@ struct RegistryInner {
     #[cfg(test)]
     route_waiters: AtomicUsize,
     store: Store,
-    traces: CursorTraceService,
     web_cache: WebCache,
     conversations: ConversationRegistry,
     message_modes: MessageModes,
@@ -257,7 +253,6 @@ impl TransportRegistry {
                 official_writes,
                 #[cfg(test)]
                 route_waiters: AtomicUsize::new(0),
-                traces: CursorTraceService::new(store.clone()),
                 message_modes: MessageModes,
                 conversations: ConversationRegistry::new(
                     store.clone(),
@@ -306,13 +301,6 @@ impl TransportRegistry {
         self.drain_official_calls().await;
     }
 
-    pub fn trace(
-        &self,
-        request_id: &str,
-    ) -> crate::cursor::services::observability::CursorTraceRecorder {
-        self.inner.traces.recorder(request_id)
-    }
-
     pub fn web_cache(&self) -> &WebCache {
         &self.inner.web_cache
     }
@@ -339,9 +327,7 @@ impl TransportRegistry {
         local.remove(request_id);
         let (commands, receiver) = mpsc::channel(128);
         let output = Arc::new(OutputHub::default());
-        let trace = self.inner.traces.recorder(request_id);
-        trace.resume();
-        let handle = TransportHandle::new(request_id.into(), commands, output, trace);
+        let handle = TransportHandle::new(request_id.into(), commands, output);
         let generation = self
             .inner
             .next_local_generation

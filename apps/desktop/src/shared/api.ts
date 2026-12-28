@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CommitPromptLocale, Locale } from "../i18n/runtime";
 
-import type { CallFlame, ConversationCost, DiagnosticPack, Snapshot } from "./moonshot";
+import type { CallFlame, ConversationCost, Snapshot } from "./moonshot";
 export type * from "./moonshot";
 
 export type ModelType = "openai" | "anthropic";
@@ -109,10 +109,7 @@ export interface PortSettings {
 
 export interface StatisticsStorage {
   call_count: number;
-  trace_count: number;
 }
-
-export type StatisticsStorageScope = "details" | "all";
 
 export interface Compaction {
   bytes_before: number;
@@ -348,47 +345,13 @@ export interface LlmCall {
   launched_tool_count: number | null;
   run_kind: string | null;
   subagent_kind: string | null;
-  queue_ms?: number | null;
-  request_bytes?: number | null;
-  response_bytes?: number;
-  stream_event_count?: number;
+  queue_ms: number | null;
+  request_bytes: number | null;
+  response_bytes: number;
+  stream_event_count: number;
   http_status: number | null;
   error_kind: string | null;
   error_message: string | null;
-  detailed: boolean;
-}
-
-export interface CallDetail {
-  call: LlmCall;
-  request: { headers: unknown; body: unknown; byte_count: number } | null;
-  response_chunks: Array<{ seq: number; received_offset_ms: number; data: string; byte_count: number }>;
-  cursor_trace: {
-    trace: {
-      request_id: string;
-      conversation_id: string | null;
-      route: "local_byok" | "cursor_official";
-      model_id: string | null;
-      status: string;
-      request_bytes: number;
-      response_bytes: number;
-      response_event_count: number;
-      http_status: number | null;
-      received_at_ms: number;
-      first_response_at_ms: number | null;
-      finished_at_ms: number | null;
-      error_message: string | null;
-    };
-    artifacts: Array<{
-      seq: number;
-      artifact_type: string;
-      source: string;
-      metadata: unknown;
-      created_at_ms: number;
-      byte_count: number;
-      encoding: "utf8" | "omitted";
-      data: string;
-    }>;
-  } | null;
 }
 
 const packagedDesktop = "__TAURI_INTERNALS__" in window
@@ -432,7 +395,6 @@ const idPart = encodeURIComponent;
 export const api = {
   flame: (id: string, signal?: AbortSignal) => request<CallFlame>(`/llm-calls/${idPart(id)}/flame`, { signal }),
   conversationCost: (id: string, signal?: AbortSignal) => request<ConversationCost>(`/conversations/${idPart(id)}/cost`, { signal }),
-  diagnosticPack: (id: string, signal?: AbortSignal) => request<DiagnosticPack>(`/conversations/${idPart(id)}/diagnostic-pack`, { signal }),
   snapshot: (signal?: AbortSignal) => request<Snapshot>("/snapshot", { signal }),
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => post<Model[]>("/models", { models }),
@@ -482,14 +444,10 @@ export const api = {
     }
     return request<CallScopeSummary>(`/llm-calls/summary?${params}`, { signal });
   },
-  call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
-  callDiagnosticUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/diagnostic`,
-  observability: () => request<{ detailed: boolean }>("/settings/observability"),
-  setObservability: (detailed: boolean) => put<{ detailed: boolean }>("/settings/observability", { detailed }),
   ports: () => request<PortSettings>("/settings/ports"),
   setPorts: (settings: PortSettings) => put<PortSettings>("/settings/ports", settings),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),
-  clearStatisticsStorage: (scope: StatisticsStorageScope) => del<StatisticsStorage>("/settings/storage/statistics", { scope }),
+  clearStatisticsStorage: () => del<StatisticsStorage>("/settings/storage/statistics", { scope: "all" }),
   compactStorage: () => post<Compaction>("/settings/storage/compact"),
   retentionSettings: () => request<RetentionSettings>("/settings/storage/retention"),
   setRetentionSettings: (settings: RetentionSettings) => put<RetentionSettings>("/settings/storage/retention", settings),

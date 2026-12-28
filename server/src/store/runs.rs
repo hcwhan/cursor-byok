@@ -381,9 +381,9 @@ mod tests {
                 "INSERT INTO llm_calls (call_id, run_id, conversation_id, provider_call_index,
                     provider_type, provider_url, request_type, request_url, model_id, display_name,
                     status, created_at_ms, finished_at_ms, input_tokens, message_count, tool_count,
-                    detailed, error_kind, error_message)
+                    error_kind, error_message)
                  VALUES (?, ?, 'conversation', 0, 'openai_chat', '', 'openai_chat', '', 'test',
-                    'test', ?, 1, ?, 123, 0, 0, 0, 'previous', 'previous error')",
+                    'test', ?, 1, ?, 123, 0, 0, 'previous', 'previous error')",
             )
             .bind(id)
             .bind(run)

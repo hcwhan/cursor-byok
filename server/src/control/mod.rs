@@ -24,8 +24,7 @@ use tower_http::services::ServeDir;
 use url::Url;
 
 pub use service::{
-    CallDetail, CallSummary, ControlService, DiscoveredModels, ModelConnectivityResult,
-    ModelDiscoveryInput, ObservabilitySettings,
+    CallSummary, ControlService, DiscoveredModels, ModelConnectivityResult, ModelDiscoveryInput,
 };
 
 pub fn web_router(service: ControlService, assets: impl AsRef<std::path::Path>) -> Router {
@@ -142,10 +141,6 @@ pub fn api_router(service: ControlService) -> Router {
             get(diagnostics::cost),
         )
         .route(
-            "/__byok-api__/api/conversations/{conversation_id}/diagnostic-pack",
-            get(diagnostics::diagnostic_pack),
-        )
-        .route(
             "/__byok-api__/api/models/{model_hash}",
             put(models::update).delete(models::remove),
         )
@@ -155,15 +150,6 @@ pub fn api_router(service: ControlService) -> Router {
         )
         .route("/__byok-api__/api/llm-calls", get(calls::list))
         .route("/__byok-api__/api/llm-calls/summary", get(calls::summary))
-        .route("/__byok-api__/api/llm-calls/{call_id}", get(calls::detail))
-        .route(
-            "/__byok-api__/api/llm-calls/{call_id}/diagnostic",
-            get(calls::diagnostic),
-        )
-        .route(
-            "/__byok-api__/api/settings/observability",
-            get(settings::get).put(settings::update),
-        )
         .route(
             "/__byok-api__/api/settings/ports",
             get(settings::get_ports).put(settings::update_ports),

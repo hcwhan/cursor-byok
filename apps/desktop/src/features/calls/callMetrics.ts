@@ -11,14 +11,10 @@ export function callTokens(call: Counts) {
   const ctx = call.usage?.context_input_tokens ?? null;
   let totalInput: number | null;
   if (exclusiveInput) {
-    // Anthropic reports fresh input separately from cache tokens.
-    totalInput = reported !== null
+    // Anthropic reports fresh input separately; every cache component is required.
+    totalInput = reported !== null && call.cache_read_tokens !== null && call.cache_write_tokens !== null
       ? reported + read + write
-      : ctx !== null
-        ? Math.max(ctx, read + write)
-        : read + write > 0
-          ? read + write
-          : null;
+      : null;
   } else {
     const base = ctx ?? reported;
     totalInput = base !== null

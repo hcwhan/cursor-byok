@@ -1,6 +1,6 @@
 //! Persists always-on summaries of Cursor official upstream runs.
 
-use crate::Result;
+use crate::{model::ErrorTextRedactor, Result};
 
 use super::Store;
 
@@ -200,6 +200,9 @@ impl Store {
         terminal: OfficialCallTerminal<'_>,
     ) -> Result<()> {
         let _write = self.writes.lock().await;
+        let error_message = terminal
+            .error_message
+            .map(|message| ErrorTextRedactor::default().redact(message));
         sqlx::query(
             "UPDATE cursor_official_calls
              SET status = ?1,
@@ -212,14 +215,14 @@ impl Store {
                  response_event_count = response_event_count + ?6
              WHERE request_id = ?7 AND attempt_id = ?8 AND status = 'running'",
         )
-        .bind(if terminal.error_message.is_some() {
+        .bind(if error_message.is_some() {
             "error"
         } else {
             "completed"
         })
         .bind(terminal.http_status.map(|status| status as i64))
         .bind(terminal.at_ms)
-        .bind(terminal.error_message)
+        .bind(error_message.as_deref())
         .bind(terminal.response_bytes.max(0))
         .bind(terminal.response_event_count.max(0))
         .bind(request_id)
@@ -431,5 +434,30 @@ mod tests {
         assert_eq!(row.received_at_ms, 100);
         assert_eq!(row.first_response_at_ms, Some(120));
         assert_eq!(row.finished_at_ms, Some(120));
+    }
+
+    #[tokio::test]
+    async fn failed_write_redacts_credentials_and_query_bearing_urls() {
+        let (_directory, store) = crate::store::testing::temp_store().await;
+        store
+            .start_official_call_at("failed-write", 4, None, Some("model"), 9, 100)
+            .await
+            .unwrap();
+        super::OfficialCallWrite::Fail {
+            request_id: "failed-write".into(),
+            attempt: 4,
+            http_status: None,
+            error_message: "request to https://api.example.test/v1?sig=fixture-query-secret failed with Bearer fixture-bearer-token".into(),
+            at_ms: 120,
+        }
+        .execute(&store)
+        .await
+        .unwrap();
+        let row = crate::store::testing::official_summary(&store, "failed-write").await;
+        assert_eq!(row.status, "error");
+        assert_eq!(
+            row.error_message.as_deref(),
+            Some("request to [redacted] failed with [redacted]")
+        );
     }
 }

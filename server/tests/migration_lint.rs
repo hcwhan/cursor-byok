@@ -1,17 +1,21 @@
 //! Checks migration identities and rejects unsafe forward DDL.
 use regex::Regex;
 use sha2::{Digest, Sha256};
-use std::{fs, path::Path};
+use std::{collections::HashSet, fs, path::Path};
 
 fn check_sql(sql: &str) -> Result<(), String> {
     // Tokenize comments and quoted values before splitting on statement terminators.
     let lexer = Regex::new(r#"(?s)--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60[^\x60]*\x60|\[[^\]]*\]|[a-zA-Z0-9_]+|[^\s]"#).unwrap();
     let mut tokens = Vec::new();
     let mut marked = false;
+    let mut retired = HashSet::new();
     for m in lexer.find_iter(sql) {
         let t = m.as_str();
         if t.starts_with("--") || t.starts_with("/*") {
             marked |= t.trim_end() == "-- rebuild-ok";
+            if let Some(names) = t.trim_end().strip_prefix("-- retire-ok ") {
+                retired.extend(names.split_whitespace().map(str::to_ascii_lowercase));
+            }
         } else {
             tokens.push(if t.starts_with('\'') {
                 "#literal".into()
@@ -38,6 +42,9 @@ fn check_sql(sql: &str) -> Result<(), String> {
             .and_then(|c| c.get(1))
             .ok_or_else(|| s.clone())?
             .as_str();
+        if retired.contains(name) {
+            continue;
+        }
         let new = format!("{name}_new");
         let created = statements[..i]
             .iter()
@@ -66,6 +73,10 @@ fn a_rebuild_marker_does_not_authorize_unrelated_drops() {
     assert!(check_sql(&format!("{valid} DROP TABLE unrelated;")).is_err());
     assert!(check_sql(&valid.replace("-- rebuild-ok", "")).is_err());
     assert!(check_sql("ALTER TABLE t ADD COLUMN n INT NOT NULL /* DEFAULT 0 */").is_err());
+    let retired = "-- retire-ok retired_logs\nDROP TABLE retired_logs;";
+    assert!(check_sql(retired).is_ok());
+    assert!(check_sql(&format!("{retired}\nDROP TABLE unrelated;")).is_err());
+    assert!(check_sql("DROP TABLE retired_logs;").is_err());
 }
 
 #[test]

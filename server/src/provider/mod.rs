@@ -47,6 +47,7 @@ pub use event::*;
 pub use openai_chat::OpenAiChatProvider;
 pub use openai_responses::OpenAiResponsesProvider;
 pub use recorder::CallRecorder;
+pub(crate) use router::error_redactor_for_model;
 pub use router::{build as build_provider, ProviderRouter};
 
 pub type ProviderStream = Pin<Box<dyn Stream<Item = Result<ModelEvent>> + Send>>;
@@ -69,26 +70,13 @@ async fn send_json(
     recorder: Option<&CallRecorder>,
 ) -> Result<attempt::Attempt> {
     use crate::config::ProviderKind;
-    let (label, defaults): (_, &[(&str, &str)]) = match kind {
-        ProviderKind::OpenAiChat => ("OpenAI Chat", &[("content-type", "application/json")]),
-        ProviderKind::OpenAiResponses => {
-            ("OpenAI Responses", &[("content-type", "application/json")])
-        }
-        ProviderKind::Anthropic => (
-            "Anthropic",
-            &[
-                ("content-type", "application/json"),
-                ("anthropic-version", "2023-06-01"),
-            ],
-        ),
+    let label = match kind {
+        ProviderKind::OpenAiChat => "OpenAI Chat",
+        ProviderKind::OpenAiResponses => "OpenAI Responses",
+        ProviderKind::Anthropic => "Anthropic",
     };
     if let Some(recorder) = recorder {
-        let headers = if recorder.detailed() {
-            recorder::recorded_headers(config, defaults)
-        } else {
-            serde_json::Value::Null
-        };
-        recorder.request(headers, body).await?;
+        recorder.request(body).await?;
     }
     attempt::send_once(
         label,

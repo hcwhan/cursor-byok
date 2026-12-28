@@ -1,18 +1,16 @@
-//! Displays measured request phases and, when recorded, individual response chunk intervals.
+//! Displays measured request phases, timing metrics, and the phase timeline.
 import type { EChartsCoreOption } from "echarts/core";
 import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
 import { api, type CallFlame, type LlmCall } from "../../shared/api";
 import { useResource } from "../../shared/store/useResource";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ResourceState } from "../../shared/ui/ResourceState";
 import { StatCard } from "../../shared/ui/StatCard";
 import { Table } from "../../shared/ui/Table";
-import { TextButton } from "../../shared/ui/TextButton";
 import { count, ms, percent } from "../../shared/utils/measurements";
 import { useChartTheme } from "../../shared/theme/useChartTheme";
 import { EChart } from "../home/charts/EChart";
-import { chunkBuckets, waterfall } from "./flameData";
+import { waterfall } from "./flameData";
 import ui from "../../styles/Operator.module.scss";
 
 function phaseName(name: string) {
@@ -44,7 +42,6 @@ export function CallFlamePanel({ call, dark }: { call: LlmCall; dark: boolean })
   return result.data ? <FlameView flame={result.data} dark={dark} /> : <ResourceState {...result} />;
 }
 function FlameView({ flame, dark }: { flame: CallFlame; dark: boolean }) {
-  const navigate = useNavigate();
   const rows = useMemo(() => waterfall(flame.phases, flame.first_event_ms), [flame]);
   const { muted: ink, accent, grid: line } = useChartTheme(dark);
   const common = {
@@ -95,24 +92,6 @@ function FlameView({ flame, dark }: { flame: CallFlame; dark: boolean }) {
       data: rows.map((p) => p.duration_ms),
     }],
   };
-  const buckets = useMemo(() => chunkBuckets(flame.chunks), [flame.chunks]);
-  const distribution: EChartsCoreOption = {
-    ...common,
-    aria: { enabled: true, label: { description: t("响应分块间隔") } },
-    xAxis: {
-      type: "category",
-      data: ["≤10 ms", "10–50 ms", "50–100 ms", "100–500 ms", ">500 ms"],
-      axisLabel: { color: ink, hideOverlap: true },
-    },
-    yAxis: { type: "value", minInterval: 1, axisLabel: { color: ink }, splitLine: { lineStyle: { color: line } } },
-    series: [{
-      name: t("分块数"),
-      type: "bar",
-      barMaxWidth: 18,
-      itemStyle: { color: accent, borderRadius: [4, 4, 0, 0] },
-      data: buckets,
-    }],
-  };
   return (
     <div className={ui.stack}>
       <div className={ui.stats}>
@@ -144,31 +123,6 @@ function FlameView({ flame, dark }: { flame: CallFlame; dark: boolean }) {
           { label: t("耗时"), cell: (r) => ms(r.duration_ms), numeric: true },
         ]}
       />
-      <h4 className={ui.title}>{t("响应分块间隔")}</h4>
-      {!flame.detailed
-        ? (
-          <EmptyState action={<TextButton onClick={() => navigate("/settings")}>{t("系统设置")}</TextButton>}>
-            {t("此调用仅记录阶段时间。开启详细模式后，新调用会记录逐块耗时。")}
-          </EmptyState>
-        )
-        : !flame.chunks.length
-        ? <EmptyState>{t("尚无响应分块")}</EmptyState>
-        : (
-          <>
-            <EChart option={distribution} />
-            <Table
-              label={t("逐块耗时")}
-              rows={flame.chunks}
-              rowKey={(r) => r.seq}
-              columns={[
-                { label: t("分块序号"), cell: (r) => count(r.seq) },
-                { label: t("到达时间"), cell: (r) => ms(r.offset_ms), numeric: true },
-                { label: t("间隔"), cell: (r) => ms(r.delta_ms), numeric: true },
-                { label: t("字节"), cell: (r) => count(r.bytes), numeric: true },
-              ]}
-            />
-          </>
-        )}
     </div>
   );
 }

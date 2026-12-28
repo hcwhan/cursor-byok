@@ -439,6 +439,8 @@ pub fn is_sensitive_header(name: &str) -> bool {
                     | "signature"
                     | "password"
                     | "credentials"
+                    | "credential"
+                    | "sig"
                     | "apikey"
                     | "accesstoken"
                     | "authtoken"
@@ -448,40 +450,16 @@ pub fn is_sensitive_header(name: &str) -> bool {
         })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CredentialRedactor {
     secrets: Vec<String>,
 }
 
 impl CredentialRedactor {
     pub(crate) fn new<'a>(values: impl IntoIterator<Item = &'a str>) -> Self {
-        let mut secrets = Vec::new();
-        for value in values
-            .into_iter()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            secrets.push(value.to_owned());
-            if let Some((scheme, credential)) = value.split_once(char::is_whitespace) {
-                if scheme.eq_ignore_ascii_case("Bearer") || scheme.eq_ignore_ascii_case("Basic") {
-                    secrets.push(credential.trim().to_owned());
-                }
-            }
+        Self {
+            secrets: expanded_secret_values(values),
         }
-        // Error responses and stream events can quote a credential as JSON.
-        let escaped = secrets
-            .iter()
-            .filter_map(|secret| {
-                let quoted = serde_json::to_string(secret).expect("strings are JSON values");
-                let escaped = &quoted[1..quoted.len() - 1];
-                (escaped != secret).then(|| escaped.to_owned())
-            })
-            .collect::<Vec<_>>();
-        secrets.extend(escaped);
-        secrets.retain(|value| !value.is_empty());
-        secrets.sort_unstable();
-        secrets.dedup();
-        Self { secrets }
     }
 
     pub(crate) fn redact(&self, text: &str, truncated: bool) -> String {
@@ -496,7 +474,7 @@ impl CredentialRedactor {
         text_out
     }
 
-    pub(crate) fn ranges(&self, text: &str, truncated: bool) -> Vec<std::ops::Range<usize>> {
+    fn ranges(&self, text: &str, truncated: bool) -> Vec<std::ops::Range<usize>> {
         use std::sync::LazyLock;
 
         static TOKENS: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -509,6 +487,10 @@ impl CredentialRedactor {
                 [ \t]*[:=][ \t]*
                 ("(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|[^\s"',;&\#{}\[\]<>]+)
             "#).expect("static credential field pattern")
+        });
+        static URLS: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(r#"(?i)\bhttps?://[^\s"'<>\\]+"#)
+                .expect("static credential URL pattern")
         });
         let mut ranges = TOKENS
             .find_iter(text)
@@ -528,6 +510,14 @@ impl CredentialRedactor {
                 })
                 .filter(|range| !range.is_empty()),
         );
+        ranges.extend(URLS.find_iter(text).filter_map(|matched| {
+            let url = Url::parse(matched.as_str()).ok()?;
+            (!url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some())
+            .then(|| matched.range())
+        }));
         for secret in &self.secrets {
             ranges.extend(
                 text.match_indices(secret)
@@ -555,6 +545,177 @@ impl CredentialRedactor {
         }
         merged
     }
+}
+
+fn expanded_secret_values<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut secrets = Vec::new();
+    for value in values
+        .into_iter()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        secrets.push(value.to_owned());
+        if let Some((scheme, credential)) = value.split_once(char::is_whitespace) {
+            if scheme.eq_ignore_ascii_case("Bearer") || scheme.eq_ignore_ascii_case("Basic") {
+                secrets.push(credential.trim().to_owned());
+            }
+        }
+    }
+    // Error responses and stream events can quote a credential as JSON.
+    let escaped = secrets
+        .iter()
+        .filter_map(|secret| {
+            let quoted = serde_json::to_string(secret).expect("strings are JSON values");
+            let escaped = &quoted[1..quoted.len() - 1];
+            (escaped != secret).then(|| escaped.to_owned())
+        })
+        .collect::<Vec<_>>();
+    secrets.extend(escaped);
+    secrets.retain(|value| !value.is_empty());
+    secrets.sort_unstable();
+    secrets.dedup();
+    secrets
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct ErrorTextRedactor {
+    redactor: CredentialRedactor,
+    redact_entire: bool,
+}
+
+impl ErrorTextRedactor {
+    #[cfg(test)]
+    pub(crate) fn from_values(values: impl IntoIterator<Item = String>) -> Self {
+        let values: Vec<String> = values.into_iter().collect();
+        Self::from_sources(values.clone(), values)
+    }
+
+    fn from_sources(all_values: Vec<String>, credential_values: Vec<String>) -> Self {
+        let secrets = expanded_secret_values(all_values.iter().map(String::as_str));
+        let redact_entire = expanded_secret_values(credential_values.iter().map(String::as_str))
+            .iter()
+            .any(|value| value.chars().count() < 8);
+        let redactor = CredentialRedactor { secrets };
+        Self {
+            redactor,
+            redact_entire,
+        }
+    }
+
+    pub(crate) fn redact(&self, text: &str) -> String {
+        if self.redact_entire {
+            "[redacted]".to_owned()
+        } else {
+            self.redactor.redact(text, false)
+        }
+    }
+
+    pub(crate) fn redact_truncated(&self, text: &str, truncated: bool) -> String {
+        if self.redact_entire {
+            "[redacted]".to_owned()
+        } else {
+            self.redactor.redact(text, truncated)
+        }
+    }
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+            {
+                decoded.push(high * 16 + low);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+pub(crate) fn request_error_redactor(
+    api_key: &str,
+    custom_headers: impl IntoIterator<Item = (String, String)>,
+    request_url: &str,
+) -> ErrorTextRedactor {
+    let mut values = Vec::new();
+    let mut credentials = Vec::new();
+    let include = |value: String,
+                   credential: bool,
+                   values: &mut Vec<String>,
+                   credentials: &mut Vec<String>| {
+        if credential {
+            credentials.push(value.clone());
+            values.push(value);
+        } else if value.chars().count() >= 8 {
+            values.push(value);
+        }
+    };
+    include(
+        api_key.to_owned(),
+        !api_key.is_empty(),
+        &mut values,
+        &mut credentials,
+    );
+    for (name, value) in custom_headers {
+        include(
+            value,
+            is_sensitive_header(&name),
+            &mut values,
+            &mut credentials,
+        );
+    }
+    if let Ok(url) = Url::parse(request_url) {
+        for value in [Some(url.username()), url.password()].into_iter().flatten() {
+            let raw = value.to_owned();
+            include(raw.clone(), !raw.is_empty(), &mut values, &mut credentials);
+            let decoded = percent_decode(value);
+            if decoded != raw {
+                include(
+                    decoded.clone(),
+                    !decoded.is_empty(),
+                    &mut values,
+                    &mut credentials,
+                );
+            }
+        }
+        for (name, value) in url.query_pairs() {
+            include(
+                value.into_owned(),
+                is_sensitive_header(&name),
+                &mut values,
+                &mut credentials,
+            );
+        }
+        if let Some(query) = url.query() {
+            for pair in query.split('&') {
+                if let Some((name, raw_value)) = pair.split_once('=') {
+                    include(
+                        raw_value.to_owned(),
+                        is_sensitive_header(name),
+                        &mut values,
+                        &mut credentials,
+                    );
+                }
+            }
+        }
+    }
+    ErrorTextRedactor::from_sources(values, credentials)
 }
 
 fn normalize_openai_endpoint(value: &str) -> Result<String> {
@@ -684,7 +845,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn credential_header_names_are_safe_to_exclude_from_call_records() {
+    fn sensitive_header_names_identify_credential_fields() {
         for name in [
             "x-api-token",
             "Private-Token",
@@ -700,7 +861,10 @@ mod tests {
             "apikey",
             "x-apiKey",
         ] {
-            assert!(is_sensitive_header(name), "{name} must not be recorded");
+            assert!(
+                is_sensitive_header(name),
+                "{name} must be redacted as a credential"
+            );
         }
         for name in [
             "content-type",
@@ -709,7 +873,10 @@ mod tests {
             "x-request-id",
             "x-ratelimit-limit-tokens",
         ] {
-            assert!(!is_sensitive_header(name), "{name} is useful metadata");
+            assert!(
+                !is_sensitive_header(name),
+                "{name} is not a credential field"
+            );
         }
     }
 

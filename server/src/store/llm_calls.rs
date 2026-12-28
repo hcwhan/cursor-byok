@@ -1,12 +1,9 @@
-//! Persists provider call payloads, timing, and usage.
+//! Persists provider call facts, timing, and usage.
 use serde::Serialize;
 use sqlx::{Row, SqliteConnection};
 
 use crate::{
-    model::{
-        CanonicalMessage, CheckpointId, LlmCallRequest, LlmCallResponseChunk, LlmCallSummary,
-        NewLlmCall, Usage,
-    },
+    model::{CanonicalMessage, CheckpointId, LlmCallSummary, NewLlmCall, Usage},
     Result,
 };
 
@@ -122,7 +119,7 @@ const CALL_FILTER_WHERE: &str =
 
 const MAX_CONTEXT_POINTS: usize = 200;
 
-fn call_input_parts(
+pub(crate) fn call_input_parts(
     request_type: &str,
     input_tokens: Option<i64>,
     cache_read_tokens: Option<i64>,
@@ -134,10 +131,10 @@ fn call_input_parts(
     let reported = input_tokens.map(|v| v.max(0) as u64);
     let ctx = context_input_tokens.map(|v| v.max(0) as u64);
     let total_input = if request_type == "anthropic" {
-        if let Some(fresh) = reported {
+        if let (Some(fresh), Some(_), Some(_)) = (reported, cache_read_tokens, cache_write_tokens) {
             Some(fresh.saturating_add(read).saturating_add(write))
         } else {
-            ctx.map(|v| v.max(read.saturating_add(write)))
+            None
         }
     } else {
         match ctx.or(reported) {
@@ -173,25 +170,14 @@ pub(crate) struct ContextUsageAnchor {
 pub(crate) struct BufferedLlmChunk {
     pub(crate) seq: i64,
     pub(crate) elapsed_ms: i64,
-    pub(crate) data: Option<Vec<u8>>,
     pub(crate) byte_count: usize,
 }
 
 impl BufferedLlmChunk {
-    pub(crate) fn new(seq: i64, elapsed_ms: i64, data: &[u8]) -> Self {
-        Self {
-            seq,
-            elapsed_ms,
-            data: Some(data.to_vec()),
-            byte_count: data.len(),
-        }
-    }
-
     pub(crate) fn metrics(seq: i64, elapsed_ms: i64, byte_count: usize) -> Self {
         Self {
             seq,
             elapsed_ms,
-            data: None,
             byte_count,
         }
     }
@@ -212,27 +198,6 @@ pub(crate) struct ToolHotspot {
 }
 
 impl Store {
-    pub async fn detailed_logging(&self) -> Result<bool> {
-        let value: String = sqlx::query_scalar(
-            "SELECT value_json FROM service_settings WHERE setting_key = 'llm_detailed_logging'",
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(serde_json::from_str(&value)?)
-    }
-
-    pub async fn set_detailed_logging(&self, enabled: bool) -> Result<()> {
-        let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('llm_detailed_logging', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(serde_json::to_string(&enabled)?)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
     pub async fn start_llm_call(&self, call: &NewLlmCall) -> Result<()> {
         let _write = self.writes.lock().await;
         let now = now_ms();
@@ -241,8 +206,8 @@ impl Store {
                 call_id, run_id, conversation_id, provider_call_index, model_hash,
                 provider_type, provider_url, request_type, request_url, model_id, display_name,
                 reasoning_effort, fast, status,
-                created_at_ms, request_started_at_ms, queue_ms, message_count, tool_count, detailed
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, 0, ?, ?, ?)"#,
+                created_at_ms, request_started_at_ms, queue_ms, message_count, tool_count
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, 0, ?, ?)"#,
         )
         .bind(&call.call_id)
         .bind(&call.run_id)
@@ -261,42 +226,19 @@ impl Store {
         .bind(now)
         .bind(call.message_count as i64)
         .bind(call.tool_count as i64)
-        .bind(call.detailed)
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
-    pub async fn record_llm_request(
-        &self,
-        call_id: &str,
-        headers: &serde_json::Value,
-        body: &serde_json::Value,
-        detailed: bool,
-    ) -> Result<()> {
+    pub async fn record_llm_request(&self, call_id: &str, body: &serde_json::Value) -> Result<()> {
         let body_json = serde_json::to_string(body)?;
-        let headers_json = detailed
-            .then(|| serde_json::to_string(headers))
-            .transpose()?;
-        let mut session = self.write_session().await?;
-        let mut transaction = session.begin().await?;
-        if detailed {
-            sqlx::query("INSERT INTO llm_call_requests(call_id, headers_json, body_json, byte_count) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM llm_calls WHERE call_id = ?)")
-                .bind(call_id)
-                .bind(headers_json)
-                .bind(&body_json)
-                .bind(body_json.len() as i64)
-                .bind(call_id)
-                .execute(&mut *transaction)
-                .await?;
-        }
+        let _write = self.writes.lock().await;
         sqlx::query("UPDATE llm_calls SET request_bytes = ? WHERE call_id = ?")
             .bind(body_json.len() as i64)
             .bind(call_id)
-            .execute(&mut *transaction)
+            .execute(&self.pool)
             .await?;
-        transaction.commit().await?;
-        session.committed();
         Ok(())
     }
 
@@ -317,27 +259,10 @@ impl Store {
         Ok(())
     }
 
-    pub async fn record_llm_chunk(
-        &self,
-        call_id: &str,
-        seq: i64,
-        elapsed_ms: i64,
-        data: &[u8],
-        detailed: bool,
-    ) -> Result<()> {
-        let chunk = if detailed {
-            BufferedLlmChunk::new(seq, elapsed_ms, data)
-        } else {
-            BufferedLlmChunk::metrics(seq, elapsed_ms, data.len())
-        };
-        self.record_llm_chunks(call_id, &[chunk], detailed).await
-    }
-
     pub(crate) async fn record_llm_chunks(
         &self,
         call_id: &str,
         chunks: &[BufferedLlmChunk],
-        detailed: bool,
     ) -> Result<()> {
         if chunks.is_empty() {
             return Ok(());
@@ -349,22 +274,6 @@ impl Store {
         let event_count = chunks.len() as i64;
         let mut session = self.write_session().await?;
         let mut transaction = session.begin().await?;
-        if detailed {
-            for chunk in chunks {
-                let data = chunk.data.as_deref().ok_or_else(|| {
-                    crate::Error::Store("detailed LLM chunk is missing payload data".into())
-                })?;
-                sqlx::query("INSERT INTO llm_call_response_chunks(call_id, seq, received_offset_ms, data, byte_count) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM llm_calls WHERE call_id = ?)")
-                    .bind(call_id)
-                    .bind(chunk.seq)
-                    .bind(chunk.elapsed_ms)
-                    .bind(data)
-                    .bind(chunk.byte_count as i64)
-                    .bind(call_id)
-                    .execute(&mut *transaction)
-                    .await?;
-            }
-        }
         sqlx::query(
             "UPDATE llm_calls SET first_event_at_ms = COALESCE(first_event_at_ms,
                 COALESCE(request_started_at_ms, created_at_ms) + ?),
@@ -805,7 +714,7 @@ impl Store {
                 duration_ms, input_tokens, output_tokens, total_tokens, cache_read_tokens,
                 cache_write_tokens, reasoning_tokens, usage_json, message_count, tool_count,
                 launched_tool_count, run_kind, subagent_kind, request_bytes, response_bytes,
-                stream_event_count, http_status, error_kind, error_message, detailed,
+                stream_event_count, http_status, error_kind, error_message,
                 {CALL_DIAGNOSIS} AS diagnosis
             FROM ({source}) source"
         ))
@@ -906,99 +815,6 @@ impl Store {
             })
             .collect()
     }
-
-    pub(crate) async fn llm_chunk_timing(&self, call_id: &str) -> Result<Vec<(i64, i64, i64)>> {
-        Ok(sqlx::query_as(
-            "SELECT seq, received_offset_ms, byte_count
-             FROM llm_call_response_chunks WHERE call_id = ? ORDER BY seq",
-        )
-        .bind(call_id)
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    pub(crate) async fn conversation_error_headers(
-        tx: &mut SqliteConnection,
-        conversation_id: &str,
-    ) -> Result<Vec<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT r.headers_json FROM llm_calls c JOIN llm_call_requests r USING (call_id)
-             WHERE c.conversation_id = ? AND c.error_message IS NOT NULL",
-        )
-        .bind(conversation_id)
-        .fetch_all(tx)
-        .await?)
-    }
-
-    pub(crate) async fn conversation_requests(
-        tx: &mut SqliteConnection,
-        conversation_id: &str,
-    ) -> Result<Vec<(String, LlmCallRequest)>> {
-        let rows = sqlx::query(
-            "SELECT c.call_id, r.headers_json, r.body_json, r.byte_count
-             FROM llm_calls c JOIN llm_call_requests r USING (call_id)
-             WHERE c.conversation_id = ?",
-        )
-        .bind(conversation_id)
-        .fetch_all(tx)
-        .await?;
-        rows.into_iter()
-            .map(|row| Ok((row.try_get("call_id")?, request_from_row(row)?)))
-            .collect()
-    }
-
-    pub(crate) async fn conversation_chunks(
-        tx: &mut SqliteConnection,
-        conversation_id: &str,
-    ) -> Result<Vec<(String, LlmCallResponseChunk)>> {
-        let rows = sqlx::query(
-            "SELECT c.call_id, r.seq, r.received_offset_ms, r.data, r.byte_count
-             FROM llm_calls c JOIN llm_call_response_chunks r USING (call_id)
-             WHERE c.conversation_id = ?
-             ORDER BY c.call_id, r.seq",
-        )
-        .bind(conversation_id)
-        .fetch_all(tx)
-        .await?;
-        rows.into_iter()
-            .map(|row| Ok((row.try_get("call_id")?, chunk_from_row(row)?)))
-            .collect()
-    }
-
-    pub async fn llm_call_request(&self, call_id: &str) -> Result<Option<LlmCallRequest>> {
-        let row = sqlx::query(
-            "SELECT headers_json, body_json, byte_count FROM llm_call_requests WHERE call_id = ?",
-        )
-        .bind(call_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(request_from_row).transpose()
-    }
-
-    pub async fn llm_call_chunks(&self, call_id: &str) -> Result<Vec<LlmCallResponseChunk>> {
-        let rows = sqlx::query("SELECT seq, received_offset_ms, data, byte_count FROM llm_call_response_chunks WHERE call_id = ? ORDER BY seq")
-            .bind(call_id)
-            .fetch_all(&self.pool)
-            .await?;
-        rows.into_iter().map(chunk_from_row).collect()
-    }
-}
-
-fn request_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallRequest> {
-    Ok(LlmCallRequest {
-        headers: serde_json::from_str(row.try_get("headers_json")?)?,
-        body: serde_json::from_str(row.try_get("body_json")?)?,
-        byte_count: row.try_get("byte_count")?,
-    })
-}
-
-fn chunk_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallResponseChunk> {
-    Ok(LlmCallResponseChunk {
-        seq: row.try_get("seq")?,
-        received_offset_ms: row.try_get("received_offset_ms")?,
-        data: String::from_utf8_lossy(&row.try_get::<Vec<u8>, _>("data")?).into_owned(),
-        byte_count: row.try_get("byte_count")?,
-    })
 }
 
 const CALL_SUMMARY_FIELDS: &str = "SELECT
@@ -1009,7 +825,7 @@ const CALL_SUMMARY_FIELDS: &str = "SELECT
     c.finished_at_ms, c.queue_ms, c.ttfb_ms, c.ttft_ms, c.ttfr_ms, c.duration_ms, c.input_tokens,
     c.output_tokens, c.total_tokens, c.cache_read_tokens, c.cache_write_tokens, c.reasoning_tokens,
     c.usage_json, c.message_count, c.tool_count, c.request_bytes, c.response_bytes, c.stream_event_count,
-    c.http_status, c.error_kind, c.error_message, c.detailed, r.run_kind, r.subagent_kind,
+    c.http_status, c.error_kind, c.error_message, r.run_kind, r.subagent_kind,
     CASE WHEN r.run_id IS NOT NULL THEN (
         SELECT COUNT(*) FROM tool_round_calls tc CROSS JOIN tool_rounds tr USING (round_id)
         WHERE tc.model_call_id = c.call_id AND tr.run_id = c.run_id
@@ -1032,7 +848,7 @@ const OFFICIAL_CALL_FIELDS: &str = "SELECT
     NULL AS cache_read_tokens, NULL AS cache_write_tokens, NULL AS reasoning_tokens,
     NULL AS usage_json, 0 AS message_count, 0 AS tool_count, t.request_bytes, t.response_bytes,
     t.response_event_count AS stream_event_count, t.http_status, 'cursor_official' AS error_kind,
-    t.error_message, 0 AS detailed, NULL AS run_kind, NULL AS subagent_kind,
+    t.error_message, NULL AS run_kind, NULL AS subagent_kind,
     NULL AS launched_tool_count";
 
 // Keep the filter and detail projection in agreement, including historical calls
@@ -1118,7 +934,6 @@ fn summary_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallSummary> {
         http_status: row.try_get("http_status")?,
         error_kind: row.try_get("error_kind")?,
         error_message: row.try_get("error_message")?,
-        detailed: row.try_get("detailed")?,
     })
 }
 
@@ -1152,7 +967,6 @@ mod tests {
             fast: false,
             message_count: 0,
             tool_count: 0,
-            detailed: false,
         };
         for (id, status, message) in [
             ("p-error", "error", Some("Too Many Requests")),
@@ -1319,7 +1133,6 @@ mod tests {
                     fast: false,
                     message_count: 2,
                     tool_count: 0,
-                    detailed: false,
                 })
                 .await
                 .unwrap();
@@ -1394,7 +1207,6 @@ mod tests {
                     fast: false,
                     message_count: 1,
                     tool_count: 0,
-                    detailed: false,
                 })
                 .await
                 .unwrap();
@@ -1518,13 +1330,11 @@ mod tests {
         assert_eq!(flame.ttfb_ms, Some(50));
         assert_eq!(flame.duration_ms, Some(300));
         assert_eq!(flame.stream_event_count, 2);
-        assert!(!flame.detailed);
         assert_eq!(flame.error_kind, None);
 
         let storage = store.statistics_storage().await.unwrap();
         assert_eq!(storage.call_count, 1);
         let cleared = store.clear_all_statistics_storage().await.unwrap();
         assert_eq!(cleared.call_count, 0);
-        assert_eq!(cleared.trace_count, 0);
     }
 }

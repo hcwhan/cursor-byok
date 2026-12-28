@@ -1,5 +1,5 @@
-//! Splits a measured first-event milestone and groups inter-chunk gaps without estimating missing times.
-import type { FlameChunk, FlamePhase } from "../../shared/moonshot";
+//! Splits a measured first-event milestone without estimating missing times.
+import type { FlamePhase } from "../../shared/moonshot";
 export function waterfall(phases: FlamePhase[], firstEvent: number | null): FlamePhase[] {
   if (firstEvent === null || phases.some((p) => p.name === "first_event")) return phases;
   return phases.flatMap((p) =>
@@ -11,12 +11,4 @@ export function waterfall(phases: FlamePhase[], firstEvent: number | null): Flam
       }]
       : [p]
   );
-}
-export const chunkLimits = [10, 50, 100, 500, Infinity];
-export function chunkBuckets(chunks: Pick<FlameChunk, "delta_ms">[]) {
-  const counts = chunkLimits.map(() => 0);
-  for (const { delta_ms } of chunks) {
-    if (Number.isFinite(delta_ms) && delta_ms >= 0) counts[chunkLimits.findIndex((limit) => delta_ms <= limit)]++;
-  }
-  return counts;
 }

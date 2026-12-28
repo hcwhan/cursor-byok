@@ -4,12 +4,17 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use crate::model::{CheckpointId, ToolCall, ToolRoundId, Usage};
+use crate::model::{CheckpointId, ErrorTextRedactor, ToolCall, ToolRoundId, Usage};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunFailure {
     Protocol(String),
     Provider(String),
+    ProviderRedacted {
+        message: String,
+        retryable: bool,
+        retry_with_compaction: bool,
+    },
     ProviderRefusal(String),
     Store(String),
     Client(String),
@@ -19,7 +24,9 @@ impl RunFailure {
     pub fn category(&self) -> &'static str {
         match self {
             Self::Protocol(_) => "protocol",
-            Self::Provider(_) | Self::ProviderRefusal(_) => "provider",
+            Self::Provider(_) | Self::ProviderRedacted { .. } | Self::ProviderRefusal(_) => {
+                "provider"
+            }
             Self::Store(_) => "store",
             Self::Client(_) => "client",
         }
@@ -30,9 +37,29 @@ impl RunFailure {
         match self {
             Self::Protocol(message)
             | Self::Provider(message)
+            | Self::ProviderRedacted { message, .. }
             | Self::ProviderRefusal(message)
             | Self::Store(message)
             | Self::Client(message) => message,
+        }
+    }
+
+    pub(crate) fn redacted(&self, redactor: &ErrorTextRedactor) -> Self {
+        match self {
+            Self::Protocol(message) => Self::Protocol(redactor.redact(message)),
+            Self::Provider(message) => Self::Provider(redactor.redact(message)),
+            Self::ProviderRedacted {
+                message,
+                retryable,
+                retry_with_compaction,
+            } => Self::ProviderRedacted {
+                message: message.clone(),
+                retryable: *retryable,
+                retry_with_compaction: *retry_with_compaction,
+            },
+            Self::ProviderRefusal(message) => Self::ProviderRefusal(redactor.redact(message)),
+            Self::Store(message) => Self::Store(redactor.redact(message)),
+            Self::Client(message) => Self::Client(redactor.redact(message)),
         }
     }
 }
@@ -43,6 +70,15 @@ impl From<crate::Error> for RunFailure {
         match error {
             Error::Protocol(message) | Error::Config(message) => Self::Protocol(message),
             Error::Provider(message) => Self::Provider(message),
+            Error::ProviderRedacted {
+                message,
+                retryable,
+                retry_with_compaction,
+            } => Self::ProviderRedacted {
+                message,
+                retryable,
+                retry_with_compaction,
+            },
             Error::ProviderRefusal(message) => Self::ProviderRefusal(message),
             Error::Store(message) => Self::Store(message),
             Error::Cancelled => Self::Client("run was cancelled".into()),
@@ -153,4 +189,28 @@ pub enum RunEvent {
     },
     MessagesCommitted(MessagesCommitted),
     Ended(RunOutcome),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunFailure;
+    use crate::model::ErrorTextRedactor;
+
+    #[test]
+    fn already_redacted_failure_is_not_masked_again() {
+        let redactor = ErrorTextRedactor::from_values(["redacted".to_owned()]);
+        let failure = RunFailure::ProviderRedacted {
+            message: "[redacted]".into(),
+            retryable: false,
+            retry_with_compaction: true,
+        };
+        assert!(matches!(
+            failure.redacted(&redactor),
+            RunFailure::ProviderRedacted {
+                message,
+                retryable: false,
+                retry_with_compaction: true,
+            } if message == "[redacted]"
+        ));
+    }
 }

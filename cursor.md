@@ -125,7 +125,6 @@ server/
 │   │       ├── blob_sync.rs                    # ≈320 行；Blob 同步
 │   │       ├── context_sync.rs                 # ≈200 行；上下文同步
 │   │       ├── model_catalog.rs                # ≈730 行；模型目录
-│   │       ├── observability.rs                # ≈230 行；Cursor Trace
 │   │       ├── tab.rs                          # ≈80 行；Tab 信息
 │   │       └── usage.rs                        # ≈350 行；用量统计
 │   │
@@ -181,7 +180,6 @@ server/
 │   │   ├── models.rs                           # ≈430 行；模型配置
 │   │   ├── settings.rs                         # ≈430 行；应用设置
 │   │   ├── storage.rs                          # ≈230 行；Blob 存储
-│   │   ├── cursor_traces.rs                    # ≈400 行；Cursor Trace
 │   │   └── overview.rs                         # ≈350 行；控制台查询
 │   │
 │   ├── control/                                # ≈2,100 行；管理端 API
@@ -191,7 +189,7 @@ server/
 │   │   ├── models.rs                           # ≈350 行；模型接口
 │   │   ├── overview.rs                         # ≈300 行；概览
 │   │   ├── calls.rs                            # ≈250 行；调用记录
-│   │   ├── ads.rs                              # ≈150 行；广告配置
+│   │   ├── diagnostics.rs                      # ≈600 行；火焰图、成本与调用指标
 │   │   └── harness.rs                          # ≈170 行；Harness 控制
 │   │
 │   ├── search/                                 # ≈1,400 行；搜索能力

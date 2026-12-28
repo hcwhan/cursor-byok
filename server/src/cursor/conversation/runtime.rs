@@ -18,6 +18,7 @@ use crate::{
         },
         transport::{OrderedInbox, TransportHandle},
     },
+    model::ErrorTextRedactor,
     run::{CommandResult, RunEngine, RunHandle, RunPhase},
 };
 
@@ -663,6 +664,7 @@ fn spawn_run_request(
                 if generation.superseded.is_cancelled() {
                     return;
                 }
+                let error = error.redact_with(&ErrorTextRedactor::default());
                 tracing::error!(
                     request_id = handle.request_id(),
                     %error,
@@ -786,8 +788,20 @@ fn spawn_run_request(
             )
             .await;
         let cancellation = run_handle.cancellation();
+        let error_redactor = dependencies
+            .store
+            .configured_model(&prepared.model.model_id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|model| {
+                crate::provider::error_redactor_for_model(&model, prepared.conversation_id.as_str())
+                    .ok()
+            })
+            .unwrap_or_default();
         let engine = RunEngine::new(dependencies.store.clone(), dependencies.provider.clone())
-            .with_image_readers(handle.image_reader.get().cloned());
+            .with_image_readers(handle.image_reader.get().cloned())
+            .with_error_redactor(error_redactor.clone());
         let core_run = tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
         let output = ConversationOutput::new(
             handle.clone(),
@@ -805,6 +819,7 @@ fn spawn_run_request(
                 blob_sync,
                 checkpoint,
                 tool_runtime: generation.tool_runtime.clone(),
+                error_redactor,
             },
         );
         let finish = match output.run().await {

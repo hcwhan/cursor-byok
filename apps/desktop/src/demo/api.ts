@@ -1,5 +1,5 @@
 import type {
-  CallDetail, PortSettings, DiagnosticPack, ModelInput, LocalRunSettingsView,
+  PortSettings, ModelInput, LocalRunSettingsView,
   CursorHarnessStatus,
   DesktopSettings,
   LlmCall,
@@ -17,7 +17,8 @@ import type {
 } from "../shared/api";
 
 import { fail, installRoutes, type DemoRoutes } from "./router.ts";
-import { callFlame, conversationCost, estimatedCost, responseChunks, snapshot } from "./diagnostics.ts";
+import { callFlame, conversationCost, estimatedCost, snapshot } from "./diagnostics.ts";
+import { callTokens } from "../features/calls/callMetrics.ts";
 
 const FIXED_NOW = Date.now();
 
@@ -39,6 +40,7 @@ const models: Model[] = [
   createModel({ hash: "mock-mistral-large", order: 15, name: "Mistral Large", type: "openai", url: "https://api.mistral.ai", modelId: "mistral-large-latest", endpoint: "/v1/chat/completions" }),
   createModel({ hash: "mock-mistral-small", order: 16, name: "Mistral Small", type: "openai", url: "https://api.mistral.ai", modelId: "mistral-small-latest", endpoint: "/v1/chat/completions" }),
 ];
+const initialModels = models.map((model) => ({ ...model }));
 
 const modelPriceMap = new Map<string, ModelPrice>();
 const priceKey = (providerUrl: string, modelId: string) => `${providerUrl}${modelId}`;
@@ -52,6 +54,7 @@ modelPriceMap.set(priceKey("https://api.deepseek.com/v1/chat/completions", "deep
   input_per_million: 2, output_per_million: 8, cache_read_per_million: null, cache_write_per_million: null, currency: "CNY", updated_at_ms: FIXED_NOW, source: null,
 });
 for (const [key, price] of defaultPriceMap) modelPriceMap.set(key, price);
+const initialModelPriceMap = new Map(modelPriceMap);
 
 const calls: LlmCall[] = Array.from({ length: 72 }, (_, index) => {
   const model = models[index === 3 ? 4 : index % models.length];
@@ -73,7 +76,7 @@ const calls: LlmCall[] = Array.from({ length: 72 }, (_, index) => {
     reasoning_effort: index % 2 === 0 ? "high" : null,
     fast: index % 3 === 0,
     status: index === 8 ? "running" : failed ? "failed" : "completed",
-    finish_reason: failed ? null : "stop",
+    finish_reason: index === 8 || failed ? null : "stop",
     created_at_ms: FIXED_NOW - index * 3 * 60_000,
     ttfb_ms: 210 + index * 13,
     ttfr_ms: 290 + index * 15,
@@ -92,11 +95,57 @@ const calls: LlmCall[] = Array.from({ length: 72 }, (_, index) => {
     run_kind: index % 6 === 2 ? "subagent" : "root",
     subagent_kind: index % 6 === 2 ? "Explore" : null,
     http_status: failed ? 429 : 200,
+    request_bytes: 2_400 + index * 137,
+    response_bytes: failed ? 0 : 4_200 + index * 211,
+    stream_event_count: failed ? 0 : 18 + (index % 7),
     error_kind: failed ? "rate_limit" : null,
     error_message: failed ? "Mock provider rate limit" : null,
-    detailed: index % 3 !== 1,
   };
 });
+
+calls.push({
+  call_kind: "cursor_official",
+  route: "cursor_official",
+  call_id: "cursor:official-request-1",
+  run_id: "official-request-1",
+  conversation_id: "mock-conversation-official",
+  provider_call_index: 0,
+  model_hash: null,
+  provider_type: "cursor-official",
+  provider_url: "https://api2.cursor.sh",
+  request_type: "cursor-run-sse",
+  request_url: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE",
+  model_id: "default",
+  display_name: "Cursor Auto",
+  reasoning_effort: null,
+  fast: null,
+  status: "completed",
+  finish_reason: null,
+  created_at_ms: FIXED_NOW - 45_000,
+  ttfb_ms: 420,
+  ttfr_ms: null,
+  ttft_ms: null,
+  duration_ms: 2_450,
+  queue_ms: null,
+  request_bytes: 812,
+  response_bytes: 16_384,
+  stream_event_count: 36,
+  input_tokens: null,
+  output_tokens: null,
+  total_tokens: null,
+  cache_read_tokens: null,
+  cache_write_tokens: null,
+  reasoning_tokens: null,
+  message_count: 0,
+  tool_count: 0,
+  launched_tool_count: null,
+  run_kind: null,
+  subagent_kind: null,
+  http_status: 200,
+  error_kind: null,
+  error_message: null,
+});
+const initialCalls = calls.map((call) => ({ ...call }));
 
 let harnessStatus: CursorHarnessStatus = {
   platform: "macos",
@@ -124,6 +173,7 @@ let harnessStatus: CursorHarnessStatus = {
     last_stop: null,
   },
 };
+const initialHarnessStatus = JSON.parse(JSON.stringify(harnessStatus)) as CursorHarnessStatus;
 
 function setting<T>(path: string, initial: T) {
   let value = initial;
@@ -152,13 +202,15 @@ function matchCallFilters(list: LlmCall[], query: URLSearchParams) {
 
 function filteredCalls(query: URLSearchParams) {
   const offset = Math.max(0, Number(query.get("offset")) || 0), limit = Math.max(0, Number(query.get("limit") ?? 50));
-  return matchCallFilters(calls, query).slice(offset, offset+limit);
+  return matchCallFilters(calls, query)
+    .sort((a, b) => b.created_at_ms - a.created_at_ms)
+    .slice(offset, offset+limit);
 }
 
 function callSummaryDemo(query: URLSearchParams) {
   const from = Number(query.get("from_ms") ?? 0), to = Number(query.get("to_ms") ?? Infinity);
-  const inTime = calls.filter(c => c.created_at_ms >= from && c.created_at_ms <= to);
-  const matched = matchCallFilters(calls, query);
+  const inTime = calls.filter(c => c.created_at_ms >= from && c.created_at_ms <= to).sort((a, b) => b.created_at_ms - a.created_at_ms);
+  const matched = matchCallFilters(calls, query).sort((a, b) => b.created_at_ms - a.created_at_ms);
   const med = (vals: number[]) => {
     if (!vals.length) return null;
     const s = [...vals].sort((a, b) => a - b);
@@ -166,6 +218,7 @@ function callSummaryDemo(query: URLSearchParams) {
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   };
   let read = 0, write = 0, fresh = 0, totalInput = 0, output = 0, hits = 0, reported = 0, failed = 0, tools = 0;
+  let hasToolCount = false;
   const ttfts: number[] = [], durs: number[] = [], speeds: number[] = [];
   const points: Array<{ created_at_ms: number; display_name: string; read: number; input: number; write: number; total_input: number }> = [];
   for (const c of matched) {
@@ -176,16 +229,21 @@ function callSummaryDemo(query: URLSearchParams) {
       speeds.push(c.output_tokens * 1000 / (c.duration_ms - c.ttft_ms));
     }
     output += c.output_tokens ?? 0;
-    tools += c.launched_tool_count ?? 0;
-    const r = c.cache_read_tokens ?? 0, w = c.cache_write_tokens ?? 0, inp = c.input_tokens ?? 0;
-    const tot = c.request_type === "anthropic" ? inp + r + w : Math.max(inp, r + w);
-    const f = Math.max(0, tot - r - w);
+    if (c.launched_tool_count != null) {
+      hasToolCount = true;
+      tools += c.launched_tool_count;
+    }
+    const tokens = callTokens(c);
     if (c.cache_read_tokens != null) {
       reported++;
-      if (r > 0) hits++;
-      read += r; write += w; fresh += f; totalInput += tot;
+      if (tokens.read > 0) hits++;
+      if (tokens.totalInput !== null) {
+        read += tokens.read; write += tokens.write; fresh += tokens.input ?? 0; totalInput += tokens.totalInput;
+      }
     }
-    points.push({ created_at_ms: c.created_at_ms, display_name: c.display_name, read: r, input: f, write: w, total_input: tot });
+    if (tokens.totalInput !== null) {
+      points.push({ created_at_ms: c.created_at_ms, display_name: c.display_name, read: tokens.read, input: tokens.input ?? 0, write: tokens.write, total_input: tokens.totalInput });
+    }
   }
   const byModel = new Map<string, { model_id: string; display_name: string; calls: number }>();
   const byConv = new Map<string, { conversation_id: string; calls: number; last_created_at_ms: number }>();
@@ -205,20 +263,25 @@ function callSummaryDemo(query: URLSearchParams) {
   return {
     total_calls: matched.length, failed_calls: failed, cache_reported_calls: reported, cache_hit_calls: hits,
     cache_read_tokens: read, cache_write_tokens: write, fresh_input_tokens: fresh, total_input_tokens: totalInput, output_tokens: output,
-    ttft_p50_ms: med(ttfts), duration_p50_ms: med(durs), output_speed_p50: med(speeds), launched_tool_calls: matched.length ? tools : null,
+    ttft_p50_ms: med(ttfts), duration_p50_ms: med(durs), output_speed_p50: med(speeds), launched_tool_calls: hasToolCount ? tools : null,
     latest_context_tokens: points[0]?.total_input ?? null, peak_context_tokens: points.length ? Math.max(...points.map(p => p.total_input)) : null,
     points_total: points.length, points: recentPoints,
-    models: [...byModel.values()], conversations: [...byConv.values()], agents: [...byAgent.values()],
+    models: [...byModel.values()], conversations: [...byConv.values()],
+    agents: [...byAgent.values()].sort((a, b) => b.calls - a.calls || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0)),
   };
 }
 
 export function installDemoApi() {
-  const observability = setting("observability", { detailed:true });
+  calls.splice(0, calls.length, ...initialCalls.map((call) => ({ ...call })));
+  models.splice(0, models.length, ...initialModels.map((model) => ({ ...model })));
+  modelPriceMap.clear();
+  for (const [key, price] of initialModelPriceMap) modelPriceMap.set(key, { ...price });
+  harnessStatus = JSON.parse(JSON.stringify(initialHarnessStatus)) as CursorHarnessStatus;
   const desktop = setting<DesktopSettings>("desktop", {silent_start:false,show_dock_icon:true,language:""});
   const commit = { mode:"model", model_id:"mock-claude-sonnet", prompt:"", prompt_locale:"zh-CN", default_prompt:"Summarize the staged diff as a Conventional Commit message." };
   let local: LocalRunSettingsView = {auto_allow_ssh_hosts:[],known_ssh_hosts:["demo-host"]};
   let proxy: ProxySettings = {mode:"default",address:"",auth_enabled:false,username:"",has_password:false};
-  let storage: StatisticsStorage = {call_count:calls.length,trace_count:calls.length};
+  let storage: StatisticsStorage = {call_count:calls.length};
   let preferred:string[]=[];
   const allModels = () => {
     const ranks=new Map(preferred.map((hash,i)=>[hash,i]));
@@ -234,7 +297,7 @@ export function installDemoApi() {
   };
   const price = (c:LlmCall) => modelPriceMap.get(priceKey(c.provider_url,c.model_id));
   const cost = (id:string) => {
-    const rows = calls.filter(c=>c.conversation_id===id);
+    const rows = calls.filter(c=>c.conversation_id===id)
     if (!rows.length) fail(404,t("暂无调用记录"));
     return conversationCost(id,rows,price);
   };
@@ -247,7 +310,7 @@ export function installDemoApi() {
     return model;
   };
   installRoutes({
-    ...observability.routes,...desktop.routes,
+    ...desktop.routes,
     ...setting<PortSettings>("ports",{proxy_port:0,service_port:0}).routes,
     ...setting<RetentionSettings>("storage/retention",{policy:"90_days",custom_days:90}).routes,
     ...setting<VisionSettings>("vision",{mode:"cursor"}).routes, ...setting<TabSettings>("tab",{mode:"public",address:""}).routes,
@@ -268,20 +331,9 @@ export function installDemoApi() {
     "DELETE /models/:hash/test/:test": () => undefined,
     "GET /llm-calls": ({query}) => filteredCalls(query),
     "GET /llm-calls/summary": ({query}) => callSummaryDemo(query),
-    "GET /llm-calls/:id": ({args:[id]}) => createCallDetail(findCall(id)),
-    "GET /llm-calls/:id/diagnostic": ({args:[id]}) => createCallDetail(findCall(id)),
     "GET /llm-calls/:id/flame": ({args:[id]}) => callFlame(findCall(id)),
     "GET /conversations/:id/cost": ({args:[id]}) => cost(id),
-    "GET /conversations/:id/diagnostic-pack": ({args:[id]}) => {
-      const summary = cost(id);
-      const pack: DiagnosticPack = {version:"1.2.0",exported_at_ms:Date.now(),conversation_id:id,cost:summary,
-        calls:summary.calls,traces:calls.filter(c=>c.conversation_id===id && c.detailed).map(c=>({
-          call_id:c.call_id,request_id:"trace-"+c.call_id,status:c.status,events:callFlame(c).chunks
-        })),redacted:true};
-      return Response.json(pack,{headers:{"Content-Disposition":`attachment; filename="diagnostic-${id.replace(/[^\w-]/g,"_")}.json"`}});
-    },
-    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,{
-      detailed_logging:observability.get().detailed},FIXED_NOW-26*3600000),
+    "GET /snapshot": () => snapshot(Date.now(),allModels(),calls,FIXED_NOW-26*3600000),
     "GET /overview": ({query}) => createOverview(query),
     "GET /harness/cursor/status": () => harnessStatus,
     "POST /harness/cursor/ca/initialize": () => harnessStatus,
@@ -303,9 +355,8 @@ export function installDemoApi() {
     "PUT /settings/desktop/language": ({body}) => Object.assign(desktop.get(),body),
     "GET /settings/storage/statistics": () => storage,
     "DELETE /settings/storage/statistics": ({body}) => {
-      if ((body as {scope:string}).scope==="all") {calls.length=0;storage={call_count:0,trace_count:0};}
-      else calls.forEach(c=>{c.detailed=false;});
-      return storage;
+      if ((body as {scope?:string} | undefined)?.scope !== "all") fail(400, t("清理全部统计数据需要明确范围"));
+      calls.length=0; storage={call_count:0}; return storage;
     },
     "POST /settings/storage/compact": () => ({bytes_before:143000000,bytes_after:128600000}),
     "GET /model-prices": modelPriceEntries,
@@ -370,7 +421,7 @@ function channelName(call: LlmCall): string {
 
 function modelPriceEntries(): ModelPriceEntry[] {
   const latest = new Map<string, { call: LlmCall; ms: number }>();
-  for (const call of calls) {
+  for (const call of calls.filter((call) => call.call_kind === "provider_llm")) {
     const key = `${call.provider_url}${call.model_id}`;
     const current = latest.get(key);
     if (!current || call.created_at_ms > current.ms) latest.set(key, { call, ms: call.created_at_ms });
@@ -394,7 +445,7 @@ function modelPriceEntries(): ModelPriceEntry[] {
 function demoCosts() {
   const totals = new Map<string, number>();
   let unpriced = 0;
-  for (const call of calls) {
+  for (const call of calls.filter((call) => call.call_kind === "provider_llm")) {
     const price = modelPriceMap.get(priceKey(call.provider_url, call.model_id));
     if (!price) {
       unpriced += 1;
@@ -416,6 +467,22 @@ function createOverview(params: URLSearchParams): Overview {
   const granularity = duration <= 2 * 60 * 60_000 ? "minute" : duration <= 2 * 86_400_000 ? "hour" : "day";
   const step = granularity === "minute" ? 60_000 : granularity === "hour" ? 3_600_000 : 86_400_000;
   const count = granularity === "minute" ? Math.min(60, Math.max(10, Math.ceil(duration / step))) : granularity === "hour" ? Math.min(24, Math.max(8, Math.ceil(duration / step))) : Math.min(365, Math.max(7, Math.ceil(duration / step)));
+  if (calls.length === 0) {
+    const endMs = Number.isFinite(end) && end > 0 ? end : FIXED_NOW;
+    return {
+      metrics: {
+        llm_calls: 0, successful_calls: 0, failed_calls: 0,
+        token_usage: 0, prompt_tokens: 0, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0,
+        costs: [], unpriced_calls: 0, avg_ttft_ms: null, output_tokens_per_second: null,
+      },
+      granularity,
+      series: Array.from({ length: count }, (_, index) => ({
+        bucket_start_ms: endMs - (count - index) * step,
+        input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0,
+        calls: 0, failed_calls: 0, avg_ttft_ms: null, output_tokens_per_second: null, costs: [],
+      })),
+    };
+  }
   const { costs, unpriced_calls } = demoCosts();
   const series = createSeries(count, step, Number.isFinite(end) && end > 0 ? end : FIXED_NOW, costs);
   const totals = series.reduce((sum, bucket) => ({
@@ -469,18 +536,4 @@ function createSeries(count: number, step: number, end: number, costs: { currenc
       costs: costs.map((cost) => ({ currency: cost.currency, amount: cost.amount * wave / waveTotal })),
     };
   });
-}
-
-function createCallDetail(call: LlmCall): CallDetail {
-  if (!call.detailed) return {call, request:null, response_chunks:[], cursor_trace:null};
-  return {
-    call,
-    request: {
-      headers: { "content-type": "application/json" },
-      body: { model: call.model_id, stream: true, messages: [{ role: "user", content: "Mock Agent request" }] },
-      byte_count: 8_426,
-    },
-    response_chunks: responseChunks(call),
-    cursor_trace: null,
-  };
 }

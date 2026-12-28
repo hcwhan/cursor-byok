@@ -1,4 +1,4 @@
-//! Records provider requests, responses, usage, and timing.
+//! Records provider call sizes, response chunk counts, usage, and timing.
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -17,25 +17,6 @@ use crate::{
 };
 
 use super::{is_valid_response_event, FinishReason, ModelEvent};
-
-pub(super) fn recorded_headers(
-    config: &crate::config::ProviderConfig,
-    defaults: &[(&str, &str)],
-) -> serde_json::Value {
-    let mut output = serde_json::Map::new();
-    for (name, value) in defaults {
-        output.insert((*name).into(), (*value).into());
-    }
-    for (name, value) in &config.custom_headers {
-        if crate::model::is_sensitive_header(name.as_str()) {
-            continue;
-        }
-        if let Ok(value) = value.to_str() {
-            output.insert(name.as_str().into(), value.into());
-        }
-    }
-    serde_json::Value::Object(output)
-}
 
 #[derive(Clone)]
 pub struct CallRecorder {
@@ -71,7 +52,6 @@ struct Inner {
     store: Store,
     call_id: String,
     started: Instant,
-    detailed: bool,
     buffer: Arc<Mutex<ChunkBuffer>>,
     finished: AtomicBool,
 }
@@ -80,7 +60,6 @@ struct Inner {
 struct ChunkBuffer {
     next_seq: i64,
     chunks: Vec<BufferedLlmChunk>,
-    shared: Vec<Bytes>,
     bytes: usize,
     first_chunk_at: Option<Instant>,
     first_text_recorded: bool,
@@ -92,23 +71,17 @@ const MAX_BUFFERED_BYTES: usize = 256 * 1024;
 const MAX_BUFFER_AGE: std::time::Duration = std::time::Duration::from_millis(50);
 
 impl CallRecorder {
-    pub async fn start(store: Store, mut call: NewLlmCall) -> Result<Self> {
-        call.detailed = store.detailed_logging().await?;
+    pub(crate) async fn start(store: Store, call: NewLlmCall) -> Result<Self> {
         store.start_llm_call(&call).await?;
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
                 call_id: call.call_id,
                 started: Instant::now(),
-                detailed: call.detailed,
                 buffer: Default::default(),
                 finished: AtomicBool::new(false),
             }),
         })
-    }
-
-    pub fn detailed(&self) -> bool {
-        self.inner.detailed
     }
 
     pub fn is_finished(&self) -> bool {
@@ -121,15 +94,11 @@ impl CallRecorder {
         }
     }
 
-    pub async fn request(
-        &self,
-        headers: serde_json::Value,
-        body: &serde_json::Value,
-    ) -> Result<()> {
+    pub async fn request(&self, body: &serde_json::Value) -> Result<()> {
         let _guard = self.inner.buffer.lock().await;
         self.inner
             .store
-            .record_llm_request(&self.inner.call_id, &headers, body, self.inner.detailed)
+            .record_llm_request(&self.inner.call_id, body)
             .await?;
         Ok(())
     }
@@ -146,16 +115,16 @@ impl CallRecorder {
             .await
     }
 
+    #[cfg(test)]
     pub async fn response_chunk(&self, data: &[u8]) -> Result<()> {
-        self.push_chunk(data.len(), || Bytes::copy_from_slice(data))
-            .await
+        self.push_chunk(data.len()).await
     }
 
     pub(super) async fn response_bytes(&self, data: &Bytes) -> Result<()> {
-        self.push_chunk(data.len(), || data.clone()).await
+        self.push_chunk(data.len()).await
     }
 
-    async fn push_chunk(&self, len: usize, payload: impl FnOnce() -> Bytes) -> Result<()> {
+    async fn push_chunk(&self, len: usize) -> Result<()> {
         let mut buffer = self.inner.buffer.clone().lock_owned().await;
         if self.is_finished() {
             return Ok(());
@@ -170,9 +139,6 @@ impl CallRecorder {
             elapsed_ms(self.inner.started),
             len,
         ));
-        if self.detailed() {
-            buffer.shared.push(payload());
-        }
         if buffer.chunks.len() >= MAX_BUFFERED_CHUNKS
             || buffer.bytes >= MAX_BUFFERED_BYTES
             || started.elapsed() >= MAX_BUFFER_AGE
@@ -238,13 +204,9 @@ impl CallRecorder {
     }
 
     pub async fn failed(&self, error: &crate::Error) -> Result<()> {
-        self.finish(
-            "error",
-            None,
-            Some(error_kind(error)),
-            Some(&error.to_string()),
-        )
-        .await
+        let error_message = error.to_string();
+        self.finish("error", None, Some(error_kind(error)), Some(&error_message))
+            .await
     }
 
     pub async fn cancelled(&self) -> Result<()> {
@@ -292,18 +254,9 @@ impl CallRecorder {
         if buffer.chunks.is_empty() {
             return Ok(());
         }
-        // A failed transaction leaves its materialized prefix in place for retry.
-        // Unique HTTP buffers can hand their allocation to SQLite after SSE consumed them.
-        let start = buffer.chunks.len() - buffer.shared.len();
-        for (chunk, bytes) in buffer.chunks[start..]
-            .iter_mut()
-            .zip(buffer.shared.drain(..))
-        {
-            chunk.data = Some(bytes.into());
-        }
         self.inner
             .store
-            .record_llm_chunks(self.call_id(), &buffer.chunks, self.detailed())
+            .record_llm_chunks(self.call_id(), &buffer.chunks)
             .await?;
         buffer.chunks.clear();
         buffer.bytes = 0;
@@ -330,9 +283,10 @@ fn finish_reason(reason: FinishReason) -> &'static str {
 
 fn error_kind(error: &crate::Error) -> &'static str {
     match error {
-        crate::Error::Provider(_) | crate::Error::ProviderRefusal(_) | crate::Error::Http(_) => {
-            "provider"
-        }
+        crate::Error::Provider(_)
+        | crate::Error::ProviderRedacted { .. }
+        | crate::Error::ProviderRefusal(_)
+        | crate::Error::Http(_) => "provider",
         crate::Error::Cancelled => "cancelled",
         crate::Error::Database(_) | crate::Error::Store(_) => "store",
         _ => "internal",
@@ -344,43 +298,42 @@ mod tests {
     use super::*;
     use crate::model::{NewLlmCall, ProviderType};
 
-    async fn fixture(detailed: bool) -> (tempfile::TempDir, Store, CallRecorder) {
+    async fn fixture() -> (tempfile::TempDir, Store, CallRecorder) {
         let (dir, store) = crate::store::testing::temp_store().await;
-        store.set_detailed_logging(detailed).await.unwrap();
         let recorder = start(&store, "cancel-on-drop").await;
         (dir, store, recorder)
     }
 
     async fn start(store: &Store, id: &str) -> CallRecorder {
-        CallRecorder::start(
-            store.clone(),
-            NewLlmCall {
-                call_id: id.into(),
-                run_id: "run".into(),
-                conversation_id: "conversation".into(),
-                provider_call_index: 0,
-                model_hash: "fixture".into(),
-                provider_type: ProviderType::OpenAiChat,
-                provider_url: "https://example.com".into(),
-                request_type: ProviderType::OpenAiChat,
-                request_url: "https://example.com/v1/chat/completions".into(),
-                model_id: "test-model".into(),
-                display_name: "Test Model".into(),
-                reasoning_effort: None,
-                fast: false,
-                message_count: 1,
-                tool_count: 0,
-                detailed: false,
-            },
-        )
-        .await
-        .unwrap()
+        CallRecorder::start(store.clone(), new_call(id))
+            .await
+            .unwrap()
+    }
+
+    fn new_call(id: &str) -> NewLlmCall {
+        NewLlmCall {
+            call_id: id.into(),
+            run_id: "run".into(),
+            conversation_id: "conversation".into(),
+            provider_call_index: 0,
+            model_hash: "fixture".into(),
+            provider_type: ProviderType::OpenAiChat,
+            provider_url: "https://example.com".into(),
+            request_type: ProviderType::OpenAiChat,
+            request_url: "https://example.com/v1/chat/completions".into(),
+            model_id: "test-model".into(),
+            display_name: "Test Model".into(),
+            reasoning_effort: None,
+            fast: false,
+            message_count: 1,
+            tool_count: 0,
+        }
     }
 
     #[tokio::test]
     async fn interrupted_chunk_commit_is_drained_before_the_final_status() {
-        for detailed in [false, true] {
-            let (directory, store, recorder) = fixture(detailed).await;
+        {
+            let (directory, store, recorder) = fixture().await;
             let writer = store.writes.lock().await;
             let data = vec![42; MAX_BUFFERED_BYTES];
             {
@@ -400,20 +353,12 @@ mod tests {
                 "SELECT status, stream_event_count, response_bytes FROM llm_calls WHERE call_id = 'cancel-on-drop'"
             ).fetch_one(reopened.pool()).await.unwrap();
             assert_eq!(row, ("cancelled".to_owned(), 1, data.len() as i64));
-            let chunks: Vec<Vec<u8>> = sqlx::query_scalar(
-                "SELECT data FROM llm_call_response_chunks WHERE call_id = 'cancel-on-drop' ORDER BY seq"
-            ).fetch_all(reopened.pool()).await.unwrap();
-            if detailed {
-                assert_eq!(chunks, [data]);
-            } else {
-                assert!(chunks.is_empty());
-            }
         }
     }
 
     #[tokio::test]
     async fn dropping_a_terminal_write_in_progress_keeps_its_intended_status() {
-        let (_dir, store, recorder) = fixture(true).await;
+        let (_dir, store, recorder) = fixture().await;
         recorder
             .response_bytes(&Bytes::from_static(b"last event"))
             .await
@@ -435,11 +380,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_call_persists_the_sanitized_error_text_from_its_caller() {
+        let (_directory, store) = crate::store::testing::temp_store().await;
+        let recorder = CallRecorder::start(store.clone(), new_call("failed"))
+            .await
+            .unwrap();
+        recorder
+            .failed(&crate::Error::ProviderRedacted {
+                message: "[redacted] [redacted] [redacted]".into(),
+                retryable: false,
+                retry_with_compaction: false,
+            })
+            .await
+            .unwrap();
+        let message: Option<String> =
+            sqlx::query_scalar("SELECT error_message FROM llm_calls WHERE call_id = 'failed'")
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            message.as_deref(),
+            Some("provider error: [redacted] [redacted] [redacted]")
+        );
+        let kind: Option<String> =
+            sqlx::query_scalar("SELECT error_kind FROM llm_calls WHERE call_id = 'failed'")
+                .fetch_one(store.pool())
+                .await
+                .unwrap();
+        assert_eq!(kind.as_deref(), Some("provider"));
+    }
+
+    #[tokio::test]
     async fn restart_preserves_completed_calls_and_interrupts_only_unfinished_work() {
         const CHILD: &str = "CURSOR_TEST_RECORDER_ABRUPT_EXIT";
         if std::env::var_os(CHILD).is_some() {
             let store = Store::connect("sqlite://restart.db").await.unwrap();
-            store.set_detailed_logging(true).await.unwrap();
             for id in ["done", "in-flight"] {
                 let recorder = start(&store, id).await;
                 recorder
@@ -470,8 +445,7 @@ mod tests {
         assert_eq!(db.recover_interrupted_runs().await.unwrap(), (0, 1, 0));
         assert_eq!(db.recover_interrupted_runs().await.unwrap(), (0, 0, 0));
         let rows: Vec<(String, String, i64)> = sqlx::query_as(
-            "SELECT l.call_id, l.status, LENGTH(c.data) FROM llm_calls l
-             JOIN llm_call_response_chunks c USING (call_id) ORDER BY l.call_id",
+            "SELECT call_id, status, response_bytes FROM llm_calls ORDER BY call_id",
         )
         .fetch_all(db.pool())
         .await
@@ -491,7 +465,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_an_unfinished_call_guard_marks_the_call_cancelled() {
-        let (_directory, store, recorder) = fixture(false).await;
+        let (_directory, store, recorder) = fixture().await;
         drop(recorder.cancel_on_drop());
 
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);

@@ -1,4 +1,5 @@
 //! Defines the server-wide error type and error conversions.
+use crate::model::ErrorTextRedactor;
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -15,6 +16,12 @@ pub enum Error {
     Protocol(String),
     #[error("provider error: {0}")]
     Provider(String),
+    #[error("provider error: {message}")]
+    ProviderRedacted {
+        message: String,
+        retryable: bool,
+        retry_with_compaction: bool,
+    },
     #[error("provider refusal: {0}")]
     ProviderRefusal(String),
     #[error("store error: {0}")]
@@ -47,8 +54,24 @@ pub enum Error {
     Io(#[from] std::io::Error),
 }
 
+impl Error {
+    pub(crate) fn redact_with(self, redactor: &ErrorTextRedactor) -> Self {
+        match self {
+            Self::Config(message) => Self::Config(redactor.redact(&message)),
+            Self::Protocol(message) => Self::Protocol(redactor.redact(&message)),
+            Self::Provider(message) => Self::Provider(redactor.redact(&message)),
+            Self::ProviderRefusal(message) => Self::ProviderRefusal(redactor.redact(&message)),
+            Self::Store(message) => Self::Store(redactor.redact(&message)),
+            Self::RunNotFound(request_id) => Self::RunNotFound(redactor.redact(&request_id)),
+            Self::Http(error) => Self::Provider(redactor.redact(&error.to_string())),
+            other => other,
+        }
+    }
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let message = ErrorTextRedactor::default().redact(&self.to_string());
         let status = match self {
             Self::Config(_) | Self::Protocol(_) | Self::Decode(_) | Self::Json(_) => {
                 StatusCode::BAD_REQUEST
@@ -57,7 +80,10 @@ impl IntoResponse for Error {
             Self::RouteWaitTimeout { .. } | Self::RunSseWaitTimeout(_) => {
                 StatusCode::GATEWAY_TIMEOUT
             }
-            Self::Provider(_) | Self::ProviderRefusal(_) | Self::Http(_) => StatusCode::BAD_GATEWAY,
+            Self::Provider(_)
+            | Self::ProviderRedacted { .. }
+            | Self::ProviderRefusal(_)
+            | Self::Http(_) => StatusCode::BAD_GATEWAY,
             Self::Cancelled => StatusCode::CONFLICT,
             Self::Store(_)
             | Self::Database(_)
@@ -67,7 +93,7 @@ impl IntoResponse for Error {
             | Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         // 所有回给 UI 的错误统一落日志,否则失败原因只出现在前端提示里。
-        tracing::warn!(%status, error = %self, "request failed");
+        tracing::warn!(%status, error = %message, "request failed");
         let code = match status {
             StatusCode::BAD_REQUEST => "invalid_argument",
             StatusCode::NOT_FOUND => "not_found",
@@ -78,7 +104,7 @@ impl IntoResponse for Error {
         };
         (
             status,
-            Json(serde_json::json!({ "code": code, "message": self.to_string() })),
+            Json(serde_json::json!({ "code": code, "message": message })),
         )
             .into_response()
     }

@@ -54,7 +54,7 @@ impl Markers {
 }
 
 /// Run after Responses reconciles raw deltas with its cumulative snapshots. Tool
-/// JSON, reasoning, replay state and the recorder's wire bytes are not prose.
+/// JSON, reasoning, replay state and non-text events are not prose.
 pub(super) fn filter_text(
     events: impl Stream<Item = Result<ModelEvent>> + Send + 'static,
 ) -> ProviderStream {

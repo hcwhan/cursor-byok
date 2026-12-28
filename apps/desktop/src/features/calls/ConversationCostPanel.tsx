@@ -1,32 +1,15 @@
-//! Inspects one conversation and exports only its server-redacted diagnostic response.
-import { useState } from "react";
+//! Inspects call totals, token makeup, timing, and tool hotspots for one conversation.
 import { api, type ConversationCost } from "../../shared/api";
 import { useResource } from "../../shared/store/useResource";
-import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
 import { ResourceState } from "../../shared/ui/ResourceState";
 import { StatCard } from "../../shared/ui/StatCard";
 import { Table } from "../../shared/ui/Table";
-import { useMessage } from "../../shared/ui/message";
-import { exportDiagnosticPack } from "../../shared/utils/jsonExport";
 import { count, money, ms, percent } from "../../shared/utils/measurements";
 import ui from "../../styles/Operator.module.scss";
 
 export function ConversationCostPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const resource = useResource(id, (signal) => api.conversationCost(id, signal));
-  const [busy, setBusy] = useState(false);
-  const message = useMessage();
-  const download = async () => {
-    setBusy(true);
-    try {
-      await exportDiagnosticPack(id);
-      message(t("已导出脱敏诊断包"));
-    } catch (e) {
-      message(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <Modal
       open
@@ -34,9 +17,6 @@ export function ConversationCostPanel({ id, onClose }: { id: string; onClose: ()
       title={t("会话成本剖析")}
       onClose={onClose}
       closeLabel={t("关闭")}
-      secondaryAction={
-        <Button disabled={busy || !resource.data} onClick={() => void download()}>{t("导出脱敏诊断包")}</Button>
-      }
     >
       {resource.data ? <CostView data={resource.data} /> : <ResourceState {...resource} />}
     </Modal>
@@ -86,7 +66,7 @@ function CostView({ data }: { data: ConversationCost }) {
           { label: t("缓存读取"), cell: (r) => count(r.cache_read_tokens), numeric: true },
           {
             label: t("缓存命中率"),
-            cell: (r) => percent(r.input_tokens ? r.cache_read_tokens / r.input_tokens : null),
+            cell: (r) => percent(r.input_tokens && r.cache_read_tokens !== null ? r.cache_read_tokens / r.input_tokens : null),
             numeric: true,
           },
           { label: t("输出 Token"), cell: (r) => count(r.output_tokens), numeric: true },

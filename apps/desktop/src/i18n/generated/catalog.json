@@ -7,7 +7,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 29,
+          "line": 27,
           "column": 14
         }
       ]
@@ -100,7 +100,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 120,
+          "line": 118,
           "column": 15
         }
       ]
@@ -112,7 +112,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 77,
+          "line": 41,
           "column": 41
         }
       ]
@@ -139,7 +139,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 217,
+          "line": 198,
           "column": 43
         },
         {
@@ -200,7 +200,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 162,
+          "line": 151,
           "column": 32
         }
       ]
@@ -384,7 +384,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 85,
+          "line": 49,
           "column": 6
         },
         {
@@ -423,8 +423,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 105,
-          "column": 38
+          "line": 103,
+          "column": 15
         }
       ]
     },
@@ -471,7 +471,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 301,
+          "line": 282,
           "column": 26
         }
       ]
@@ -521,7 +521,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 40,
+          "line": 17,
           "column": 26
         }
       ]
@@ -562,7 +562,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 21,
+          "line": 19,
           "column": 14
         }
       ]
@@ -579,6 +579,20 @@
         }
       ]
     },
+    "1219e69f40203db1": {
+      "source": "超过保留期的模型调用记录会被自动删除(当前保留 {days} 天)。对话和设置不受影响。",
+      "kind": "template",
+      "placeholders": [
+        "days"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 295,
+          "column": 99
+        }
+      ]
+    },
     "1276dc61cfdf5353": {
       "source": "请求大小",
       "kind": "text",
@@ -586,7 +600,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 77,
+          "line": 41,
           "column": 61
         }
       ]
@@ -627,17 +641,17 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 125,
+          "line": 104,
           "column": 18
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 61,
+          "line": 41,
           "column": 18
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 88,
+          "line": 68,
           "column": 20
         },
         {
@@ -647,7 +661,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 138,
+          "line": 127,
           "column": 32
         }
       ]
@@ -683,7 +697,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 41,
+          "line": 36,
           "column": 14
         }
       ]
@@ -753,12 +767,12 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 110,
+          "line": 90,
           "column": 16
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 114,
+          "line": 94,
           "column": 20
         }
       ]
@@ -794,7 +808,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 81,
+          "line": 45,
           "column": 6
         }
       ]
@@ -834,7 +848,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 85,
+          "line": 80,
           "column": 28
         }
       ]
@@ -846,7 +860,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 167,
+          "line": 156,
           "column": 32
         }
       ]
@@ -950,8 +964,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 305,
-          "column": 131
+          "line": 286,
+          "column": 84
         }
       ]
     },
@@ -988,17 +1002,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 75,
+          "line": 73,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 222,
+          "line": 203,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 249,
+          "line": 230,
           "column": 58
         }
       ]
@@ -1039,7 +1053,7 @@
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 86,
+          "line": 66,
           "column": 20
         },
         {
@@ -1139,23 +1153,6 @@
         }
       ]
     },
-    "203a0875a1371d78": {
-      "source": "功能开关",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 192,
-          "column": 28
-        },
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 196,
-          "column": 32
-        }
-      ]
-    },
     "2087c777c06fefe5": {
       "source": "输入",
       "kind": "text",
@@ -1194,7 +1191,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 278,
+          "line": 259,
           "column": 43
         }
       ]
@@ -1235,7 +1232,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 159,
+          "line": 157,
           "column": 15
         }
       ]
@@ -1255,18 +1252,6 @@
         }
       ]
     },
-    "23ae7a90b1b9816d": {
-      "source": "清理范围",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 382,
-          "column": 24
-        }
-      ]
-    },
     "240e198680558642": {
       "source": "数据保留",
       "kind": "text",
@@ -1274,7 +1259,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 317,
+          "line": 294,
           "column": 22
         }
       ]
@@ -1303,18 +1288,6 @@
         }
       ]
     },
-    "263b6fc3fc1791c3": {
-      "source": "超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除。对话和设置不受影响。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 318,
-          "column": 265
-        }
-      ]
-    },
     "26a342573c96d89f": {
       "source": "错误热点",
       "kind": "text",
@@ -1322,12 +1295,12 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 155,
+          "line": 144,
           "column": 28
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 160,
+          "line": 149,
           "column": 32
         }
       ]
@@ -1364,7 +1337,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 133,
+          "line": 131,
           "column": 11
         }
       ]
@@ -1388,7 +1361,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 366,
+          "line": 333,
           "column": 27
         }
       ]
@@ -1404,20 +1377,6 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 129,
           "column": 18
-        }
-      ]
-    },
-    "29764f6369857dc8": {
-      "source": "末块 +{time}",
-      "kind": "template",
-      "placeholders": [
-        "time"
-      ],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 158,
-          "column": 7
         }
       ]
     },
@@ -1440,8 +1399,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 79,
-          "column": 41
+          "line": 43,
+          "column": 6
         }
       ]
     },
@@ -1511,12 +1470,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 213,
+          "line": 194,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 374,
+          "line": 341,
           "column": 22
         },
         {
@@ -1555,20 +1514,6 @@
           "file": "features/settings/VisionSettingsCard.tsx",
           "line": 59,
           "column": 63
-        }
-      ]
-    },
-    "2e429deb24d4b3be": {
-      "source": "{count} 个分块",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 157,
-          "column": 56
         }
       ]
     },
@@ -1617,7 +1562,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 183,
+          "line": 181,
           "column": 15
         }
       ]
@@ -1682,7 +1627,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 77,
+          "line": 72,
           "column": 30
         }
       ]
@@ -1773,28 +1718,11 @@
         }
       ]
     },
-    "354b28c853334568": {
-      "source": "原文",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 173,
-          "column": 27
-        }
-      ]
-    },
     "35ced93b32f43504": {
       "source": "正在加载记录…",
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 127,
-          "column": 43
-        },
         {
           "file": "features/calls/CallsPage.tsx",
           "line": 235,
@@ -1855,18 +1783,6 @@
         }
       ]
     },
-    "382f2e3419a02fef": {
-      "source": "仅清理详细记录",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 384,
-          "column": 42
-        }
-      ]
-    },
     "38844b135cf70dfc": {
       "source": "更多",
       "kind": "text",
@@ -1898,7 +1814,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 134,
+          "line": 132,
           "column": 11
         }
       ]
@@ -1910,7 +1826,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 106,
+          "line": 86,
           "column": 20
         }
       ]
@@ -1937,18 +1853,6 @@
         }
       ]
     },
-    "3a0fb74abe2460b6": {
-      "source": "分块数",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 109,
-          "column": 13
-        }
-      ]
-    },
     "3a1a691480ea0219": {
       "source": "检测到 http2 daemon",
       "kind": "text",
@@ -1966,20 +1870,6 @@
         }
       ]
     },
-    "3a237b991f7e9656": {
-      "source": "{count} 个工件",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 159,
-          "column": 49
-        }
-      ]
-    },
     "3a3f595df70ec8ff": {
       "source": "清理存储空间",
       "kind": "text",
@@ -1987,7 +1877,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 312,
+          "line": 289,
           "column": 14
         }
       ]
@@ -2023,12 +1913,12 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 56,
+          "line": 36,
           "column": 18
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 85,
+          "line": 65,
           "column": 20
         }
       ]
@@ -2054,12 +1944,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 270,
+          "line": 251,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 276,
+          "line": 257,
           "column": 26
         }
       ]
@@ -2112,7 +2002,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 36,
+          "line": 19,
           "column": 19
         },
         {
@@ -2137,18 +2027,6 @@
         }
       ]
     },
-    "40a08e7cf320ae07": {
-      "source": "确定要清理详细记录吗？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 190,
-          "column": 66
-        }
-      ]
-    },
     "4125fc7ba333524c": {
       "source": "默认亮色",
       "kind": "text",
@@ -2156,7 +2034,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 296,
+          "line": 277,
           "column": 52
         }
       ]
@@ -2195,18 +2073,6 @@
         }
       ]
     },
-    "454fb0c7b8a51dbe": {
-      "source": "追踪丢帧",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 98,
-          "column": 30
-        }
-      ]
-    },
     "45c2135aa3e1e980": {
       "source": "搜索命令或调用记录",
       "kind": "text",
@@ -2230,20 +2096,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 185,
           "column": 27
-        }
-      ]
-    },
-    "4669f107c2b6b360": {
-      "source": "近 24 小时异常：{count}",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 100,
-          "column": 31
         }
       ]
     },
@@ -2278,7 +2130,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 128,
+          "line": 117,
           "column": 32
         }
       ]
@@ -2360,12 +2212,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 257,
+          "line": 319,
           "column": 120
         },
         {
           "file": "demo/api.ts",
-          "line": 258,
+          "line": 320,
           "column": 119
         },
         {
@@ -2513,7 +2365,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 327,
+          "line": 304,
           "column": 43
         },
         {
@@ -2525,18 +2377,6 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 60,
           "column": 41
-        }
-      ]
-    },
-    "4f5df723d99de36b": {
-      "source": "间隔",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 166,
-          "column": 26
         }
       ]
     },
@@ -2629,12 +2469,12 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 60,
+          "line": 57,
           "column": 50
         },
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 137,
+          "line": 116,
           "column": 16
         }
       ]
@@ -2675,7 +2515,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 211,
+          "line": 192,
           "column": 26
         }
       ]
@@ -2713,18 +2553,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 280,
           "column": 47
-        }
-      ]
-    },
-    "54ee208e9e7f6109": {
-      "source": "逐块耗时",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 160,
-          "column": 22
         }
       ]
     },
@@ -2771,6 +2599,18 @@
           "file": "shared/ui/CommandPalette.tsx",
           "line": 150,
           "column": 33
+        }
+      ]
+    },
+    "55667b0a7cd0ac9f": {
+      "source": "清理全部统计数据需要明确范围",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "demo/api.ts",
+          "line": 357,
+          "column": 77
         }
       ]
     },
@@ -2837,7 +2677,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 141,
+          "line": 120,
           "column": 20
         }
       ]
@@ -2874,11 +2714,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 318,
-          "column": 139
-        },
-        {
           "file": "shared/ui/ModelSelect.tsx",
           "line": 124,
           "column": 34
@@ -2904,7 +2739,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 158,
+          "line": 147,
           "column": 28
         }
       ]
@@ -2916,7 +2751,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 70,
+          "line": 34,
           "column": 6
         },
         {
@@ -2947,20 +2782,6 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 56,
           "column": 40
-        }
-      ]
-    },
-    "601aa601c8cfc17f": {
-      "source": "请求头 {count}",
-      "kind": "template",
-      "placeholders": [
-        "count"
-      ],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 142,
-          "column": 56
         }
       ]
     },
@@ -3017,7 +2838,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 127,
+          "line": 106,
           "column": 19
         },
         {
@@ -3034,7 +2855,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 68,
+          "line": 32,
           "column": 6
         }
       ]
@@ -3046,18 +2867,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 64,
+          "line": 28,
           "column": 6
         },
         {
           "file": "features/calls/CallFiltersDialog.tsx",
           "line": 39,
           "column": 25
-        },
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 198,
-          "column": 32
         }
       ]
     },
@@ -3079,11 +2895,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 176,
-          "column": 45
-        },
-        {
           "file": "features/models/ProviderPage.tsx",
           "line": 90,
           "column": 41
@@ -3097,7 +2908,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 463,
+          "line": 425,
           "column": 43
         }
       ]
@@ -3164,7 +2975,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 73,
+          "line": 53,
           "column": 21
         }
       ]
@@ -3193,18 +3004,6 @@
         }
       ]
     },
-    "6744b4c6a9aa0038": {
-      "source": "已关闭",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 200,
-          "column": 95
-        }
-      ]
-    },
     "679e6fd46d18cd3c": {
       "source": "关闭 Cursor 并停止 daemon",
       "kind": "text",
@@ -3214,6 +3013,20 @@
           "file": "features/models/StaleDaemonPrompt.tsx",
           "line": 139,
           "column": 21
+        }
+      ]
+    },
+    "67ed253cb864278e": {
+      "source": "调用记录 {calls} 条",
+      "kind": "template",
+      "placeholders": [
+        "calls"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 286,
+          "column": 31
         }
       ]
     },
@@ -3234,28 +3047,11 @@
         }
       ]
     },
-    "68102220092c1f0f": {
-      "source": "详细记录已清理",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 105,
-          "column": 55
-        }
-      ]
-    },
     "68ea5dd4d7af20e6": {
       "source": "系统设置",
       "kind": "text",
       "placeholders": [],
       "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 150,
-          "column": 82
-        },
         {
           "file": "shared/commands/registry.ts",
           "line": 51,
@@ -3287,7 +3083,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 90,
+          "line": 85,
           "column": 30
         }
       ]
@@ -3338,18 +3134,6 @@
         }
       ]
     },
-    "6c89c45154995870": {
-      "source": "分块序号",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 164,
-          "column": 26
-        }
-      ]
-    },
     "6d1876364ac6457d": {
       "source": "代理方式",
       "kind": "text",
@@ -3379,7 +3163,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 49,
+          "line": 44,
           "column": 76
         }
       ]
@@ -3415,7 +3199,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 23,
+          "line": 21,
           "column": 14
         }
       ]
@@ -3439,7 +3223,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 100,
+          "line": 64,
           "column": 12
         }
       ]
@@ -3453,20 +3237,8 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 70,
+          "line": 65,
           "column": 24
-        }
-      ]
-    },
-    "730fbf60e580ae73": {
-      "source": "此调用仅记录阶段时间。开启详细模式后，新调用会记录逐块耗时。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 151,
-          "column": 14
         }
       ]
     },
@@ -3477,25 +3249,13 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 161,
+          "line": 158,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 168,
+          "line": 165,
           "column": 25
-        }
-      ]
-    },
-    "7392e20d61abaa07": {
-      "source": "额外保存完整请求和流响应；默认只保存时间、状态与用量。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 201,
-          "column": 16
         }
       ]
     },
@@ -3530,7 +3290,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 72,
+          "line": 36,
           "column": 6
         }
       ]
@@ -3542,7 +3302,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 25,
+          "line": 23,
           "column": 14
         }
       ]
@@ -3595,7 +3355,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 288,
+          "line": 269,
           "column": 26
         }
       ]
@@ -3643,7 +3403,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 77,
+          "line": 57,
           "column": 69
         }
       ]
@@ -3655,7 +3415,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 459,
+          "line": 421,
           "column": 43
         }
       ]
@@ -3679,7 +3439,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 375,
+          "line": 342,
           "column": 23
         }
       ]
@@ -3715,12 +3475,12 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 98,
+          "line": 78,
           "column": 16
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 103,
+          "line": 83,
           "column": 20
         }
       ]
@@ -3749,7 +3509,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 74,
+          "line": 38,
           "column": 6
         }
       ]
@@ -3761,7 +3521,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 177,
+          "line": 175,
           "column": 83
         }
       ]
@@ -3790,12 +3550,12 @@
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 94,
+          "line": 74,
           "column": 20
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 117,
+          "line": 97,
           "column": 20
         },
         {
@@ -3824,7 +3584,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 408,
+          "line": 371,
           "column": 21
         }
       ]
@@ -3836,7 +3596,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 326,
+          "line": 303,
           "column": 45
         }
       ]
@@ -3853,7 +3613,7 @@
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 34,
+          "line": 17,
           "column": 14
         }
       ]
@@ -3877,7 +3637,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 55,
+          "line": 50,
           "column": 16
         },
         {
@@ -3962,18 +3722,6 @@
           "file": "features/settings/LocalRunSettingsCard.tsx",
           "line": 60,
           "column": 20
-        }
-      ]
-    },
-    "8519850a06e93aff": {
-      "source": "到达时间",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 165,
-          "column": 26
         }
       ]
     },
@@ -4076,18 +3824,6 @@
         }
       ]
     },
-    "8a4ef3e48e4e8a5a": {
-      "source": "已开启",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 200,
-          "column": 84
-        }
-      ]
-    },
     "8a8542f6964852dc": {
       "source": "下一页",
       "kind": "text",
@@ -4117,7 +3853,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 62,
+          "line": 26,
           "column": 6
         },
         {
@@ -4146,7 +3882,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 204,
           "column": 21
         }
       ]
@@ -4182,7 +3918,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 113,
+          "line": 102,
           "column": 28
         }
       ]
@@ -4196,18 +3932,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 147,
           "column": 76
-        }
-      ]
-    },
-    "8f6f8d979c981ced": {
-      "source": "已复制",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 31,
-          "column": 19
         }
       ]
     },
@@ -4254,18 +3978,6 @@
         }
       ]
     },
-    "92156a483d4ba248": {
-      "source": "仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
-          "column": 7
-        }
-      ]
-    },
     "924e6e703516d632": {
       "source": "首个有效响应",
       "kind": "text",
@@ -4273,12 +3985,12 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 27,
+          "line": 25,
           "column": 14
         },
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 130,
+          "line": 109,
           "column": 18
         }
       ]
@@ -4321,30 +4033,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 418,
           "column": 250
-        }
-      ]
-    },
-    "95653d7d1f736d5c": {
-      "source": "尚无响应分块",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 155,
-          "column": 24
-        }
-      ]
-    },
-    "95789b4801ba4bd5": {
-      "source": "复制诊断 JSON",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 118,
-          "column": 49
         }
       ]
     },
@@ -4399,18 +4087,6 @@
         }
       ]
     },
-    "969c3784b6e62b6e": {
-      "source": "请求与响应",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 113,
-          "column": 14
-        }
-      ]
-    },
     "9850ed41a5bfbb0c": {
       "source": "已选 {count} 项",
       "kind": "template",
@@ -4432,7 +4108,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 80,
+          "line": 44,
           "column": 6
         }
       ]
@@ -4475,18 +4151,6 @@
         }
       ]
     },
-    "9a2cbc0df0bb024b": {
-      "source": "下载诊断 JSON",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 121,
-          "column": 14
-        }
-      ]
-    },
     "9c41b3a9e12ac994": {
       "source": "思考强度",
       "kind": "text",
@@ -4494,7 +4158,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 66,
+          "line": 30,
           "column": 6
         },
         {
@@ -4542,7 +4206,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 132,
+          "line": 111,
           "column": 19
         }
       ]
@@ -4590,22 +4254,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 328,
+          "line": 305,
           "column": 46
-        }
-      ]
-    },
-    "9f29e6a3d511a6dd": {
-      "source": "超过保留期的模型调用记录(含请求、响应和追踪附件)会被自动删除(当前保留 {days} 天)。对话和设置不受影响。",
-      "kind": "template",
-      "placeholders": [
-        "days"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 318,
-          "column": 33
         }
       ]
     },
@@ -4616,7 +4266,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 267,
+          "line": 248,
           "column": 26
         }
       ]
@@ -4654,7 +4304,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 92,
+          "line": 72,
           "column": 20
         }
       ]
@@ -4666,7 +4316,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 67,
+          "line": 65,
           "column": 34
         }
       ]
@@ -4745,7 +4395,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 366,
+          "line": 333,
           "column": 39
         }
       ]
@@ -4782,12 +4432,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 214,
+          "line": 195,
           "column": 133
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 351,
+          "line": 323,
           "column": 46
         },
         {
@@ -4857,12 +4507,12 @@
       "refs": [
         {
           "file": "demo/api.ts",
-          "line": 238,
+          "line": 300,
           "column": 32
         },
         {
           "file": "demo/api.ts",
-          "line": 241,
+          "line": 303,
           "column": 77
         },
         {
@@ -4922,7 +4572,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 71,
+          "line": 35,
           "column": 6
         }
       ]
@@ -5062,7 +4712,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 67,
+          "line": 31,
           "column": 6
         }
       ]
@@ -5074,7 +4724,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 76,
+          "line": 40,
           "column": 6
         }
       ]
@@ -5098,7 +4748,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 325,
+          "line": 302,
           "column": 44
         }
       ]
@@ -5122,17 +4772,17 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 51,
+          "line": 31,
           "column": 18
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 84,
+          "line": 64,
           "column": 20
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 104,
+          "line": 84,
           "column": 20
         },
         {
@@ -5142,7 +4792,7 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 126,
+          "line": 115,
           "column": 32
         }
       ]
@@ -5221,7 +4871,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 357,
+          "line": 329,
           "column": 22
         }
       ]
@@ -5294,20 +4944,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 78,
+          "line": 42,
           "column": 6
-        }
-      ]
-    },
-    "b1c5e73e1471e806": {
-      "source": "字节",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 167,
-          "column": 26
         }
       ]
     },
@@ -5385,6 +5023,18 @@
         }
       ]
     },
+    "b59a1da9920eaa64": {
+      "source": "模型调用记录不设保留期限，对话和设置不受影响。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 295,
+          "column": 68
+        }
+      ]
+    },
     "b5cadf1628bcf6a5": {
       "source": "{currency} 费用：{amount}",
       "kind": "template",
@@ -5445,8 +5095,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 190,
-          "column": 45
+          "line": 188,
+          "column": 22
         }
       ]
     },
@@ -5483,7 +5133,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 304,
+          "line": 285,
           "column": 22
         }
       ]
@@ -5497,7 +5147,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 53,
+          "line": 33,
           "column": 19
         }
       ]
@@ -5545,7 +5195,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 69,
+          "line": 33,
           "column": 6
         }
       ]
@@ -5618,21 +5268,6 @@
         }
       ]
     },
-    "bb4e1ee4a6ae46df": {
-      "source": "调用记录 {calls} 条 · 追踪记录 {traces} 条",
-      "kind": "template",
-      "placeholders": [
-        "calls",
-        "traces"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 305,
-          "column": 31
-        }
-      ]
-    },
     "bb7efdcb6af6e805": {
       "source": "默认暗色",
       "kind": "text",
@@ -5640,7 +5275,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 296,
+          "line": 277,
           "column": 40
         }
       ]
@@ -5652,7 +5287,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 105,
+          "line": 85,
           "column": 20
         }
       ]
@@ -5664,7 +5299,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 171,
+          "line": 160,
           "column": 32
         }
       ]
@@ -5688,7 +5323,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 41,
+          "line": 18,
           "column": 26
         }
       ]
@@ -5700,7 +5335,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 120,
+          "line": 99,
           "column": 18
         },
         {
@@ -5717,7 +5352,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 84,
+          "line": 48,
           "column": 6
         },
         {
@@ -5729,18 +5364,6 @@
           "file": "features/calls/CallFiltersDialog.tsx",
           "line": 59,
           "column": 28
-        }
-      ]
-    },
-    "c0e44fc65bf5b18b": {
-      "source": "Grok Build 追踪",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 144,
-          "column": 52
         }
       ]
     },
@@ -5768,8 +5391,20 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 101,
+          "line": 81,
           "column": 16
+        }
+      ]
+    },
+    "c180aa3537f94979": {
+      "source": "所有调用记录和调用摘要都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 189,
+          "column": 28
         }
       ]
     },
@@ -5802,18 +5437,6 @@
         }
       ]
     },
-    "c3760858cdb6d9f4": {
-      "source": "请求体",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 142,
-          "column": 136
-        }
-      ]
-    },
     "c3c2031a71f1a512": {
       "source": "读取 {read} · 写入 {write}",
       "kind": "template",
@@ -5824,7 +5447,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 63,
+          "line": 43,
           "column": 19
         }
       ]
@@ -5839,7 +5462,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 92,
+          "line": 87,
           "column": 31
         }
       ]
@@ -5909,18 +5532,6 @@
         }
       ]
     },
-    "c64b23fd8d11bba7": {
-      "source": "流事件数",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 79,
-          "column": 54
-        }
-      ]
-    },
     "c65e6c6ea8ca51a2": {
       "source": "流式输出",
       "kind": "text",
@@ -5928,7 +5539,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 31,
+          "line": 29,
           "column": 14
         }
       ]
@@ -5952,7 +5563,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 143,
+          "line": 122,
           "column": 20
         }
       ]
@@ -6005,7 +5616,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 69,
+          "line": 33,
           "column": 50
         },
         {
@@ -6022,7 +5633,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 65,
+          "line": 29,
           "column": 6
         },
         {
@@ -6032,7 +5643,7 @@
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 115,
+          "line": 95,
           "column": 20
         },
         {
@@ -6071,7 +5682,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 337,
+          "line": 314,
           "column": 29
         }
       ]
@@ -6131,8 +5742,20 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 135,
+          "line": 114,
           "column": 64
+        }
+      ]
+    },
+    "cc80c59e250668df": {
+      "source": "超过保留期的模型调用记录会被自动删除。对话和设置不受影响。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 295,
+          "column": 273
         }
       ]
     },
@@ -6148,28 +5771,6 @@
         }
       ]
     },
-    "cfae1a14d2120c57": {
-      "source": "详细模式",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 199,
-          "column": 22
-        },
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 205,
-          "column": 20
-        },
-        {
-          "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 30,
-          "column": 6
-        }
-      ]
-    },
     "cfe085015632e9c8": {
       "source": "桌面前端连接的本地管理服务端口；填写 0 时启动时随机选择。",
       "kind": "text",
@@ -6177,7 +5778,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 236,
+          "line": 217,
           "column": 21
         }
       ]
@@ -6189,7 +5790,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 93,
+          "line": 73,
           "column": 20
         }
       ]
@@ -6201,7 +5802,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 75,
+          "line": 39,
           "column": 6
         },
         {
@@ -6232,18 +5833,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 170,
           "column": 50
-        }
-      ]
-    },
-    "d1a3d72618d1ed27": {
-      "source": "所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 192,
-          "column": 7
         }
       ]
     },
@@ -6280,7 +5869,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 142,
+          "line": 121,
           "column": 20
         }
       ]
@@ -6464,7 +6053,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 118,
+          "line": 107,
           "column": 32
         }
       ]
@@ -6587,7 +6176,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 323,
+          "line": 300,
           "column": 26
         }
       ]
@@ -6635,7 +6224,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 71,
+          "line": 51,
           "column": 20
         }
       ]
@@ -6667,18 +6256,6 @@
         }
       ]
     },
-    "ddd77ca20583551c": {
-      "source": "导出脱敏诊断包",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 38,
-          "column": 84
-        }
-      ]
-    },
     "ddde16f8839da3ce": {
       "source": "总请求",
       "kind": "text",
@@ -6705,7 +6282,7 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 58,
+          "line": 38,
           "column": 19
         }
       ]
@@ -6722,18 +6299,6 @@
         }
       ]
     },
-    "deffada94761157b": {
-      "source": "未记录该内容。开启「详细记录」后，新的调用会保存请求与响应。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 181,
-          "column": 49
-        }
-      ]
-    },
     "df3d58c7d84b85f2": {
       "source": "设置",
       "kind": "text",
@@ -6741,25 +6306,13 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 394,
+          "line": 352,
           "column": 30
         },
         {
           "file": "shell/AppLayout.tsx",
           "line": 38,
           "column": 29
-        }
-      ]
-    },
-    "df8b71c74d9b8478": {
-      "source": "响应流",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 143,
-          "column": 33
         }
       ]
     },
@@ -7003,7 +6556,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 81,
+          "line": 79,
           "column": 17
         }
       ]
@@ -7017,23 +6570,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 363,
           "column": 62
-        }
-      ]
-    },
-    "e664d226325d624b": {
-      "source": "响应分块间隔",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 101,
-          "column": 50
-        },
-        {
-          "file": "features/calls/CallFlamePanel.tsx",
-          "line": 147,
-          "column": 33
         }
       ]
     },
@@ -7070,7 +6606,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 144,
+          "line": 123,
           "column": 20
         },
         {
@@ -7080,7 +6616,7 @@
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 116,
+          "line": 96,
           "column": 20
         }
       ]
@@ -7138,32 +6674,8 @@
         },
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 140,
+          "line": 129,
           "column": 32
-        }
-      ]
-    },
-    "ea21ee7c08b09b44": {
-      "source": "已导出脱敏诊断包",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 23,
-          "column": 15
-        }
-      ]
-    },
-    "ea26b760e930a7ca": {
-      "source": "调用观测",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 196,
-          "column": 26
         }
       ]
     },
@@ -7176,7 +6688,7 @@
       "refs": [
         {
           "file": "features/calls/CallFlamePanel.tsx",
-          "line": 122,
+          "line": 101,
           "column": 19
         }
       ]
@@ -7188,12 +6700,12 @@
       "refs": [
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 79,
+          "line": 59,
           "column": 16
         },
         {
           "file": "features/calls/ConversationCostPanel.tsx",
-          "line": 83,
+          "line": 63,
           "column": 20
         }
       ]
@@ -7229,20 +6741,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 255,
+          "line": 236,
           "column": 16
-        }
-      ]
-    },
-    "ef86e5aa98921d71": {
-      "source": "诊断包未通过脱敏或会话校验，已取消导出",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shared/utils/jsonExport.ts",
-          "line": 19,
-          "column": 78
         }
       ]
     },
@@ -7253,7 +6753,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 358,
+          "line": 330,
           "column": 21
         }
       ]
@@ -7269,20 +6769,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 81,
-          "column": 20
-        }
-      ]
-    },
-    "f1e024b4a6017793": {
-      "source": "二进制载荷可能包含凭据，已省略原始内容，保留事件信息。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 180,
-          "column": 37
+          "line": 45,
+          "column": 62
         }
       ]
     },
@@ -7391,13 +6879,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/calls/CallDetails.tsx",
-          "line": 173,
-          "column": 16
-        },
-        {
           "file": "shared/ui/JsonEditor.tsx",
-          "line": 232,
+          "line": 197,
           "column": 79
         }
       ]
@@ -7423,7 +6906,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 271,
+          "line": 252,
           "column": 21
         }
       ]
@@ -7459,7 +6942,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 66,
+          "line": 61,
           "column": 52
         }
       ]
@@ -7509,7 +6992,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 81,
+          "line": 76,
           "column": 30
         }
       ]
@@ -7567,7 +7050,7 @@
       "refs": [
         {
           "file": "features/snapshot/SnapshotPage.tsx",
-          "line": 51,
+          "line": 46,
           "column": 12
         }
       ]
@@ -7676,18 +7159,6 @@
         }
       ]
     },
-    "fec7210590309465": {
-      "source": "清理全部统计数据",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 385,
-          "column": 38
-        }
-      ]
-    },
     "ff509c9ba052a21c": {
       "source": "保存中…",
       "kind": "text",
@@ -7705,12 +7176,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 214,
+          "line": 195,
           "column": 121
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 351,
+          "line": 323,
           "column": 34
         },
         {
@@ -7739,17 +7210,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 76,
+          "line": 74,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 235,
+          "line": 216,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 250,
+          "line": 231,
           "column": 58
         }
       ]

@@ -7,7 +7,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::{ProviderConfig, ProviderKind},
-    model::{ModelInvocation, ModelLatency, NewLlmCall, ProviderType},
+    model::{
+        request_error_redactor, ErrorTextRedactor, ModelInvocation, ModelLatency, NewLlmCall,
+        ProviderType,
+    },
+    run::{is_context_overflow, is_exhausted_quota, is_rejected_request},
     store::Store,
     Error, Result,
 };
@@ -69,8 +73,6 @@ impl Provider for ProviderRouter {
                     &invocation.conversation_id,
             );
             routed.request.model.model_id = model.model_id.clone();
-            let recorder = start_recorder(&store, &routed, &model.model_hash, &model.display_name, provider_type, &request_url, &model.model_id).await?;
-            let _cancel_on_drop = recorder.cancel_on_drop();
             let config = ProviderConfig {
                 kind: provider_kind(provider_type),
                 request_url,
@@ -79,9 +81,34 @@ impl Provider for ProviderRouter {
                 max_output_tokens: model.max_output_tokens(),
                 request_timeout,
             };
+            let redactor = request_error_redactor(
+                &config.api_key,
+                config
+                    .custom_headers
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        value
+                            .to_str()
+                            .ok()
+                            .map(|value| (name.as_str().to_owned(), value.to_owned()))
+                    }),
+                &config.request_url,
+            );
+            let recorder = start_recorder(
+                &store,
+                &routed,
+                &model.model_hash,
+                &model.display_name,
+                provider_type,
+                &config.request_url,
+                &model.model_id,
+            )
+            .await?;
+            let _cancel_on_drop = recorder.cancel_on_drop();
             let client = match clients.provider_client(request_timeout).await {
                 Ok(client) => client,
                 Err(error) => {
+                    let error = redact_provider_error(error, &redactor);
                     recorder.failed(&error).await?;
                     Err(error)?
                 }
@@ -136,6 +163,7 @@ impl Provider for ProviderRouter {
                     }
                     Err(error) => {
                         let error = normalize_provider_stream_error(error, request_timeout);
+                        let error = redact_provider_error(error, &redactor);
                         tracing::debug!(
                             error = %error,
                             elapsed_ms,
@@ -148,8 +176,30 @@ impl Provider for ProviderRouter {
                     }
                 }
             }
-            finish_stream(&recorder, &cancellation).await?;
+            finish_stream(&recorder, &cancellation, &redactor).await?;
         })
+    }
+}
+
+/// Captures retry and compaction policy before masking text that can hide its keywords.
+pub(super) fn redact_provider_error(error: Error, redactor: &ErrorTextRedactor) -> Error {
+    if matches!(&error, Error::ProviderRedacted { .. }) {
+        return error;
+    }
+    let message = match &error {
+        Error::Provider(message) => message.clone(),
+        Error::Http(error) => error.to_string(),
+        _ => return error.redact_with(redactor),
+    };
+    let retryable = !(is_rejected_request(&message) || is_exhausted_quota(&message));
+    let retry_with_compaction = is_context_overflow(&message);
+    let truncated = message.len() > 2048;
+    let mut safe_message = redactor.redact_truncated(&message, truncated);
+    safe_message.truncate(safe_message.floor_char_boundary(2048));
+    Error::ProviderRedacted {
+        message: safe_message,
+        retryable,
+        retry_with_compaction,
     }
 }
 
@@ -201,20 +251,26 @@ async fn start_recorder(
             ),
             message_count: invocation.request.history.len(),
             tool_count: invocation.request.prompt.tools.len(),
-            detailed: false,
         },
     )
     .await
 }
 
-async fn finish_stream(recorder: &CallRecorder, cancellation: &CancellationToken) -> Result<()> {
+async fn finish_stream(
+    recorder: &CallRecorder,
+    cancellation: &CancellationToken,
+    redactor: &ErrorTextRedactor,
+) -> Result<()> {
     if recorder.is_finished() {
         return Ok(());
     }
     if cancellation.is_cancelled() {
         recorder.cancelled().await
     } else {
-        let error = Error::Provider("provider stream ended without Done".into());
+        let error = redact_provider_error(
+            Error::Provider("provider stream ended without Done".into()),
+            redactor,
+        );
         recorder.failed(&error).await?;
         Err(error)
     }
@@ -279,6 +335,23 @@ pub(super) fn routed_request_headers(
     } else {
         reqwest::header::HeaderMap::new()
     })
+}
+
+pub(crate) fn error_redactor_for_model(
+    model: &crate::model::ModelConfig,
+    conversation_id: &str,
+) -> Result<ErrorTextRedactor> {
+    let headers = routed_request_headers(model, conversation_id)?;
+    Ok(request_error_redactor(
+        &model.api_key,
+        headers.iter().filter_map(|(name, value)| {
+            value
+                .to_str()
+                .ok()
+                .map(|value| (name.as_str().to_owned(), value.to_owned()))
+        }),
+        &model.request_url()?,
+    ))
 }
 
 fn custom_headers(
@@ -374,6 +447,111 @@ mod tests {
     }
 
     #[test]
+    fn redacted_provider_errors_keep_retry_and_compaction_policy() {
+        let short = ErrorTextRedactor::from_values(["ollama".to_owned()]);
+        let rejected = redact_provider_error(
+            Error::Provider("OpenAI Chat 400 Bad Request: invalid model".into()),
+            &short,
+        );
+        assert!(
+            matches!(
+                &rejected,
+                Error::ProviderRedacted {
+                    message,
+                    retryable: false,
+                    retry_with_compaction: false,
+                } if message == "[redacted]"
+            ),
+            "{rejected:?}"
+        );
+        let overflow = redact_provider_error(
+            Error::Provider("OpenAI Chat 400 Bad Request: context_length_exceeded".into()),
+            &short,
+        );
+        assert!(
+            matches!(
+                &overflow,
+                Error::ProviderRedacted {
+                    message,
+                    retryable: false,
+                    retry_with_compaction: true,
+                } if message == "[redacted]"
+            ),
+            "{overflow:?}"
+        );
+        let normal = ErrorTextRedactor::from_values(["fixture-api-key".to_owned()]);
+        let sanitized = redact_provider_error(
+            Error::Provider("OpenAI Chat 401 Unauthorized: fixture-api-key".into()),
+            &normal,
+        );
+        assert!(
+            matches!(
+                &sanitized,
+                Error::ProviderRedacted {
+                    message,
+                    retryable: false,
+                    retry_with_compaction: false,
+                } if message == "OpenAI Chat 401 Unauthorized: [redacted]"
+            ),
+            "{sanitized:?}"
+        );
+    }
+
+    #[test]
+    fn credential_redaction_covers_derived_short_values_and_encoded_url_parts() {
+        let short_bearer = ErrorTextRedactor::from_values(["Bearer x".to_owned()]);
+        assert_eq!(short_bearer.redact("x marks ordinary text"), "[redacted]");
+        let basic = ErrorTextRedactor::from_values(["Basic fixture-basic-credential".to_owned()]);
+        assert_eq!(
+            basic.redact("echo fixture-basic-credential"),
+            "echo [redacted]"
+        );
+        let json = ErrorTextRedactor::from_values(["fixture\"quoted-secret".to_owned()]);
+        assert_eq!(
+            json.redact("echo fixture\\\"quoted-secret"),
+            "echo [redacted]"
+        );
+        let encoded = request_error_redactor(
+            "fixture-api-key",
+            std::iter::empty::<(String, String)>(),
+            "https://user%40example.com:pass%3Aword@example.test/v1?sig=fixture%2Fquery%2Bsecret",
+        );
+        assert_eq!(encoded.redact("user@example.com"), "[redacted]");
+        assert_eq!(encoded.redact("pass:word"), "[redacted]");
+        assert_eq!(encoded.redact("fixture%2Fquery%2Bsecret"), "[redacted]");
+        let url =
+            "https://user%40example.com:pass%3Aword@example.test/v1?sig=fixture%2Fquery%2Bsecret";
+        assert_eq!(
+            encoded.redact(&format!("request to {url} failed")),
+            "request to [redacted] failed"
+        );
+        let ordinary = request_error_redactor(
+            "fixture-api-key",
+            [("x-label".to_owned(), "app".to_owned())],
+            "https://example.test/v1?api-version=2&v=1",
+        );
+        assert_eq!(
+            ordinary.redact("application failed for api-version=2 v=1"),
+            "application failed for api-version=2 v=1"
+        );
+        let long_ordinary = request_error_redactor(
+            "fixture-api-key",
+            [("x-label".to_owned(), "gateway-proof".to_owned())],
+            "https://example.test/v1?note=ordinary-query",
+        );
+        assert_eq!(
+            long_ordinary.redact("gateway-proof ordinary-query url https://example.test/v1"),
+            "[redacted] [redacted] url https://example.test/v1"
+        );
+        let short_credential = request_error_redactor(
+            "fixture-api-key",
+            [("x-api-key".to_owned(), "abc".to_owned())],
+            "https://example.test/v1",
+        );
+        assert_eq!(short_credential.redact("ordinary text"), "[redacted]");
+    }
+
+    #[test]
     fn timeout_errors_state_the_boundary_and_duration() {
         let Error::Provider(idle) = stream_idle_timeout_error(Duration::from_secs(30 * 60)) else {
             panic!("idle timeout must be a provider error");
@@ -390,5 +568,18 @@ mod tests {
             request,
             "provider request timed out after 3600 seconds (60 minutes)"
         );
+    }
+
+    #[test]
+    fn short_complete_error_keeps_suffix_matching_a_secret_prefix() {
+        let redactor = ErrorTextRedactor::from_values(["secret-key".to_owned()]);
+        let error = redact_provider_error(
+            Error::Provider("upstream temporarily fails".into()),
+            &redactor,
+        );
+        assert!(matches!(
+            error,
+            Error::ProviderRedacted { message, .. } if message == "upstream temporarily fails"
+        ));
     }
 }

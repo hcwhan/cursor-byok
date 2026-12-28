@@ -10,7 +10,6 @@ use crate::{
     cursor::{
         conversation::TransportCommand,
         protocol::{connect, proto::agent::v1 as pb},
-        services::observability::CursorTraceRecorder,
     },
     Error, Result,
 };
@@ -34,7 +33,6 @@ pub struct TransportHandle {
     parent: Arc<parking_lot::Mutex<Option<TransportParent>>>,
     pub(crate) image_reader:
         Arc<OnceLock<crate::cursor::services::describe_image::CursorImageReader>>,
-    trace: CursorTraceRecorder,
     lifecycle: TransportLifecycle,
     disconnect: CancellationToken,
 }
@@ -53,7 +51,6 @@ impl TransportHandle {
         request_id: String,
         commands: mpsc::Sender<TransportCommand>,
         output: Arc<OutputHub>,
-        trace: CursorTraceRecorder,
     ) -> Self {
         Self {
             request_id,
@@ -62,7 +59,6 @@ impl TransportHandle {
             conversation_id: Arc::new(OnceLock::new()),
             parent: Arc::new(parking_lot::Mutex::new(None)),
             image_reader: Default::default(),
-            trace,
             lifecycle: TransportLifecycle::new(),
             disconnect: CancellationToken::new(),
         }
@@ -158,10 +154,6 @@ impl TransportHandle {
 
     pub(crate) fn close_output(&self) -> bool {
         self.output.close()
-    }
-
-    pub(crate) fn trace(&self) -> Option<&CursorTraceRecorder> {
-        Some(&self.trace)
     }
 
     pub(crate) fn accepting_appends(&self) -> bool {

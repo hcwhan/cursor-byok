@@ -16,8 +16,10 @@ pub(crate) mod vision;
 
 pub(crate) use checkpoint_history::CheckpointHistory;
 pub use command::*;
+pub(crate) use compaction::is_context_overflow;
 pub use engine::*;
 pub use event::*;
 pub use handle::*;
 pub use model_cycle::*;
+pub(crate) use model_cycle::{is_exhausted_quota, is_rejected_request};
 pub use port::*;

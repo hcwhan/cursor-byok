@@ -1,15 +1,9 @@
-//! Wire types for the desktop diagnostic and provider management endpoints.
+//! Wire types for the desktop call timing and provider management endpoints.
 export interface FlamePhase {
   name: string;
   start_ms: number;
   end_ms: number;
   duration_ms: number;
-}
-export interface FlameChunk {
-  seq: number;
-  offset_ms: number;
-  delta_ms: number;
-  bytes: number;
 }
 export interface CallFlame {
   call_id: string;
@@ -17,7 +11,6 @@ export interface CallFlame {
   model_display_name: string;
   provider_type: string;
   status: string;
-  detailed: boolean;
   started_at_ms: number;
   finished_at_ms: number | null;
   duration_ms: number | null;
@@ -32,7 +25,6 @@ export interface CallFlame {
   output_tokens: number | null;
   cache_hit_ratio: number | null;
   phases: FlamePhase[];
-  chunks: FlameChunk[];
 }
 export interface CostCall {
   call_id: string;
@@ -53,10 +45,10 @@ export interface ConversationCost {
   conversation_id: string;
   run_count: number;
   call_count: number;
-  total_input_tokens: number;
-  total_cache_read_tokens: number;
-  total_cache_write_tokens: number;
-  total_output_tokens: number;
+  total_input_tokens: number | null;
+  total_cache_read_tokens: number | null;
+  total_cache_write_tokens: number | null;
+  total_output_tokens: number | null;
   cache_hit_ratio: number | null;
   total_duration_ms: number;
   costs_by_currency: { currency: string; total_cost: number }[];
@@ -64,9 +56,9 @@ export interface ConversationCost {
     model_hash: string | null;
     display_name: string;
     calls: number;
-    input_tokens: number;
-    cache_read_tokens: number;
-    output_tokens: number;
+    input_tokens: number | null;
+    cache_read_tokens: number | null;
+    output_tokens: number | null;
     avg_ttft_ms: number | null;
     total_cost: number | null;
     currency: string | null;
@@ -74,21 +66,11 @@ export interface ConversationCost {
   tool_hotspots: { tool_name: string; invocations: number; total_result_bytes: number; avg_duration_ms: number | null }[];
   calls: CostCall[];
 }
-export interface DiagnosticPack {
-  exported_at_ms: number;
-  version: string;
-  conversation_id: string;
-  cost: ConversationCost;
-  calls: unknown[];
-  traces: unknown[];
-  redacted: true;
-}
 export interface Snapshot {
   generated_at_ms: number;
   version: string;
   service: {
     uptime_ms: number;
-    trace_dropped_events: number;
   };
   providers: {
     model_hash: string;
@@ -110,8 +92,5 @@ export interface Snapshot {
     error_calls_24h: number;
     active_conversations_1h: number;
     top_errors_24h: { error_kind: string; count: number; sample_call_id: string; sample_message: string | null }[];
-  };
-  gates: {
-    detailed_logging: boolean;
   };
 }

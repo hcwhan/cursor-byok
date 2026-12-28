@@ -1,6 +1,6 @@
 //! Orders, names and colors the token parts shared by the call chart, row bars and details.
 import type { LlmCall } from "../../shared/api";
-import { callTokens } from "./callMetrics";
+import { callTokens } from "./callMetrics.ts";
 
 export type TokenPart = "read" | "input" | "write" | "output";
 
@@ -22,17 +22,45 @@ export function tokenLabel(part: TokenPart) {
   }
 }
 
-export function tokenParts(call: LlmCall): Array<{ part: TokenPart; value: number }> {
+export function tokenParts(call: LlmCall): Array<{ part: TokenPart; value: number | null }> {
   const tokens = callTokens(call);
+  if (tokens.totalInput === null) {
+    return [
+      { part: "read", value: null },
+      { part: "input", value: null },
+      { part: "write", value: null },
+      { part: "output", value: call.output_tokens },
+    ];
+  }
+  const breakdownKnown = tokenBreakdownKnown(call);
   return [
-    { part: "read", value: tokens.read },
-    { part: "input", value: tokens.input ?? 0 },
-    { part: "write", value: tokens.write },
-    { part: "output", value: tokens.output ?? 0 },
+    { part: "read", value: breakdownKnown ? tokens.read : null },
+    { part: "input", value: breakdownKnown ? tokens.input : null },
+    { part: "write", value: breakdownKnown ? tokens.write : null },
+    { part: "output", value: call.output_tokens },
   ];
 }
 
-export const tokenTotal = (call: LlmCall) => tokenParts(call).reduce((total, { value }) => total + value, 0);
+export const tokenBreakdownKnown = (call: LlmCall) =>
+  call.cache_read_tokens !== null
+  && (call.request_type !== "anthropic" || call.cache_write_tokens !== null);
+
+export const positiveTokenParts = (call: LlmCall) =>
+  tokenBreakdownKnown(call)
+    ? tokenParts(call).flatMap(({ part, value }) => value === null || value <= 0 ? [] : [{ part, value }])
+    : [];
+
+export const tokenTotal = (call: LlmCall) => {
+  const input = callTokens(call).totalInput;
+  return input === null || call.output_tokens === null ? null : input + call.output_tokens;
+};
+
+export type TokenSegment = { part: TokenPart; value: number };
+
+export const tokenBarSegments = (call: LlmCall): TokenSegment[] => {
+  const total = tokenTotal(call);
+  return total === null || total <= 0 ? [] : positiveTokenParts(call);
+};
 
 export function compactTokens(value: number) {
   if (value < 1_000) return String(value);

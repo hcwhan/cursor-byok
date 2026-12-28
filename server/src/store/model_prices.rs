@@ -264,7 +264,6 @@ mod tests {
                 fast: false,
                 message_count: 1,
                 tool_count: 0,
-                detailed: false,
             })
             .await
             .unwrap();

@@ -225,13 +225,6 @@ async fn run_sse_handler(
             Ok(route) => route,
             Err(_) => return Err(crate::Error::RunSseWaitTimeout(request.request_id)),
         };
-    let trace = registry.trace(&request.request_id);
-    trace.resume();
-    trace.request(
-        "run_sse_request",
-        body.clone(),
-        serde_json::json!({"request_id": request.request_id}),
-    );
     match route {
         crate::cursor::transport::TransportRoute::Local => {
             run_sse::stream(&registry, &request.request_id).await
@@ -258,14 +251,7 @@ async fn run_sse_handler(
             registry
                 .mark_upstream_attached(&request.request_id, generation)
                 .await;
-            Ok(run_sse::upstream(
-                registry,
-                request.request_id,
-                generation,
-                response,
-                Some(trace),
-            )
-            .await)
+            Ok(run_sse::upstream(registry, request.request_id, generation, response).await)
         }
     }
 }
@@ -282,12 +268,6 @@ async fn bidi_handler(
     registry.message_modes().fill(&mut decoded.message);
     let first_model = decoded.model_id().map(str::to_owned);
     let conversation_id = decoded.conversation_id().map(str::to_owned);
-    let trace = registry.trace(&decoded.request_id);
-    let trace_metadata = if trace.is_disabled() {
-        serde_json::Value::Null
-    } else {
-        decoded.trace_metadata()
-    };
     let local = if let Some(model_id) = decoded.model_id() {
         if crate::cursor::compile::is_local_config_model_id(model_id) {
             tracing::info!(
@@ -323,76 +303,24 @@ async fn bidi_handler(
             Ok(crate::cursor::transport::RouteWait::Local) => true,
             Ok(crate::cursor::transport::RouteWait::Upstream(_)) => false,
             Ok(crate::cursor::transport::RouteWait::Closed) => {
-                trace.resume();
                 if decoded.is_client_heartbeat() {
-                    trace.request(
-                        "bidi_request",
-                        body.clone(),
-                        trace_outcome(trace_metadata, true, "closed_heartbeat", None),
-                    );
                     return Ok(empty_bidi_response());
                 }
-                let error = crate::Error::RunNotFound(decoded.request_id.clone());
-                trace.request(
-                    "bidi_request",
-                    body.clone(),
-                    trace_outcome(
-                        trace_metadata,
-                        false,
-                        "closed_transport",
-                        Some(error.to_string()),
-                    ),
-                );
-                return Err(error);
+                return Err(crate::Error::RunNotFound(decoded.request_id.clone()));
             }
             Err(_) => {
-                trace.resume();
-                let error = crate::Error::RouteWaitTimeout {
+                return Err(crate::Error::RouteWaitTimeout {
                     request_id: decoded.request_id.clone(),
                     seqno: decoded.seqno,
-                };
-                trace.request(
-                    "bidi_request",
-                    body.clone(),
-                    trace_outcome(
-                        trace_metadata,
-                        false,
-                        "route_wait_timeout",
-                        Some(error.to_string()),
-                    ),
-                );
-                return Err(error);
+                });
             }
         }
     } else {
-        trace.resume();
         registry.mark_closed(&decoded.request_id);
-        let error = crate::Error::Protocol("first BidiAppend message must select a model".into());
-        trace.request(
-            "bidi_request",
-            body.clone(),
-            trace_outcome(
-                trace_metadata,
-                false,
-                "missing_model",
-                Some(error.to_string()),
-            ),
-        );
-        return Err(error);
+        return Err(crate::Error::Protocol(
+            "first BidiAppend message must select a model".into(),
+        ));
     };
-    if first_model.is_some() {
-        trace.begin(
-            conversation_id.as_deref(),
-            if local {
-                "local_byok"
-            } else {
-                "cursor_official"
-            },
-            first_model.as_deref(),
-        );
-    } else {
-        trace.resume();
-    }
     if !local {
         let marked_generation = if first_model.is_some() {
             Some(registry.mark_upstream(&decoded.request_id).await)
@@ -409,20 +337,20 @@ async fn bidi_handler(
                 at_ms: crate::store::now_ms(),
             });
         }
-        let traced_body = (!trace.is_disabled()).then(|| body.clone());
         let response = proxy::forward(
             Extension(proxy),
             Request::from_parts(parts, Body::from(body)),
         )
         .await;
-        let (accepted, route_outcome, error) = match &response {
-            Ok(response) if response.status().is_success() => (true, "upstream", None),
-            Ok(response) => (
-                false,
-                "upstream_rejected",
-                Some(format!("upstream returned HTTP {}", response.status())),
-            ),
-            Err(error) => (false, "upstream_error", Some(error.to_string())),
+        let accepted = response
+            .as_ref()
+            .is_ok_and(|response| response.status().is_success());
+        let error = match &response {
+            Ok(response) if !response.status().is_success() => {
+                Some(format!("upstream returned HTTP {}", response.status()))
+            }
+            Err(error) => Some(error.to_string()),
+            _ => None,
         };
         if !accepted {
             if let Some(generation) = marked_generation {
@@ -443,31 +371,9 @@ async fn bidi_handler(
                 });
             }
         }
-        if let Some(body) = traced_body {
-            trace.request(
-                "bidi_request",
-                body,
-                trace_outcome(trace_metadata, accepted, route_outcome, error),
-            );
-        }
         return response;
     }
-    let parent = match parent_headers(&parts.headers) {
-        Ok(parent) => parent,
-        Err(error) => {
-            trace.request(
-                "bidi_request",
-                body,
-                trace_outcome(
-                    trace_metadata,
-                    false,
-                    "invalid_parent",
-                    Some(error.to_string()),
-                ),
-            );
-            return Err(error);
-        }
-    };
+    let parent = parent_headers(&parts.headers)?;
     let reader = match decoded.message.message.as_ref() {
         Some(agent::agent_client_message::Message::RunRequest(run)) => {
             let max_mode = run
@@ -484,26 +390,7 @@ async fn bidi_handler(
         }
         _ => None,
     };
-    match bidi::append(&registry, decoded, parent, reader).await {
-        Ok(_) => trace.request(
-            "bidi_request",
-            body,
-            trace_outcome(trace_metadata, true, "local", None),
-        ),
-        Err(error) => {
-            trace.request(
-                "bidi_request",
-                body,
-                trace_outcome(
-                    trace_metadata,
-                    false,
-                    "command_rejected",
-                    Some(error.to_string()),
-                ),
-            );
-            return Err(error);
-        }
-    }
+    bidi::append(&registry, decoded, parent, reader).await?;
     Ok(empty_bidi_response())
 }
 
@@ -515,22 +402,6 @@ fn empty_bidi_response() -> Response<Body> {
         HeaderValue::from_static("application/proto"),
     );
     response
-}
-
-fn trace_outcome(
-    mut metadata: serde_json::Value,
-    accepted: bool,
-    route_outcome: &str,
-    error: Option<String>,
-) -> serde_json::Value {
-    if let Some(metadata) = metadata.as_object_mut() {
-        metadata.insert("accepted".into(), accepted.into());
-        metadata.insert("route_outcome".into(), route_outcome.into());
-        if let Some(error) = error {
-            metadata.insert("error".into(), error.into());
-        }
-    }
-    metadata
 }
 
 fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
@@ -1729,7 +1600,6 @@ mod routing_tests {
             request_id.into(),
             generation,
             Response::new(Body::empty()),
-            None,
         )
         .await;
         drop(response);
@@ -1777,7 +1647,7 @@ mod routing_tests {
     async fn unreachable_runsse_upstream_records_failed_summary_without_http_status() {
         let request_id = "official-runsse-forward-failure";
         let (app, registry, _temp) = bidi_routing_app_with_url(
-            "http://127.0.0.1:1".into(),
+            "http://fixture-user:fixture-pass@127.0.0.1:1/path?sig=fixture-query-secret".into(),
             std::time::Duration::from_secs(5),
         )
         .await;
@@ -1796,6 +1666,8 @@ mod routing_tests {
             .unwrap();
         let sse = post_run_sse(&app, request_id).await;
         assert_eq!(sse.status(), StatusCode::BAD_GATEWAY);
+        let response_text =
+            String::from_utf8_lossy(&to_bytes(sse.into_body(), 4096).await.unwrap()).into_owned();
         registry.flush_official_calls().await;
         let row = official_summary(registry.store(), request_id).await;
         assert_eq!(row.status, "error");
@@ -1803,10 +1675,20 @@ mod routing_tests {
         assert_eq!(row.attempt_id, generation as i64);
         assert_eq!(row.response_bytes, 0);
         assert_eq!(row.response_event_count, 0);
-        assert!(row
+        let message = row
             .error_message
             .as_deref()
-            .is_some_and(|message| !message.is_empty()));
+            .expect("failed routed call must record an error");
+        assert!(!message.is_empty());
+        for secret in [
+            "fixture-user",
+            "fixture-pass",
+            "fixture-query-secret",
+            "127.0.0.1",
+        ] {
+            assert!(!message.contains(secret), "{message}");
+            assert!(!response_text.contains(secret), "{response_text}");
+        }
     }
 
     #[tokio::test]

@@ -71,7 +71,10 @@ impl CycleOutput<'_> {
 
     fn interrupted(self, mut cause: RunFailure) -> Box<ModelCycleFailure> {
         if self.published {
-            if let RunFailure::Protocol(message) | RunFailure::Provider(message) = &mut cause {
+            if let RunFailure::Protocol(message)
+            | RunFailure::Provider(message)
+            | RunFailure::ProviderRedacted { message, .. } = &mut cause
+            {
                 *message = format!(
                     "model stream interrupted after output; request was not replayed: {message}"
                 );
@@ -379,13 +382,20 @@ fn failure(
 ) -> Box<ModelCycleFailure> {
     let retryable = match &failure {
         RunFailure::Protocol(_) => true,
+        RunFailure::ProviderRedacted { retryable, .. } => *retryable,
         RunFailure::Provider(message) if is_rejected_request(message) => false,
         RunFailure::Provider(message) if is_exhausted_quota(message) => false,
         RunFailure::Provider(_) => true,
         RunFailure::ProviderRefusal(_) | RunFailure::Store(_) | RunFailure::Client(_) => false,
     };
-    let retry_with_compaction = matches!(&failure, RunFailure::Provider(message)
-        if super::compaction::is_context_overflow(message));
+    let retry_with_compaction = match &failure {
+        RunFailure::ProviderRedacted {
+            retry_with_compaction,
+            ..
+        } => *retry_with_compaction,
+        RunFailure::Provider(message) => super::compaction::is_context_overflow(message),
+        _ => false,
+    };
     Box::new(ModelCycleFailure {
         retry_with_compaction,
         failure,
@@ -401,7 +411,7 @@ fn failure(
 /// needs to see. Provider failures are formatted as `<label> <status>: <body>`,
 /// so only the head before the body is inspected. 408 and 425 are timing
 /// failures and stay retryable.
-fn is_rejected_request(message: &str) -> bool {
+pub(crate) fn is_rejected_request(message: &str) -> bool {
     let head = message.split_once(": ").map_or(message, |(head, _)| head);
     head.split_whitespace().any(|token| {
         token.len() == 3
@@ -415,7 +425,7 @@ fn is_rejected_request(message: &str) -> bool {
 /// gateway states when the allowance resets, and retrying inside that window
 /// only burns the retry budget. Real logs show whole runs spending eight
 /// attempts on "5 小时的使用上限" messages that could never succeed.
-fn is_exhausted_quota(message: &str) -> bool {
+pub(crate) fn is_exhausted_quota(message: &str) -> bool {
     let lowered = message.to_ascii_lowercase();
     if !lowered.contains("429") && !lowered.contains("quota") && !lowered.contains("usage limit") {
         return false;
@@ -438,6 +448,19 @@ fn terminal_failure(
     partial_reasoning: String,
     usage: Option<Usage>,
 ) -> Box<ModelCycleFailure> {
+    let failure = match failure {
+        RunFailure::Provider(message) => RunFailure::ProviderRedacted {
+            message,
+            retryable: false,
+            retry_with_compaction: false,
+        },
+        RunFailure::ProviderRedacted { message, .. } => RunFailure::ProviderRedacted {
+            message,
+            retryable: false,
+            retry_with_compaction: false,
+        },
+        other => other,
+    };
     Box::new(ModelCycleFailure {
         failure,
         partial_text,
@@ -689,6 +712,54 @@ mod tests {
         assert!(rate_limited.retryable);
     }
 
+    #[test]
+    fn redacted_provider_policy_uses_classification_captured_before_masking() {
+        let rejected = failure(
+            RunFailure::ProviderRedacted {
+                message: "[redacted]".into(),
+                retryable: false,
+                retry_with_compaction: true,
+            },
+            String::new(),
+            String::new(),
+            None,
+        );
+        assert!(!rejected.retryable);
+        assert!(rejected.retry_with_compaction);
+        let retryable = failure(
+            RunFailure::ProviderRedacted {
+                message: "[redacted]".into(),
+                retryable: true,
+                retry_with_compaction: false,
+            },
+            String::new(),
+            String::new(),
+            None,
+        );
+        assert!(retryable.retryable);
+        assert!(!retryable.retry_with_compaction);
+    }
+
+    #[test]
+    fn terminal_raw_provider_failure_is_unretryable_on_the_wire() {
+        let failed = terminal_failure(
+            RunFailure::Provider("model stopped before completing the response".into()),
+            String::new(),
+            String::new(),
+            None,
+        );
+        assert!(!failed.retryable);
+        assert!(!failed.retry_with_compaction);
+        assert!(matches!(
+            &failed.failure,
+            RunFailure::ProviderRedacted {
+                retryable: false,
+                retry_with_compaction: false,
+                ..
+            }
+        ));
+    }
+
     #[tokio::test]
     async fn a_length_limited_answer_keeps_the_text_it_produced() {
         let events = vec![
@@ -736,6 +807,13 @@ mod tests {
         let error = consume_model_cycle(stream, &event_tx, &CancellationToken::new())
             .await
             .expect_err("a truncated tool round cannot run");
-        assert!(matches!(error.failure, RunFailure::Provider(_)));
+        assert!(matches!(
+            error.failure,
+            RunFailure::ProviderRedacted {
+                retryable: false,
+                retry_with_compaction: false,
+                ..
+            }
+        ));
     }
 }

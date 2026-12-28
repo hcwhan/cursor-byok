@@ -3,7 +3,6 @@ mod cas;
 mod checkpoints;
 mod cleanup;
 mod conversations;
-mod cursor_traces;
 mod input_anchors;
 mod llm_calls;
 mod maintenance;
@@ -27,9 +26,8 @@ pub use vision::VisionSettings;
 
 pub use cas::*;
 pub(crate) use cleanup::{cleanup_retired_external_state, RetiredExternalCleanup};
-pub(crate) use cursor_traces::BufferedCursorTraceChunk;
 pub(crate) use llm_calls::{
-    BufferedLlmChunk, ContextUsageAnchor, LlmCallFilter, LlmCallScopeSummary,
+    call_input_parts, BufferedLlmChunk, ContextUsageAnchor, LlmCallFilter, LlmCallScopeSummary,
     MODEL_TEST_CALL_PREFIX,
 };
 pub use messages::CHECKPOINT_MESSAGES_SQL;

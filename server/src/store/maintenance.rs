@@ -162,7 +162,7 @@ impl Store {
     }
 
     /// Deletes call records and official call summaries older than the retention
-    /// cutoff, with their request/response details and trace artifacts.
+    /// cutoff.
     /// Conversations, messages and wire blobs are not call records and stay.
     /// Returns the calls removed.
     pub async fn prune_expired_calls(&self, settings: RetentionSettings, now: i64) -> Result<u64> {
@@ -171,14 +171,6 @@ impl Store {
         };
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
-        sqlx::query("DELETE FROM llm_call_requests WHERE call_id IN (SELECT call_id FROM llm_calls WHERE created_at_ms < ?)")
-            .bind(cutoff)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM llm_call_response_chunks WHERE call_id IN (SELECT call_id FROM llm_calls WHERE created_at_ms < ?)")
-            .bind(cutoff)
-            .execute(&mut *tx)
-            .await?;
         let calls_removed = sqlx::query("DELETE FROM llm_calls WHERE created_at_ms < ?")
             .bind(cutoff)
             .execute(&mut *tx)
@@ -540,9 +532,9 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
 
     // Wire blobs are a cache of what was handed to the client KV store; the
     // client still holds them and blob_sync falls back to a KV GET when one
-    // is missing. Keep anything recent, plus anything a retained trace still
-    // references. Edges reference blobs from both sides, so the dead set is
-    // pinned first and its edges go before the blobs they point at.
+    // is missing. Keep anything recent. Edges reference blobs from both sides,
+    // so the dead set is pinned first and its edges go before the blobs they
+    // point at.
     sqlx::query("CREATE TEMP TABLE IF NOT EXISTS dead_blobs(blob_id BLOB PRIMARY KEY)")
         .execute(&mut **tx)
         .await?;
@@ -552,8 +544,7 @@ async fn prune_tx(tx: &mut Transaction<'_, Sqlite>) -> Result<PruneResult> {
     sqlx::query(
         "INSERT OR IGNORE INTO dead_blobs
          SELECT blob_id FROM blobs
-         WHERE created_at_ms < ?
-           AND blob_id NOT IN (SELECT blob_id FROM cursor_run_trace_artifacts)",
+         WHERE created_at_ms < ?",
     )
     .bind(now_ms() - BLOB_GRACE_MS)
     .execute(&mut **tx)
@@ -1328,9 +1319,9 @@ mod tests {
              INSERT INTO llm_calls(call_id, run_id, conversation_id, provider_call_index,
                  provider_type, provider_url, request_type, request_url, model_id, display_name,
                  status, created_at_ms, message_count, tool_count, response_bytes,
-                 stream_event_count, detailed, fast)
+                 stream_event_count, fast)
              SELECT 'expired-' || n, 'run', 'conv', 0, 'test', '', 'chat', '', 'model', 'Model',
-                    'ok', 1, 0, 0, 0, 0, 0, 0 FROM batch",
+                    'ok', 1, 0, 0, 0, 0, 0 FROM batch",
         )
         .bind(count)
         .execute(store.pool())
@@ -1413,11 +1404,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, vec!["fresh-call".to_owned()]);
-        let details = sqlx::query_scalar::<_, String>("SELECT call_id FROM llm_call_requests")
-            .fetch_all(&store.pool)
-            .await
-            .unwrap();
-        assert_eq!(details, vec!["fresh-call".to_owned()]);
         // The conversation and its lineage stay.
         let checkpoints =
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM conversation_checkpoints")
@@ -1427,27 +1413,21 @@ mod tests {
         assert!(checkpoints > 0);
     }
 
-    /// The minimal row the llm_calls NOT NULL columns require, plus a request
-    /// detail row so retention can be seen to take both.
+    /// The minimal row the llm_calls NOT NULL columns require.
     async fn insert_call(store: &Store, id: &str, created_at_ms: i64) {
         sqlx::query(
             "INSERT INTO llm_calls(call_id, run_id, conversation_id, provider_call_index,
                 provider_type, provider_url, request_type, request_url, model_id,
                 display_name, status, created_at_ms, message_count, tool_count,
-                response_bytes, stream_event_count, detailed, fast)
+                response_bytes, stream_event_count, fast)
              VALUES (?, 'run', 'conv', 0, 'test', 'http://x', 'chat', 'http://x/chat',
-                'model', 'Model', 'ok', ?, 0, 0, 0, 0, 0, 0)",
+                'model', 'Model', 'ok', ?, 0, 0, 0, 0, 0)",
         )
         .bind(id)
         .bind(created_at_ms)
         .execute(&store.pool)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO llm_call_requests(call_id, headers_json, body_json, byte_count) VALUES (?, '{}', '{}', 2)")
-            .bind(id)
-            .execute(&store.pool)
-            .await
-            .unwrap();
     }
 
     #[tokio::test]

@@ -81,8 +81,8 @@ export function CallTimeline({ calls, summary, dark }: {
     ? summary.output_speed_p50
     : median(calls.filter(call => call.status !== "running").flatMap(call => outputSpeed(call) ?? []));
   const peak = summary
-    ? (summary.peak_context_tokens ?? 0)
-    : Math.max(0, ...samples.map(sample => sample.totalInput));
+    ? summary.peak_context_tokens
+    : (samples.length ? Math.max(...samples.map(sample => sample.totalInput)) : null);
   const latest = summary
     ? summary.latest_context_tokens
     : (samples.at(-1)?.totalInput ?? null);
@@ -92,7 +92,7 @@ export function CallTimeline({ calls, summary, dark }: {
     [t("有缓存读取的请求"), rate(hits, reported), `${hits} / ${reported}`],
     [t("缓存输入占比"), rate(cacheRead, totalInput), `${compactTokens(cacheRead)} / ${compactTokens(totalInput)}`],
     [t("首字 P50"), duration(firstText), t("总耗时 P50 {time}", { time: duration(totalDuration) })],
-    [t("最新上下文"), latest == null ? "—" : compactTokens(latest), t("峰值 {count}", { count: compactTokens(peak) })],
+    [t("最新上下文"), latest == null ? "—" : compactTokens(latest), t("峰值 {count}", { count: peak == null ? "—" : compactTokens(peak) })],
     [t("总请求"), totalCalls.toLocaleString(), t("失败 {count}", { count: failures })],
     [t("已发起工具调用"), toolTotal !== null ? toolTotal.toLocaleString() : "—",
       speed === null ? t("输出速度 —") : t("输出速度 {speed} tok/s", { speed: speed.toFixed(1) })],

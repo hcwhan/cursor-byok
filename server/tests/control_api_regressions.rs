@@ -13,7 +13,7 @@ use axum::{
 };
 use cursor_server::{
     control::{self, ControlService},
-    model::{ModelConfigInput, ModelType, OPENAI_CHAT_ENDPOINT},
+    model::{ModelConfigInput, ModelType, NewLlmCall, ProviderType, OPENAI_CHAT_ENDPOINT},
     network::NetworkClients,
     store::Store,
 };
@@ -244,7 +244,6 @@ async fn the_operational_snapshot_no_longer_reports_presets() {
         keys,
         [
             "activity",
-            "gates",
             "generated_at_ms",
             "providers",
             "service",
@@ -252,10 +251,65 @@ async fn the_operational_snapshot_no_longer_reports_presets() {
         ],
         "snapshot reports retired or unexpected top-level fields: {body}"
     );
-    assert_eq!(
-        snapshot["gates"],
-        json!({"detailed_logging": false}),
-        "snapshot reports retired or unexpected gates: {body}"
-    );
     assert_eq!(snapshot["providers"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn detailed_logging_routes_are_not_registered() {
+    let (router, _, _directory) = setup().await;
+    for (method, path) in [
+        ("GET", "/__byok-api__/api/settings/observability"),
+        ("PUT", "/__byok-api__/api/settings/observability"),
+        ("GET", "/__byok-api__/api/llm-calls/call-id"),
+        ("GET", "/__byok-api__/api/llm-calls/call-id/diagnostic"),
+        ("GET", "/__byok-api__/api/conversations/id/diagnostic-pack"),
+    ] {
+        let (status, body) = send(router.clone(), method, path, json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn clearing_statistics_requires_an_explicit_all_scope() {
+    let (router, store, _directory) = setup().await;
+    store
+        .start_llm_call(&NewLlmCall {
+            call_id: "kept-until-confirmed".into(),
+            run_id: "run".into(),
+            conversation_id: "conversation".into(),
+            provider_call_index: 0,
+            model_hash: String::new(),
+            provider_type: ProviderType::OpenAiChat,
+            provider_url: "https://example.com".into(),
+            request_type: ProviderType::OpenAiChat,
+            request_url: "https://example.com/v1/chat/completions".into(),
+            model_id: "model".into(),
+            display_name: "Model".into(),
+            reasoning_effort: None,
+            fast: false,
+            message_count: 0,
+            tool_count: 0,
+        })
+        .await
+        .unwrap();
+    let path = "/__byok-api__/api/settings/storage/statistics";
+    for body in [json!({"scope":"details"}), json!({})] {
+        let (status, response) = send(router.clone(), "DELETE", path, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+    }
+    let response = router
+        .clone()
+        .oneshot(Request::delete(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(store.statistics_storage().await.unwrap().call_count, 1);
+
+    let (status, body) = send(router, "DELETE", path, json!({"scope":"all"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["call_count"],
+        0
+    );
+    assert_eq!(store.statistics_storage().await.unwrap().call_count, 0);
 }

@@ -14,8 +14,7 @@ use url::Url;
 use crate::{
     local_app::CursorHarness,
     model::{
-        ContentPart, CredentialRedactor, CursorRunTraceArtifact, CursorRunTraceSummary,
-        LlmCallRequest, LlmCallResponseChunk, LlmCallSummary, ModelConfig, ModelConfigInput,
+        ContentPart, CredentialRedactor, LlmCallSummary, ModelConfig, ModelConfigInput,
         ModelInvocation, ModelPrice, ModelPriceEntry, ModelRequest, ModelSpec, ModelType, Overview,
         ProjectedContent, ProjectedMessage, PromptSpec, ProviderType, Role,
     },
@@ -77,42 +76,11 @@ pub struct ModelConnectivityResult {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct CallDetail {
-    pub call: CallSummary,
-    pub request: Option<LlmCallRequest>,
-    pub response_chunks: Vec<LlmCallResponseChunk>,
-    pub cursor_trace: Option<CursorTraceDetail>,
-}
-
-#[derive(Clone, Debug, Serialize)]
 pub struct CallSummary {
     #[serde(flatten)]
     pub call: LlmCallSummary,
     pub call_kind: &'static str,
     pub route: &'static str,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct CursorTraceDetail {
-    pub trace: CursorRunTraceSummary,
-    pub artifacts: Vec<CursorTraceArtifactDetail>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct CursorTraceArtifactDetail {
-    pub seq: i64,
-    pub artifact_type: String,
-    pub source: String,
-    pub metadata: serde_json::Value,
-    pub created_at_ms: i64,
-    pub byte_count: usize,
-    pub encoding: &'static str,
-    pub data: String,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-pub struct ObservabilitySettings {
-    pub detailed: bool,
 }
 
 // Keep the public control API typed while the owning service implements the operation.
@@ -407,7 +375,7 @@ impl ControlService {
             .store
             .llm_call_page((query.limit, query.offset), &query.filter())
             .await?;
-        let redactor = self.call_redactor(None).await?;
+        let redactor = self.call_redactor().await?;
         Ok(calls
             .into_iter()
             .map(|mut call| {
@@ -424,109 +392,16 @@ impl ControlService {
         self.store.llm_call_summary(&query.filter()).await
     }
 
-    pub async fn call(&self, call_id: &str) -> Result<CallDetail> {
-        let mut call = self
-            .store
-            .diagnostic_call(call_id)
-            .await?
-            .ok_or_else(|| Error::RunNotFound(format!("call {call_id}")))?;
-        let (mut request, mut response_chunks) = if call.provider_type == "cursor-official" {
-            (None, Vec::new())
-        } else {
-            (
-                self.store.llm_call_request(call_id).await?,
-                self.store.llm_call_chunks(call_id).await?,
-            )
-        };
-        let redactor = self.call_redactor(request.as_ref()).await?;
-        scrub_call_summary(&mut call, &redactor);
-        if let Some(request) = request.as_mut() {
-            scrub_recorded_headers(&mut request.headers, &redactor);
-            scrub_recorded_json(&mut request.body, &redactor);
-        }
-        scrub_text_parts(
-            response_chunks.iter_mut().map(|chunk| &mut chunk.data),
-            &redactor,
-        );
-        let mut cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
-        if let Some(trace) = cursor_trace.as_mut() {
-            scrub_error(&mut trace.trace.error_message, &redactor);
-            for artifact in &mut trace.artifacts {
-                scrub_recorded_json(&mut artifact.metadata, &redactor);
-            }
-            scrub_text_parts(
-                trace
-                    .artifacts
-                    .iter_mut()
-                    .filter(|artifact| artifact.encoding == "utf8")
-                    .map(|artifact| &mut artifact.data),
-                &redactor,
-            );
-        }
-        Ok(CallDetail {
-            call: call_summary(call),
-            request,
-            response_chunks,
-            cursor_trace,
-        })
-    }
-
-    async fn call_redactor(&self, request: Option<&LlmCallRequest>) -> Result<CredentialRedactor> {
+    async fn call_redactor(&self) -> Result<CredentialRedactor> {
         let models = self.store.configured_models().await?;
-        Ok(CredentialRedactor::new(
-            models
-                .iter()
-                .flat_map(|model| {
-                    std::iter::once(model.api_key.as_str())
-                        .chain(sensitive_headers(&model.custom_headers))
-                })
-                .chain(
-                    request
-                        .into_iter()
-                        .flat_map(|request| sensitive_headers(&request.headers)),
-                ),
-        ))
-    }
-
-    async fn cursor_trace_detail(&self, request_id: &str) -> Result<Option<CursorTraceDetail>> {
-        let Some(trace) = self.store.cursor_trace(request_id).await? else {
-            return Ok(None);
-        };
-        Ok(Some(self.cursor_trace_detail_from(trace).await?))
-    }
-
-    async fn cursor_trace_detail_from(
-        &self,
-        trace: CursorRunTraceSummary,
-    ) -> Result<CursorTraceDetail> {
-        let artifacts = self
-            .store
-            .cursor_trace_artifacts(&trace.request_id)
-            .await?
-            .into_iter()
-            .map(cursor_artifact)
-            .collect();
-        Ok(CursorTraceDetail { trace, artifacts })
-    }
-
-    pub async fn observability(&self) -> Result<ObservabilitySettings> {
-        Ok(ObservabilitySettings {
-            detailed: self.store.detailed_logging().await?,
-        })
-    }
-
-    pub async fn set_observability(
-        &self,
-        settings: ObservabilitySettings,
-    ) -> Result<ObservabilitySettings> {
-        self.store.set_detailed_logging(settings.detailed).await?;
-        Ok(settings)
+        Ok(CredentialRedactor::new(models.iter().flat_map(|model| {
+            std::iter::once(model.api_key.as_str()).chain(sensitive_headers(&model.custom_headers))
+        })))
     }
 
     forward! { store;
         ports() -> Result<PortSettings> => port_settings;
         statistics_storage() -> Result<StatisticsStorage> => statistics_storage;
-        clear_statistics_storage() -> Result<StatisticsStorage> => clear_statistics_storage;
         clear_all_statistics_storage() -> Result<StatisticsStorage> => clear_all_statistics_storage;
         compact_storage() -> Result<crate::store::Compaction> => compact;
         retention_settings() -> Result<crate::store::RetentionSettings> => retention_settings;
@@ -679,102 +554,6 @@ fn scrub_error(message: &mut Option<String>, redactor: &CredentialRedactor) {
     }
 }
 
-fn scrub_recorded_headers(headers: &mut serde_json::Value, redactor: &CredentialRedactor) {
-    // Only accept the keyed header shape. An opaque historical payload can
-    // hide a credential with no field name to identify it.
-    if let Some(headers) = headers.as_object_mut() {
-        headers.retain(|name, _| !crate::model::is_sensitive_header(name));
-        for value in headers.values_mut() {
-            scrub_recorded_json(value, redactor);
-        }
-    } else {
-        *headers = serde_json::json!({});
-    }
-}
-
-fn scrub_recorded_json(value: &mut serde_json::Value, redactor: &CredentialRedactor) {
-    match value {
-        serde_json::Value::String(text) => *text = redactor.redact(text, false),
-        serde_json::Value::Array(values) => {
-            for value in values {
-                scrub_recorded_json(value, redactor);
-            }
-        }
-        serde_json::Value::Object(fields) => {
-            for (name, value) in fields {
-                if crate::model::is_sensitive_header(name) {
-                    *value = "[redacted]".into();
-                } else {
-                    scrub_recorded_json(value, redactor);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn scrub_text_parts<'a>(
-    parts: impl Iterator<Item = &'a mut String>,
-    redactor: &CredentialRedactor,
-) {
-    // Transport boundaries can split a credential. Inspect the combined
-    // text while retaining each original event's sequence and metadata.
-    let parts = parts.collect::<Vec<_>>();
-    let text: String = parts.iter().map(|part| part.as_str()).collect();
-    let mut ranges = redactor.ranges(&text, false).into_iter().peekable();
-    if ranges.peek().is_none() {
-        return;
-    }
-    let mut start = 0;
-    for part in parts {
-        let end = start + part.len();
-        let mut position = start;
-        let mut data = String::new();
-        while let Some(range) = ranges.peek().filter(|range| range.start < end) {
-            if range.start >= position {
-                data.push_str(&text[position..range.start]);
-                data.push_str("[redacted]");
-            }
-            position = range.end.min(end);
-            if range.end > end {
-                break;
-            }
-            ranges.next();
-        }
-        data.push_str(&text[position..end]);
-        *part = data;
-        start = end;
-    }
-}
-
-fn cursor_artifact(artifact: CursorRunTraceArtifact) -> CursorTraceArtifactDetail {
-    let byte_count = artifact.data.len();
-    let (encoding, data) = match readable_utf8(&artifact.data) {
-        Some(value) => ("utf8", value.into()),
-        // Binary wire bodies can contain unauditable credentials. Keep the
-        // event metadata but never include the opaque bytes in a diagnostic.
-        None => ("omitted", String::new()),
-    };
-    CursorTraceArtifactDetail {
-        seq: artifact.seq,
-        artifact_type: artifact.artifact_type,
-        source: artifact.source,
-        metadata: artifact.metadata,
-        created_at_ms: artifact.created_at_ms,
-        byte_count,
-        encoding,
-        data,
-    }
-}
-
-fn readable_utf8(data: &[u8]) -> Option<&str> {
-    let value = std::str::from_utf8(data).ok()?;
-    value
-        .chars()
-        .all(|character| !character.is_control() || matches!(character, '\n' | '\r' | '\t'))
-        .then_some(value)
-}
-
 async fn discover_models_from_endpoint(
     client: &reqwest::Client,
     provider_type: ProviderType,
@@ -899,11 +678,12 @@ async fn openai_models_at(
     api_key: &str,
     custom_headers: &serde_json::Value,
 ) -> Result<Vec<String>> {
+    let request_url = url.as_str().to_owned();
     let mut request = client.get(url);
     if !api_key.is_empty() {
         request = request.bearer_auth(api_key);
     }
-    let body = discovery_response(request, custom_headers).await?;
+    let body = discovery_response(request, custom_headers, api_key, &request_url).await?;
     Ok(model_ids(body.get("data").unwrap_or(&body)))
 }
 
@@ -942,7 +722,7 @@ async fn anthropic_models_at(
         if let Some(after_id) = &after_id {
             request = request.query(&[("after_id", after_id)]);
         }
-        let body = discovery_response(request, custom_headers).await?;
+        let body = discovery_response(request, custom_headers, api_key, url.as_str()).await?;
         found.extend(model_ids(body.get("data").unwrap_or(&body)));
         if body.get("has_more").and_then(serde_json::Value::as_bool) != Some(true) {
             break;
@@ -963,12 +743,26 @@ async fn anthropic_models_at(
 async fn discovery_response(
     request: reqwest::RequestBuilder,
     headers: &serde_json::Value,
+    api_key: &str,
+    request_url: &str,
 ) -> Result<serde_json::Value> {
     let request = apply_discovery_headers(request, headers)?;
-    let (response, redactor) = crate::network::send_provider_request(request).await?;
+    let redactor = crate::model::request_error_redactor(
+        api_key,
+        headers
+            .as_object()
+            .into_iter()
+            .flat_map(|fields| fields.iter())
+            .filter_map(|(name, value)| {
+                value.as_str().map(|value| (name.clone(), value.to_owned()))
+            }),
+        request_url,
+    );
+    let response = crate::network::send_provider_request(request).await?;
     let status = response.status();
     if !status.is_success() {
-        let body = crate::network::upstream_error_body(response, &redactor).await?;
+        let (raw, truncated) = crate::network::upstream_error_body(response).await?;
+        let body = redactor.redact_truncated(&raw, truncated);
         return Err(Error::Provider(format!(
             "model discovery failed ({status}): {body}"
         )));
@@ -1032,42 +826,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diagnostic_payload_keeps_event_order_and_never_exports_opaque_wire_bytes() {
-        let redactor = CredentialRedactor::new(["fixture-secret"]);
-        let mut events = [
-            LlmCallResponseChunk {
-                seq: 1,
-                received_offset_ms: 20,
-                byte_count: 15,
-                data: "first fixture-".into(),
-            },
-            LlmCallResponseChunk {
-                seq: 2,
-                received_offset_ms: 30,
-                byte_count: 11,
-                data: "secret last".into(),
-            },
-        ];
-        scrub_text_parts(events.iter_mut().map(|event| &mut event.data), &redactor);
-        assert_eq!(events[0].data, "first [redacted]");
-        assert_eq!(events[1].data, " last");
-        assert_eq!(events[1].received_offset_ms, 30);
-        assert_eq!(events[1].byte_count, 11);
-
-        let artifact = cursor_artifact(CursorRunTraceArtifact {
-            seq: 2,
-            artifact_type: "response".into(),
-            source: "test".into(),
-            metadata: serde_json::json!({}),
-            created_at_ms: 40,
-            data: b"\x00fixture-secret".to_vec(),
-        });
-        assert_eq!(artifact.encoding, "omitted");
-        assert!(artifact.data.is_empty());
-        assert_eq!(artifact.byte_count, 15);
-    }
-
-    #[test]
     fn model_discovery_rejects_userinfo_in_every_endpoint_shape() {
         for url in [
             "https://fixture-user:fixture-password@example.invalid",
@@ -1095,7 +853,7 @@ mod tests {
         let url = Url::parse(&format!("http://{}/models", socket.local_addr().unwrap())).unwrap();
         let task = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        let headers = serde_json::json!({"Private-Token":"private-header-value"});
+        let headers = serde_json::json!({"x-gateway-proof":"private-header-value"});
         let outcomes = [
             openai_models_at(&client, url.clone(), "opaque-model-key", &headers).await,
             anthropic_models_at(&client, url, "opaque-model-key", &headers).await,

@@ -9,8 +9,7 @@ use tokio_stream::StreamExt;
 
 use crate::{
     cursor::{
-        protocol::connect::{self, END_STREAM_FLAG},
-        services::observability::CursorTraceRecorder,
+        protocol::connect::END_STREAM_FLAG,
         transport::{OutputSubscription, TransportHandle, TransportRegistry},
     },
     store::OfficialCallWrite,
@@ -20,11 +19,7 @@ use crate::{
 pub async fn stream(registry: &TransportRegistry, request_id: &str) -> Result<Response<Body>> {
     let handle = registry.get_or_create(request_id).await?;
     let receiver = handle.subscribe();
-    let trace = handle.trace().cloned();
-    if let Some(trace) = &trace {
-        trace.response_started(StatusCode::OK.as_u16());
-    }
-    let body_stream = local_body_stream(receiver, handle, trace);
+    let body_stream = local_body_stream(receiver, handle);
     let mut response = Response::new(Body::from_stream(body_stream));
     *response.status_mut() = StatusCode::OK;
     response.headers_mut().insert(
@@ -43,17 +38,13 @@ pub async fn stream(registry: &TransportRegistry, request_id: &str) -> Result<Re
 fn local_body_stream(
     mut receiver: OutputSubscription,
     handle: TransportHandle,
-    trace: Option<CursorTraceRecorder>,
 ) -> impl tokio_stream::Stream<Item = std::result::Result<Bytes, Infallible>> {
     async_stream::stream! {
         let mut guard = LocalRunGuard::new(handle);
-        let mut trace = TraceStreamSink::new(trace, "byok_server");
         while let Some(chunk) = receiver.recv().await {
             let terminal = is_end_stream_frame(&chunk);
-            trace.chunk(&chunk);
             if terminal {
                 guard.complete();
-                trace.finish(end_stream_error(&chunk));
             }
             yield Ok::<Bytes, Infallible>(chunk);
             if terminal {
@@ -61,7 +52,6 @@ fn local_body_stream(
             }
         }
         guard.complete();
-        trace.finish(None);
     }
 }
 
@@ -69,18 +59,6 @@ fn is_end_stream_frame(frame: &Bytes) -> bool {
     frame
         .first()
         .is_some_and(|flags| flags & END_STREAM_FLAG != 0)
-}
-
-fn end_stream_error(frame: &Bytes) -> Option<String> {
-    connect::decode_frames(frame)
-        .ok()?
-        .into_iter()
-        .find_map(|(flags, payload)| {
-            if flags & END_STREAM_FLAG == 0 {
-                return None;
-            }
-            end_stream_payload_error(&payload)
-        })
 }
 
 fn end_stream_payload_error(payload: &[u8]) -> Option<String> {
@@ -133,14 +111,10 @@ pub async fn upstream(
     request_id: String,
     generation: u64,
     response: Response<Body>,
-    trace: Option<CursorTraceRecorder>,
 ) -> Response<Body> {
     let (parts, body) = response.into_parts();
     let http_error = (!parts.status.is_success())
         .then(|| format!("upstream returned HTTP {}", parts.status.as_u16()));
-    if let Some(trace) = &trace {
-        trace.response_started(parts.status.as_u16());
-    }
     let summary = OfficialCallSummary::new(
         registry.clone(),
         request_id.clone(),
@@ -155,7 +129,6 @@ pub async fn upstream(
     };
     let stream = async_stream::stream! {
         let _guard = guard;
-        let mut trace = TraceStreamSink::new(trace, "cursor_official");
         let mut body = body.into_data_stream();
         let mut summary = Some(summary);
         let mut pending = BytesMut::new();
@@ -186,14 +159,12 @@ pub async fn upstream(
                             }
                         }
                     }
-                    trace.chunk(&chunk);
                     yield Ok::<Bytes, axum::Error>(chunk);
                 }
                 Err(error) => {
                     if let Some(summary) = summary.take() {
                         summary.finish(http_error.clone().or_else(|| Some(error.to_string())));
                     }
-                    trace.finish(Some(error.to_string()));
                     yield Err(error);
                     return;
                 }
@@ -202,42 +173,8 @@ pub async fn upstream(
         if let Some(summary) = summary.take() {
             summary.finish(http_error);
         }
-        trace.finish(None);
     };
     Response::from_parts(parts, Body::from_stream(stream))
-}
-
-struct TraceStreamSink {
-    trace: Option<CursorTraceRecorder>,
-    source: &'static str,
-}
-
-impl TraceStreamSink {
-    fn new(trace: Option<CursorTraceRecorder>, source: &'static str) -> Self {
-        Self { trace, source }
-    }
-
-    fn chunk(&self, chunk: &Bytes) {
-        if let Some(trace) = &self.trace {
-            trace.response_chunk(self.source, chunk.clone());
-        }
-    }
-
-    fn finish(&mut self, error: Option<String>) {
-        if let Some(trace) = self.trace.take() {
-            trace.finish(error.as_deref());
-        }
-    }
-}
-
-impl Drop for TraceStreamSink {
-    fn drop(&mut self) {
-        if self.trace.is_some() {
-            self.finish(Some(
-                "response stream dropped before completion".to_string(),
-            ));
-        }
-    }
 }
 
 struct UpstreamRunGuard {
@@ -385,7 +322,6 @@ mod tests {
                 .status(StatusCode::OK)
                 .body(body)
                 .unwrap(),
-            None,
         )
         .await;
         axum::body::to_bytes(response.into_body(), 1024)
@@ -411,7 +347,6 @@ mod tests {
                 .status(StatusCode::OK)
                 .body(Body::from("xyz"))
                 .unwrap(),
-            None,
         )
         .await;
         drop(response);
@@ -442,7 +377,6 @@ mod tests {
                 .status(StatusCode::BAD_GATEWAY)
                 .body(body)
                 .unwrap(),
-            None,
         )
         .await;
         let _ = axum::body::to_bytes(response.into_body(), 1024).await;
@@ -453,5 +387,19 @@ mod tests {
             row.error_message.as_deref(),
             Some("upstream returned HTTP 502")
         );
+    }
+
+    #[tokio::test]
+    async fn official_summary_redacts_credential_patterns_in_error_text() {
+        let (_directory, store, registry) = registry().await;
+        store
+            .start_official_call("secret-error", 8, None, Some("model"), 0)
+            .await
+            .unwrap();
+        let summary = OfficialCallSummary::new(registry.clone(), "secret-error".into(), 8, None);
+        summary.finish(Some("upstream Bearer fixture-token".into()));
+        registry.flush_official_calls().await;
+        let row = official_summary(&store, "secret-error").await;
+        assert_eq!(row.error_message.as_deref(), Some("upstream [redacted]"));
     }
 }

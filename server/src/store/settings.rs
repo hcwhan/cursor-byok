@@ -41,8 +41,8 @@ impl ProxyMode {
     }
 }
 
-/// How long model call records are kept. Requests, responses and trace
-/// artifacts go with their call; conversations are never touched.
+/// How long model call records and official call summaries are kept;
+/// conversations are never touched.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetentionPolicy {

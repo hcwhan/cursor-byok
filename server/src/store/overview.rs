@@ -131,10 +131,6 @@ pub(crate) struct ErrorSample {
     count: i64,
     pub(crate) sample_call_id: String,
     pub(crate) sample_message: Option<String>,
-    #[serde(skip)]
-    pub(crate) headers_json: Option<String>,
-    #[serde(skip)]
-    pub(crate) request_url: String,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -160,7 +156,12 @@ impl Store {
                     max(COALESCE(cache_read_tokens, 0), 0) AS cache_read,
                     max(COALESCE(cache_write_tokens, 0), 0) AS cache_write,
                     max(COALESCE(output_tokens, 0), 0) AS output,
-                    total_tokens
+                    total_tokens,
+                    CASE WHEN request_type = 'anthropic'
+                        THEN input_tokens IS NOT NULL AND cache_read_tokens IS NOT NULL
+                            AND cache_write_tokens IS NOT NULL
+                        ELSE cache_read_tokens IS NOT NULL
+                    END AS ratio_known
                 FROM llm_calls c
                 WHERE created_at_ms BETWEEN ?1 AND ?2 AND model_hash IS NOT NULL
                     AND call_id NOT LIKE ?3 || '%'
@@ -168,7 +169,9 @@ impl Store {
                 SELECT model_hash, COUNT(*) AS calls_24h,
                     SUM(status = 'completed') * 1.0 / NULLIF(SUM(status != 'running'), 0)
                         AS success_rate_24h,
-                    SUM(cache_read) * 1.0 / NULLIF(SUM(fresh_input + cache_read + cache_write), 0)
+                    CASE WHEN SUM(ratio_known) = COUNT(*)
+                        THEN SUM(cache_read) * 1.0 / NULLIF(SUM(fresh_input + cache_read + cache_write), 0)
+                    END
                         AS cache_read_ratio_24h,
                     SUM(COALESCE(total_tokens, fresh_input + cache_read + cache_write + output))
                         AS total_tokens_24h
@@ -239,10 +242,8 @@ impl Store {
                 WHERE rank = 1 ORDER BY count DESC, error_kind LIMIT 8
              )
              SELECT leading.error_kind, leading.count, leading.sample_call_id,
-                leading.sample_message, r.headers_json, c.request_url
+                leading.sample_message
              FROM leading
-             JOIN llm_calls c ON c.call_id = leading.sample_call_id
-             LEFT JOIN llm_call_requests r ON r.call_id = leading.sample_call_id
              ORDER BY leading.count DESC, leading.error_kind"
         );
         activity.top_errors_24h = sqlx::query_as(&sql)
@@ -490,7 +491,6 @@ mod tests {
                 fast: false,
                 message_count: 1,
                 tool_count: 0,
-                detailed: false,
             })
             .await
             .unwrap();
@@ -904,5 +904,95 @@ mod tests {
         let overview = store.overview(None, None, None, None).await.unwrap();
         assert!(overview.metrics.costs.is_empty());
         assert_eq!(overview.metrics.unpriced_calls, 1);
+    }
+
+    #[tokio::test]
+    async fn snapshot_cache_ratio_is_unknown_until_required_components_report() {
+        let store = store().await;
+        let url = "https://api.anthropic.com/v1/messages";
+        record_call(
+            &store,
+            "anthropic-partial",
+            ProviderType::Anthropic,
+            url,
+            "model",
+            Usage {
+                input_tokens: Some(1_000),
+                cache_read_tokens: Some(100),
+                output_tokens: Some(50),
+                ..Default::default()
+            },
+        )
+        .await;
+        record_call(
+            &store,
+            "openai-partial",
+            ProviderType::OpenAiChat,
+            url,
+            "model",
+            Usage {
+                input_tokens: Some(1_000),
+                output_tokens: Some(50),
+                ..Default::default()
+            },
+        )
+        .await;
+        record_call(
+            &store,
+            "anthropic-complete",
+            ProviderType::Anthropic,
+            url,
+            "model",
+            Usage {
+                input_tokens: Some(1_000),
+                cache_read_tokens: Some(100),
+                cache_write_tokens: Some(0),
+                output_tokens: Some(50),
+                ..Default::default()
+            },
+        )
+        .await;
+        record_call(
+            &store,
+            "openai-complete",
+            ProviderType::OpenAiChat,
+            url,
+            "model",
+            Usage {
+                input_tokens: Some(1_000),
+                cache_read_tokens: Some(100),
+                output_tokens: Some(50),
+                ..Default::default()
+            },
+        )
+        .await;
+        let mut tx = store.pool().begin().await.unwrap();
+        let window = Store::snapshot_provider_window(&mut tx, crate::store::now_ms())
+            .await
+            .unwrap();
+        assert_eq!(
+            window
+                .get("hash-anthropic-partial")
+                .unwrap()
+                .cache_read_ratio_24h,
+            None
+        );
+        assert_eq!(
+            window
+                .get("hash-openai-partial")
+                .unwrap()
+                .cache_read_ratio_24h,
+            None
+        );
+        assert!(window
+            .get("hash-anthropic-complete")
+            .unwrap()
+            .cache_read_ratio_24h
+            .is_some());
+        assert!(window
+            .get("hash-openai-complete")
+            .unwrap()
+            .cache_read_ratio_24h
+            .is_some());
     }
 }

@@ -6,7 +6,6 @@ export type AppSnapshot = {
   models: Model[];
   calls: LlmCall[];
   overview: Overview;
-  detailed: boolean;
   ports: PortSettings;
   modelPrices: ModelPriceEntry[];
   busy: boolean;
@@ -43,7 +42,6 @@ let snapshot: AppSnapshot = {
     granularity: "day",
     series: [],
   },
-  detailed: false,
   ports: { proxy_port: 0, service_port: 0 },
   modelPrices: [],
   busy: false,
@@ -79,16 +77,15 @@ export const appStore = {
   async refresh() {
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, modelPrices, cursorHarness] = await Promise.all([
+      const [models, calls, overview, ports, modelPrices, cursorHarness] = await Promise.all([
         api.models(),
         api.calls(),
         api.overview(),
-        api.observability(),
         api.ports(),
         api.modelPrices(),
         api.cursorHarness(),
       ]);
-      update({ models, calls, overview, detailed: settings.detailed, ports, modelPrices, cursorHarness });
+      update({ models, calls, overview, ports, modelPrices, cursorHarness });
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
     } finally {
@@ -201,9 +198,6 @@ export const appStore = {
     }
   },
 
-  async updateDetailed(detailed: boolean) {
-    await perform(async () => update(await api.setObservability(detailed)));
-  },
   async updatePorts(ports: PortSettings) {
     try {
       update({ error: null });
