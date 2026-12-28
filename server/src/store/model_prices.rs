@@ -236,16 +236,6 @@ mod tests {
     use super::*;
     use crate::model::{NewLlmCall, ProviderType};
 
-    async fn store() -> Store {
-        let directory = tempfile::tempdir().unwrap();
-        Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap()
-    }
-
     async fn record_call(store: &Store, call_id: &str, provider_url: &str, model_id: &str) {
         store
             .start_llm_call(&NewLlmCall {
@@ -271,7 +261,7 @@ mod tests {
 
     #[tokio::test]
     async fn price_entries_list_unpriced_models_newest_first() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(
             &store,
             "a",
@@ -300,7 +290,7 @@ mod tests {
 
     #[tokio::test]
     async fn price_upsert_and_clear_round_trips() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(
             &store,
             "a",
@@ -375,7 +365,7 @@ mod tests {
 
     #[tokio::test]
     async fn default_prices_fill_only_known_models_and_follow_published_changes() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(&store, "a", URL, "known").await;
         record_call(&store, "b", URL, "unknown").await;
         let offer = |input: f64| move |id: &str| (id == "known").then(|| default_price(input));
@@ -407,7 +397,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_users_price_survives_a_refill_and_clearing_it_restores_the_default() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(&store, "a", URL, "known").await;
         let fill = || store.fill_default_prices(|_| Some(default_price(2.0)));
         fill().await.unwrap();
@@ -427,7 +417,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unchanged_default_price_is_not_rewritten() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(&store, "a", URL, "known").await;
         let fill = || store.fill_default_prices(|_| Some(default_price(2.0)));
         fill().await.unwrap();
@@ -441,7 +431,7 @@ mod tests {
 
     #[tokio::test]
     async fn price_validation_names_the_field_and_constraint() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let error = store
             .set_model_price("https://a", "m", -1.0, 1.0, None, None, "USD")
             .await
@@ -467,7 +457,7 @@ mod tests {
 
     #[tokio::test]
     async fn channel_name_prefers_group_name_then_host() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(
             &store,
             "m",

@@ -456,16 +456,6 @@ mod tests {
     use super::*;
     use crate::model::{NewLlmCall, ProviderType, Usage};
 
-    async fn store() -> Store {
-        let directory = tempfile::tempdir().unwrap();
-        Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap()
-    }
-
     async fn record_call(
         store: &Store,
         call_id: &str,
@@ -508,7 +498,7 @@ mod tests {
 
     #[tokio::test]
     async fn overview_cost_sums_per_currency_and_counts_unpriced_calls() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(
             &store,
             "usd",
@@ -621,7 +611,7 @@ mod tests {
 
     #[tokio::test]
     async fn optional_time_bounds_keep_the_inclusive_start_and_exclusive_end() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         for (id, time, input) in [("early", 10, 1), ("middle", 20, 2), ("late", 30, 4)] {
             record_call(
                 &store,
@@ -659,7 +649,7 @@ mod tests {
 
     #[tokio::test]
     async fn narrow_time_window_seeks_the_created_index_instead_of_scanning_calls() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let filter = CallFilter {
             start: Some(20),
             end: Some(30),
@@ -766,7 +756,7 @@ mod tests {
 
     #[tokio::test]
     async fn each_bucket_reports_calls_failures_latency_speed_and_cost() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let url = "https://api.openai.com/v1/chat/completions";
         // Aligned to an hour so the two buckets below are exact.
         let start = 472_222 * HOUR_MS;
@@ -828,7 +818,7 @@ mod tests {
 
     #[tokio::test]
     async fn latency_and_speed_are_absent_without_timed_calls() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(
             &store,
             "running",
@@ -848,7 +838,7 @@ mod tests {
     /// cache hit rate and token totals of the model it tested.
     #[tokio::test]
     async fn model_connectivity_tests_stay_out_of_the_overview() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let url = "https://api.anthropic.com/v1/messages";
         let usage = Usage {
             input_tokens: Some(100),
@@ -891,7 +881,7 @@ mod tests {
 
     #[tokio::test]
     async fn overview_cost_is_empty_without_prices() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         record_call(
             &store,
             "a",
@@ -908,7 +898,7 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_cache_ratio_is_unknown_until_required_components_report() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let url = "https://api.anthropic.com/v1/messages";
         record_call(
             &store,

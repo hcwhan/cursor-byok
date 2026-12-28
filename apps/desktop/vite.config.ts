@@ -1,4 +1,3 @@
-import { codeInspectorPlugin } from "code-inspector-plugin";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { staticI18nPlugin } from "./plugins/static-i18n-plugin.ts";
@@ -26,7 +25,7 @@ export default defineConfig(async ({ command }) => ({
   plugins: [
     staticI18nPlugin(),
     ...(command === "serve"
-      ? [codeInspectorPlugin({
+      ? [(await import("code-inspector-plugin")).codeInspectorPlugin({
           bundler: "vite",
           editor: "cursor",
           hotKeys: ["ctrlKey"],

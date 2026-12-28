@@ -100,27 +100,6 @@ mod tests {
 
     use super::*;
 
-    async fn store() -> Store {
-        let directory = tempfile::tempdir().unwrap();
-        Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap()
-    }
-
-    async fn persisted_store() -> (tempfile::TempDir, Store) {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::connect(&format!(
-            "sqlite://{}",
-            directory.path().join("test.db").display()
-        ))
-        .await
-        .unwrap();
-        (directory, store)
-    }
-
     fn user(id: &str, text: &str) -> CanonicalMessage {
         CanonicalMessage::text(id, Role::User, Origin::User, text)
     }
@@ -139,7 +118,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_retry_after_the_attempt_committed_keeps_the_original_anchor() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         let root = store.ensure_conversation(&conversation).await.unwrap();
         let first = store
@@ -177,7 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stale_head_checkpoint_is_rebuilt_before_anchoring_input() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         let root = store.ensure_conversation(&conversation).await.unwrap();
         assert!(!store.history_pruned(&conversation).await.unwrap());
@@ -209,7 +188,7 @@ mod tests {
 
     #[tokio::test]
     async fn importing_history_clears_the_pruned_history_marker() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         let root = store.ensure_conversation(&conversation).await.unwrap();
         sqlx::query("DELETE FROM conversation_checkpoints WHERE checkpoint_id = ?")
@@ -230,7 +209,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_dangling_head_pointer_with_surviving_checkpoints_is_reported() {
-        let (_directory, store) = persisted_store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         let root = store.ensure_conversation(&conversation).await.unwrap();
         sqlx::query(
@@ -270,7 +249,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_anchor_on_another_branch_rebinds_instead_of_rewinding() {
-        let store = store().await;
+        let (_directory, store) = crate::store::testing::temp_store().await;
         let conversation = ConversationId::new("conversation");
         let root = store.ensure_conversation(&conversation).await.unwrap();
         let first = store

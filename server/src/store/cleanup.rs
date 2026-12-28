@@ -365,13 +365,14 @@ fn cleanup_paths_with(
 }
 
 fn browser_host_data_paths(data_dir: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = BROWSER_CONNECTION_FILES
+    let paths = BROWSER_CONNECTION_FILES
         .iter()
-        .map(|file| data_dir.join(*file))
-        .collect();
+        .map(|file| data_dir.join(*file));
     #[cfg(windows)]
-    paths.push(data_dir.join(format!("{BROWSER_HOST_NAME}.json")));
-    paths
+    let paths = paths.chain(std::iter::once(
+        data_dir.join(format!("{BROWSER_HOST_NAME}.json")),
+    ));
+    paths.collect()
 }
 
 #[cfg(any(not(windows), test))]
