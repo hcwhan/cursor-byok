@@ -459,7 +459,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 77,
+          "line": 76,
           "column": 67
         }
       ]
@@ -728,18 +728,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 147,
           "column": 124
-        }
-      ]
-    },
-    "168c9f1767e93a84": {
-      "source": "演示模式不访问其他管理服务",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/router.ts",
-          "line": 20,
-          "column": 39
         }
       ]
     },
@@ -1048,7 +1036,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 73,
+          "line": 72,
           "column": 66
         },
         {
@@ -1160,7 +1148,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 72,
+          "line": 71,
           "column": 66
         },
         {
@@ -2211,16 +2199,6 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "demo/api.ts",
-          "line": 319,
-          "column": 120
-        },
-        {
-          "file": "demo/api.ts",
-          "line": 320,
-          "column": 119
-        },
-        {
           "file": "shared/ui/Table.tsx",
           "line": 15,
           "column": 50
@@ -2273,7 +2251,7 @@
         },
         {
           "file": "features/calls/tokenParts.ts",
-          "line": 58,
+          "line": 86,
           "column": 48
         }
       ]
@@ -2405,7 +2383,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 99,
+          "line": 98,
           "column": 13
         }
       ]
@@ -2602,18 +2580,6 @@
         }
       ]
     },
-    "55667b0a7cd0ac9f": {
-      "source": "清理全部统计数据需要明确范围",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "demo/api.ts",
-          "line": 357,
-          "column": 77
-        }
-      ]
-    },
     "56432ba297009bdc": {
       "source": "请先初始化 CA",
       "kind": "text",
@@ -2756,7 +2722,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 70,
+          "line": 69,
           "column": 16
         }
       ]
@@ -3545,7 +3511,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 80,
+          "line": 79,
           "column": 66
         },
         {
@@ -3831,7 +3797,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 104,
+          "line": 103,
           "column": 90
         },
         {
@@ -3858,7 +3824,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 69,
+          "line": 68,
           "column": 16
         }
       ]
@@ -4506,18 +4472,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "demo/api.ts",
-          "line": 300,
-          "column": 32
-        },
-        {
-          "file": "demo/api.ts",
-          "line": 303,
-          "column": 77
-        },
-        {
           "file": "features/calls/CallList.tsx",
-          "line": 61,
+          "line": 60,
           "column": 77
         }
       ]
@@ -4842,7 +4798,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 100,
+          "line": 99,
           "column": 13
         }
       ]
@@ -4859,7 +4815,7 @@
         },
         {
           "file": "features/calls/tokenParts.ts",
-          "line": 57,
+          "line": 85,
           "column": 66
         }
       ]
@@ -5379,7 +5335,7 @@
         },
         {
           "file": "features/calls/tokenParts.ts",
-          "line": 58,
+          "line": 86,
           "column": 37
         }
       ]
@@ -5638,7 +5594,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 71,
+          "line": 70,
           "column": 16
         },
         {
@@ -5660,7 +5616,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 103,
+          "line": 102,
           "column": 92
         },
         {
@@ -6251,7 +6207,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 75,
+          "line": 74,
           "column": 67
         }
       ]
@@ -6335,7 +6291,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 79,
+          "line": 78,
           "column": 42
         },
         {
@@ -6611,7 +6567,7 @@
         },
         {
           "file": "features/calls/CallList.tsx",
-          "line": 76,
+          "line": 75,
           "column": 42
         },
         {
@@ -6880,7 +6836,7 @@
       "refs": [
         {
           "file": "shared/ui/JsonEditor.tsx",
-          "line": 197,
+          "line": 199,
           "column": 79
         }
       ]
@@ -7028,7 +6984,7 @@
       "refs": [
         {
           "file": "features/calls/CallList.tsx",
-          "line": 74,
+          "line": 73,
           "column": 66
         },
         {
