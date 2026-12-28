@@ -216,15 +216,57 @@ impl Store {
 
     async fn cleanup_retired_call_history(&self) -> Result<(u64, u64)> {
         let (predicate, args) = retired_call_predicate();
+        let (channel_predicate, channel_args) = retired_channel_predicate();
         let mut session = self.write_session().await?;
         let mut tx = session.begin().await?;
-        let prices_removed =
+        let mut prices_removed =
             sqlx::query("DELETE FROM model_prices WHERE substr(provider_url, 1, length(?)) = ?")
                 .bind(PLUGIN_URL_PREFIX)
                 .bind(PLUGIN_URL_PREFIX)
                 .execute(&mut *tx)
                 .await?
                 .rows_affected();
+        // ACP and Pi use channel URLs no manual provider shares. Magpie records
+        // ordinary HTTP URLs, so a Magpie price is removed only when its target
+        // has no surviving call; a target still used by a manual model keeps its
+        // saved price.
+        for url in RETIRED_PROVIDER_URLS {
+            prices_removed += sqlx::query("DELETE FROM model_prices WHERE provider_url = ?")
+                .bind(*url)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        }
+        let candidates_sql = format!(
+            "SELECT DISTINCT provider_url, model_id FROM llm_calls WHERE {channel_predicate}"
+        );
+        let mut candidates_query = sqlx::query_as::<_, (String, String)>(&candidates_sql);
+        for arg in &channel_args {
+            candidates_query = candidates_query.bind(arg);
+        }
+        let candidates = candidates_query.fetch_all(&mut *tx).await?;
+        for (provider_url, model_id) in candidates {
+            let retained_sql = format!(
+                "SELECT EXISTS(SELECT 1 FROM llm_calls
+                 WHERE provider_url = ? AND model_id = ? AND NOT {channel_predicate})"
+            );
+            let mut retained_query = sqlx::query_scalar::<_, bool>(&retained_sql)
+                .bind(&provider_url)
+                .bind(&model_id);
+            for arg in &channel_args {
+                retained_query = retained_query.bind(arg);
+            }
+            if retained_query.fetch_one(&mut *tx).await? {
+                continue;
+            }
+            prices_removed +=
+                sqlx::query("DELETE FROM model_prices WHERE provider_url = ? AND model_id = ?")
+                    .bind(&provider_url)
+                    .bind(&model_id)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+        }
         let sql = format!("DELETE FROM llm_calls WHERE {predicate}");
         let mut delete_calls = sqlx::query(&sql);
         for arg in &args {
@@ -237,7 +279,7 @@ impl Store {
     }
 }
 
-fn retired_call_predicate() -> (String, Vec<String>) {
+fn retired_channel_clauses() -> (Vec<&'static str>, Vec<String>) {
     let mut clauses = Vec::new();
     let mut args = Vec::new();
     for prefix in RETIRED_MODEL_PREFIXES {
@@ -248,13 +290,23 @@ fn retired_call_predicate() -> (String, Vec<String>) {
         clauses.push("provider_url = ?");
         args.push((*url).to_owned());
     }
+    clauses.push("provider_type = 'acp'");
+    clauses.push("request_type = 'acp'");
+    (clauses, args)
+}
+
+fn retired_channel_predicate() -> (String, Vec<String>) {
+    let (clauses, args) = retired_channel_clauses();
+    (format!("({})", clauses.join(" OR ")), args)
+}
+
+fn retired_call_predicate() -> (String, Vec<String>) {
+    let (mut clauses, mut args) = retired_channel_clauses();
     for prefix in RETIRED_CALL_RUN_PREFIXES {
         clauses.push("substr(run_id, 1, length(?)) = ?");
         args.push((*prefix).to_owned());
         args.push((*prefix).to_owned());
     }
-    clauses.push("provider_type = 'acp'");
-    clauses.push("request_type = 'acp'");
     clauses.push("provider_type = 'plugin'");
     clauses.push("request_type = 'plugin'");
     for (clause, prefix) in [
@@ -1881,6 +1933,113 @@ mod tests {
         assert_eq!(report.external_items_removed, 2);
         assert_eq!(report.failures, 1);
         assert!(report.changed());
+    }
+
+    #[tokio::test]
+    async fn retired_channel_price_rows_are_removed_for_orphaned_targets_while_shared_targets_survive(
+    ) {
+        let (_database, store) = crate::store::testing::temp_store().await;
+        let mut magpie_only = call(
+            "magpie-only",
+            "magpie-AAAA",
+            "http://127.0.0.1:3425/v1/chat/completions",
+        );
+        magpie_only.model_id = "local-only".into();
+        let mut acp_only = call("acp-only", "acp-BBBB", "acp://antigravity");
+        acp_only.model_id = "gemini-only".into();
+        let mut pi_only = call("pi-only", "pi-CCCC", "pi://google-ai-ultra");
+        pi_only.model_id = "ultra-only".into();
+        let mut magpie_shared = call(
+            "magpie-shared",
+            "magpie-DDDD",
+            "https://api.example.com/v1/chat/completions",
+        );
+        magpie_shared.model_id = "shared-model".into();
+        let mut manual_shared = call(
+            "manual-shared",
+            "byok-manual",
+            "https://api.example.com/v1/chat/completions",
+        );
+        manual_shared.model_id = "shared-model".into();
+        for record in [
+            &magpie_only,
+            &acp_only,
+            &pi_only,
+            &magpie_shared,
+            &manual_shared,
+        ] {
+            store.start_llm_call(record).await.unwrap();
+        }
+        for (provider_url, model_id, source) in [
+            (
+                magpie_only.provider_url.as_str(),
+                "local-only",
+                Some("models.dev"),
+            ),
+            ("acp://antigravity", "gemini-only", None),
+            ("pi://google-ai-ultra", "ultra-only", None),
+            ("acp://antigravity", "acp-orphan-priced", None),
+            (
+                "pi://google-ai-ultra",
+                "pi-orphan-priced",
+                Some("models.dev"),
+            ),
+            (manual_shared.provider_url.as_str(), "shared-model", None),
+            ("https://manual.example/v1", "manual-other", None),
+            (
+                "http://127.0.0.1:3425/v1/chat/completions",
+                "unattributable-orphan",
+                None,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO model_prices(
+                    provider_url, model_id, input_per_million, output_per_million,
+                    currency, updated_at_ms, source)
+                 VALUES (?, ?, 1.0, 2.0, 'USD', 0, ?)",
+            )
+            .bind(provider_url)
+            .bind(model_id)
+            .bind(source)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        }
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let first = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(
+            first,
+            CleanupReport {
+                calls_removed: 4,
+                prices_removed: 5,
+                ..Default::default()
+            }
+        );
+        assert_eq!(calls_after(&store).await, ["manual-shared"]);
+        assert_eq!(
+            price_rows(&store).await,
+            [
+                (
+                    "http://127.0.0.1:3425/v1/chat/completions".to_owned(),
+                    "unattributable-orphan".to_owned(),
+                ),
+                (
+                    "https://api.example.com/v1/chat/completions".to_owned(),
+                    "shared-model".to_owned(),
+                ),
+                (
+                    "https://manual.example/v1".to_owned(),
+                    "manual-other".to_owned()
+                ),
+            ]
+        );
+        let retry = store
+            .cleanup_retired_state(data_dir.path(), |_| (0, 0))
+            .await;
+        assert_eq!(retry, CleanupReport::default());
     }
 
     #[tokio::test]
