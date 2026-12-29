@@ -1,10 +1,10 @@
 [workspace]
 members = [
-    "server",
     "apps/desktop/src-tauri",
+    "apps/remote-proxy",
     "crates/proxy-tunnel",
     "crates/test-support",
-    "apps/remote-proxy",
+    "server",
 ]
 resolver = "2"
 

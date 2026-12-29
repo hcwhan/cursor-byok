@@ -89,8 +89,8 @@
 |---|---|
 | 供应商历史、提示词、检查点、压缩 | `cursor-prefix-stability` |
 | Schema、迁移与存储查询 | `database-schema` |
+| 浮层 | `floating-ui` |
 | React/Tauri 桌面前端 | `frontend` |
 | 本地化 | `i18n` |
-| 浮层 | `floating-ui` |
 | 模型下拉框 | `model-selection` |
 | 发布 | `release` |
