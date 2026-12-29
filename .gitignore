@@ -1,32 +1,15 @@
-claude-server.tar
-.DS_Store
-dist
-.task
-/local-docs/
-/bin/
-logs/
-cursor-server.db
-cursor-server.db-shm
-cursor-server.db-wal
-gen/
-logs.zip
-frontend/bindings
-dist
-node_modules
-*.tsbuildinfo
-cursor-server.tar
-/target/
-/server/target/
+
+# 桌面端前端 Node.js 依赖目录
+/apps/desktop/node_modules/
+# 桌面端前端构建产物
+/apps/desktop/dist/
+# Tauri 桌面壳生成文件
 /apps/desktop/src-tauri/gen/
-/server/*.db
-/server/*.db-shm
-/server/*.db-wal
-server-node/cursor.tar
-server-go/cursor.tar
-server-go/log/
-.cursor-app-formatted/
-proto/extensions-cursor-app/
-cursor-tab-server/cursor-tab-server-linux-amd64.tar
-/scripts/cursor-proto/proto/*
-!/scripts/cursor-proto/proto/agent_v1.proto
-!/scripts/cursor-proto/proto/aiserver_v1.proto
+# 桌面端 TypeScript 增量构建信息
+/apps/desktop/tsconfig.*.tsbuildinfo
+
+# 协议提取器生成的 Go 代码
+/support/cursor-protocol-extractor/gen/
+
+# Rust workspace 构建产物
+/target/
