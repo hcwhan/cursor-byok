@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn persisted_state_round_trips_through_json() {
-        let directory = test_temp::TestTempDir::new("window-state");
+        let directory = test_support::TestTempDir::new("window-state");
         let path = directory.path().join("window-state.json");
         let state = PersistedWindowState {
             width: 1200,
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn missing_and_unreadable_state_files_read_as_none() {
-        let directory = test_temp::TestTempDir::new("window-state");
+        let directory = test_support::TestTempDir::new("window-state");
         let missing = directory.path().join("missing.json");
         assert_eq!(load_persisted(&missing), None);
 

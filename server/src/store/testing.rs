@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-pub use test_temp::TestTempDir;
+pub use test_support::TestTempDir;
 
 #[cfg(test)]
 use super::Store;

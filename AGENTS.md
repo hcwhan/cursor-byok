@@ -38,7 +38,8 @@
 │   ├── desktop/            React 控制台与 Tauri 桌面壳
 │   └── remote-proxy/       远程工作区 HTTP 代理
 ├── crates/                 共享 Rust 库
-│   └── proxy-tunnel/       推理代理的直连 QUIC 隧道
+│   ├── proxy-tunnel/       推理代理的直连 QUIC 隧道
+│   └── test-support/       测试共用的 Rust 辅助库
 ├── server/                 Cursor 后端、供应商、管理 API 与 SQLite 存储
 ├── protocols/cursor/       源 protobuf 定义
 ├── support/                协议工具与基准测试
@@ -47,12 +48,6 @@
 ├── .agents/skills/         各领域贡献者说明
 └── .github/                CI、发布工作流与仓库门禁
 ```
-
-## 临时目录
-
-- 项目代码在系统临时目录（`%TEMP%`、`/tmp` 等）中创建的文件或目录，统一放在 `<temp>/cursor-byok/<组件>/` 下，不得直接散落在系统临时目录根下。
-- 测试统一使用 `test` 组件，即 `<temp>/cursor-byok/test/`；benchmark、协议提取器等非测试用途使用各自的组件名（如 `bench`、`extractor`）。
-- 临时目录或文件必须由创建方负责清理；测试在结束时通过 `t.after` 或夹具 `Drop` 等机制删除，不能只依赖人工清理。共享辅助位于 `crates/test-temp` 与 `.github/scripts/test-temp.mjs`。
 
 ## 开发与验证
 
@@ -66,10 +61,10 @@
 
 - **[仓库门禁](.github/scripts/)**：检查模块头注释、SQL 投影、迁移、依赖、工具资源、版本与文档。
 - **[CI](.github/workflows/ci.yml)**：还检查各平台构建与 lint、生成的 locale 文件以及依赖安全通告。
-
 - **行为变更**：先写以用户可见规则命名的失败测试，再修复并与测试一起交付；适用时覆盖缺失依赖、部分失败、并发与重启恢复。
 - **存储变更**：在真实数据库副本上测量改动前后的行数和文件大小。
 - **不相关的失败**：单独报告，不顺带修复。
+- **测试辅助**：Rust 测试共用 `crates/test-support`，提供自清理临时目录夹具 `TestTempDir`；Node 脚本测试共用 `.github/scripts/test-support.mjs`。
 
 ## 代码与沟通
 
@@ -78,6 +73,13 @@
 - 前端文案使用 `t()`，并以中文源字面量作为文案。在同一次变更中生成源 locale，并更新英文与葡萄牙文。
 - 先用用户的表述给出结论。用带注释的目录树与数据流图解释架构：区分当前方案与提议方案，列出被移动、合并、拆分、删除的模块，并展示输入、归属、循环、持久化、输出与扩展点。
 - 解释状态与并发在事前、事中、事后的表现，包括恢复（resume）与新建生命周期之间的区别。讨论代码规模时，实测当前代码，标明估算值，并说明统计是否包含测试、生成代码与空行。
+
+## 临时目录
+
+- 项目代码在系统临时目录（`%TEMP%`、`/tmp` 等）中创建的文件或目录，统一放在 `<temp>/cursor-byok/<组件>/` 下，不得直接散落在系统临时目录根下。
+- 测试统一使用 `test` 组件，即 `<temp>/cursor-byok/test/`；benchmark、协议提取器等非测试用途使用各自的组件名（如 `bench`、`extractor`）。
+- 临时目录或文件必须由创建方负责清理；测试在结束时通过 `t.after` 或夹具 `Drop` 等机制删除，不能只依赖人工清理。
+- 后续测试共用的夹具和工具都提取到 `crates/test-support`。
 
 ## 领域技能
 

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { checkDocs } from './docs-check.mjs';
-import { testWorkspace } from './test-temp.mjs';
+import { testWorkspace } from './test-support.mjs';
 
 const map = [
   '## 仓库结构', '```text', '.', '├── .agents/skills/  Area policies',

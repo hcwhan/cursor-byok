@@ -1,6 +1,6 @@
-# Provides self-cleaning temporary directories for Cursor BYOK tests.
+# Provides shared support utilities for Cursor BYOK tests.
 [package]
-name = "test-temp"
+name = "test-support"
 version = "0.1.0"
 edition = "2021"
 publish = false

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { lintDependencies, lintRepository } from './repo-lint.mjs';
-import { testWorkspace } from './test-temp.mjs';
+import { testWorkspace } from './test-support.mjs';
 
 function workspace(t, changes = {}) {
   const root = testWorkspace(t, 'repo-gate-');

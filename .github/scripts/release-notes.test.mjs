@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { releaseNotes } from "./release-notes.mjs";
-import { testWorkspace } from "./test-temp.mjs";
+import { testWorkspace } from "./test-support.mjs";
 
 async function withNotes(t, content) {
   const root = testWorkspace(t, "release-notes-");

@@ -1262,7 +1262,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-single-instance",
- "test-temp",
+ "test-support",
  "tokio",
  "tokio-util",
  "tracing",
@@ -1311,7 +1311,7 @@ dependencies = [
  "sysinfo",
  "system-configuration 0.7.0",
  "tempfile",
- "test-temp",
+ "test-support",
  "thiserror 2.0.20",
  "time",
  "tokio",
@@ -7389,7 +7389,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "test-temp"
+name = "test-support"
 version = "0.1.0"
 dependencies = [
  "tempfile",
