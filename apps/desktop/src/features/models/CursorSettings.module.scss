@@ -71,59 +71,6 @@
   }
 }
 
-.extensionBanner {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 10px 12px;
-  border: 1px solid var(--vscode-sideBar-border);
-  border-radius: var(--oa-overlay-radius);
-  strong {
-    font-size: type.$font-size-base;
-  }
-  > span {
-    color: var(--vscode-descriptionForeground);
-    font-size: type.$font-size-xs;
-  }
-}
-
-.extensionActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.extensionDismiss {
-  height: 25px;
-  padding: 0 8px;
-  color: var(--vscode-descriptionForeground);
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-
-  &:hover:not(:disabled) {
-    color: var(--vscode-foreground);
-    background: var(--vscode-list-hoverBackground);
-  }
-}
-
-.extensionError {
-  color: var(--vscode-errorForeground);
-}
-
-.extensionHint {
-  color: var(--vscode-descriptionForeground);
-}
-
-.extensionStatus {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--vscode-descriptionForeground);
-  font-size: type.$font-size-xs;
-}
-
 .editor {
   display: flex;
   flex-direction: column;

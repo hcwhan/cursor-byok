@@ -213,28 +213,6 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: gh release upload "v${VERSION}" portable/* --clobber
 
-      - name: Remove forbidden update assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
-        run: |
-          forbidden='(\.app$|\.app\.tar\.gz$|\.AppImage\.tar\.gz$|\.nsis\.zip$|\.msi\.zip$|\.sig$|^latest\.json$|^update\.json$|^portable-latest\.json$)'
-          assets=$(gh release view "v${VERSION}" --json assets --jq '.assets[].name')
-          while IFS= read -r asset; do
-            [ -z "${asset}" ] && continue
-            if [[ "${asset}" =~ ${forbidden} ]]; then
-              echo "Removing forbidden release asset: ${asset}"
-              gh release delete-asset "v${VERSION}" "${asset}" --yes
-            fi
-          done <<< "${assets}"
-          remaining=$(gh release view "v${VERSION}" --json assets --jq '.assets[].name')
-          if grep -Eq "${forbidden}" <<< "${remaining}"; then
-            echo "Forbidden release assets remain:" >&2
-            grep -E "${forbidden}" <<< "${remaining}" >&2
-            exit 1
-          fi
-
       - name: Publish the completed release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

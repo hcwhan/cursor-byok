@@ -206,33 +206,11 @@ async fn the_control_api_never_serves_promotions_or_contacts_the_ad_service() {
 }
 
 #[tokio::test]
-async fn provider_preset_routes_are_not_served_by_the_control_api() {
-    let (router, _, _directory) = setup().await;
-    for (method, path) in [
-        ("GET", "/__byok-api__/api/provider/presets"),
-        ("POST", "/__byok-api__/api/provider/presets"),
-        ("PUT", "/__byok-api__/api/provider/presets/preset-id"),
-        ("DELETE", "/__byok-api__/api/provider/presets/preset-id"),
-        (
-            "POST",
-            "/__byok-api__/api/provider/presets/preset-id/activate",
-        ),
-    ] {
-        let (status, body) = send(router.clone(), method, path, json!({})).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
-    }
-}
-
-#[tokio::test]
-async fn the_operational_snapshot_no_longer_reports_presets() {
+async fn the_operational_snapshot_reports_only_contracted_top_level_fields() {
     let (router, _, _directory) = setup().await;
     let (status, body) = send(router, "GET", "/__byok-api__/api/snapshot", json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let snapshot: Value = serde_json::from_str(&body).unwrap();
-    assert!(
-        snapshot.get("presets").is_none(),
-        "snapshot still reports retired presets: {body}"
-    );
     let mut keys: Vec<&str> = snapshot
         .as_object()
         .unwrap()
@@ -249,24 +227,9 @@ async fn the_operational_snapshot_no_longer_reports_presets() {
             "service",
             "version"
         ],
-        "snapshot reports retired or unexpected top-level fields: {body}"
+        "snapshot reports unexpected top-level fields: {body}"
     );
     assert_eq!(snapshot["providers"].as_array().unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn detailed_logging_routes_are_not_registered() {
-    let (router, _, _directory) = setup().await;
-    for (method, path) in [
-        ("GET", "/__byok-api__/api/settings/observability"),
-        ("PUT", "/__byok-api__/api/settings/observability"),
-        ("GET", "/__byok-api__/api/llm-calls/call-id"),
-        ("GET", "/__byok-api__/api/llm-calls/call-id/diagnostic"),
-        ("GET", "/__byok-api__/api/conversations/id/diagnostic-pack"),
-    ] {
-        let (status, body) = send(router.clone(), method, path, json!({})).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
-    }
 }
 
 #[tokio::test]

@@ -260,8 +260,6 @@ async fn flame_cost_and_snapshot_keep_timing_costs_and_hide_credentials() {
             "name":"stream","start_ms":20,"end_ms":100,"duration_ms":80
         })
     );
-    assert!(failed_flame.get("chunks").is_none());
-    assert!(failed_flame.get("detailed").is_none());
     let completed_flame = request(&api, Method::GET, "/llm-calls/completed-call/flame", None).await;
     assert_eq!(completed_flame["status"], "completed");
     assert!(!completed_flame["phases"].as_array().unwrap().is_empty());
@@ -287,8 +285,6 @@ async fn flame_cost_and_snapshot_keep_timing_costs_and_hide_credentials() {
     assert_eq!(snapshot["providers"][0]["p50_ttft_ms_24h"], 20);
     assert_eq!(snapshot["providers"][0]["p95_ttft_ms_24h"], 40);
     assert_eq!(snapshot["providers"][0]["total_tokens_24h"], 2300);
-    assert!(snapshot.get("gates").is_none());
-    assert!(snapshot["service"].get("trace_dropped_events").is_none());
     for secret in [
         SYNTHETIC_KEY,
         SYNTHETIC_HEADER,

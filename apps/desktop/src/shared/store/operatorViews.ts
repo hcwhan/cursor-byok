@@ -15,8 +15,3 @@ export function refreshOperatorViews() {
 export function useOperatorRevision() {
   return useSyncExternalStore(subscribe, () => revision);
 }
-export async function publishOperatorChange<T>(request: Promise<T>): Promise<T> {
-  const value = await request;
-  refreshOperatorViews();
-  return value;
-}

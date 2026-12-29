@@ -182,14 +182,6 @@ export const appStore = {
     }
   },
 
-  async refreshCalls() {
-    try {
-      update({ calls: await api.calls() });
-    } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
-    }
-  },
-
   async refreshModelPrices() {
     try {
       update({ modelPrices: await api.modelPrices() });
