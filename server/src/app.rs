@@ -1,5 +1,5 @@
 //! Assembles server dependencies and starts the application services.
-use std::{future::IntoFuture, net::SocketAddr, path::Path, time::Duration};
+use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -15,7 +15,7 @@ use crate::{
     local_app::CursorHarness,
     provider::ProviderRouter,
     search::WebCache,
-    store::{cleanup_retired_external_state, RetiredExternalCleanup, Store},
+    store::Store,
     Result,
 };
 
@@ -36,12 +36,16 @@ impl App {
             ));
         }
         let data_dir = crate::config::managed_data_dir()?;
-        let store = open_startup_store(
-            &config.database_url,
-            &data_dir,
-            cleanup_retired_external_state,
-        )
-        .await?;
+        let store = Store::connect(&config.database_url).await?;
+        let (runs, calls, official_calls) = store.recover_interrupted_runs().await?;
+        if runs != 0 || calls != 0 || official_calls != 0 {
+            tracing::info!(
+                runs,
+                calls,
+                official_calls,
+                "recovered interrupted work from the previous server"
+            );
+        }
         // Best-effort maintenance: dead checkpoint lineages and aged wire blobs
         // are what make the database grow without bound. Startup alone is not
         // enough — the desktop app stays resident in the tray for weeks — so a
@@ -179,45 +183,6 @@ impl App {
         }
         Ok(outcome?)
     }
-}
-
-/// Opens the store, removes state of retired features, then recovers interrupted work.
-pub(crate) async fn open_startup_store(
-    database_url: &str,
-    data_dir: &Path,
-    cleanup_external: RetiredExternalCleanup,
-) -> Result<Store> {
-    let store = Store::connect(database_url).await?;
-    let retired_cleanup = store
-        .cleanup_retired_state(data_dir, cleanup_external)
-        .await;
-    if retired_cleanup.changed() {
-        tracing::info!(
-            settings_removed = retired_cleanup.settings_removed,
-            settings_reset = retired_cleanup.settings_reset,
-            calls_removed = retired_cleanup.calls_removed,
-            prices_removed = retired_cleanup.prices_removed,
-            files_removed = retired_cleanup.files_removed,
-            external_items_removed = retired_cleanup.external_items_removed,
-            "cleaned state from retired features"
-        );
-    }
-    if retired_cleanup.failures > 0 {
-        tracing::warn!(
-            failures = retired_cleanup.failures,
-            "retired feature cleanup incomplete; failed items remain for the next startup"
-        );
-    }
-    let (runs, calls, official_calls) = store.recover_interrupted_runs().await?;
-    if runs != 0 || calls != 0 || official_calls != 0 {
-        tracing::info!(
-            runs,
-            calls,
-            official_calls,
-            "recovered interrupted work from the previous server"
-        );
-    }
-    Ok(store)
 }
 
 async fn bind_service_listener(

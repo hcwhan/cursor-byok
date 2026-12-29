@@ -1,7 +1,6 @@
 //! Exposes the local persistence interface.
 mod cas;
 mod checkpoints;
-mod cleanup;
 mod conversations;
 mod input_anchors;
 mod llm_calls;
@@ -25,7 +24,6 @@ pub use maintenance::Compaction;
 pub use vision::VisionSettings;
 
 pub use cas::*;
-pub(crate) use cleanup::{cleanup_retired_external_state, RetiredExternalCleanup};
 pub(crate) use llm_calls::{
     call_input_parts, BufferedLlmChunk, ContextUsageAnchor, LlmCallFilter, LlmCallScopeSummary,
     MODEL_TEST_CALL_PREFIX,
