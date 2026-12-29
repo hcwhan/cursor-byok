@@ -1,6 +1,5 @@
 //! Checks migration identities and rejects unsafe forward DDL.
 use regex::Regex;
-use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, path::Path};
 
 fn check_sql(sql: &str) -> Result<(), String> {
@@ -94,18 +93,6 @@ fn migrations_are_contiguous_and_only_safe_ddl_is_appended() {
             .unwrap_or_else(|| panic!("invalid migration filename: {name}"));
         assert_eq!(cap[1].parse::<usize>().unwrap(), i + 1, "{name}");
         let sql = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
-        // These two published rebuilds predate the marker; never edit their SQLx checksums.
-        match i + 1 {
-            1 => (),
-            4 => assert_eq!(
-                hex::encode(Sha256::digest(sql.as_bytes())),
-                "b1f0a3c684ba3a1484314b58f2845dbff2ba520789ae5dbd84845c9776a99089"
-            ),
-            7 => assert_eq!(
-                hex::encode(Sha256::digest(sql.as_bytes())),
-                "51c6d99d94744b90d4704be54793c78c9681f4f64e8cb491eb1e0dc054810288"
-            ),
-            _ => check_sql(&sql).unwrap_or_else(|e| panic!("{name}: {e}")),
-        }
+        check_sql(&sql).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }

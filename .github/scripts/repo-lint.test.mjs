@@ -10,7 +10,7 @@ function workspace(t, changes = {}) {
   const version = '{"version":"1.2.3"}';
   const files = {
     'server/src/api.rs': '//! Serves requests.\nconst SQL: &str = "SELECT count(*) FROM calls";',
-    'server/migrations/0001_initial.sql': '',
+    'server/migrations/0001_baseline.sql': '',
     'server/prompt/cursor/modes/agent.json': '{}',
     'server/prompt/cursor/agent/prompt.md': 'instructions',
     'server/prompt/cursor/agent/runtime.md': 'runtime',

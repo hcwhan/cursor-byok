@@ -347,12 +347,6 @@ async fn tool_model_lookup_uses_the_new_index() {
         .iter()
         .map(|row| row.get::<String, _>("detail"))
         .collect::<Vec<_>>();
-    let applied: Vec<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
-            .fetch_all(fixture.store.pool())
-            .await
-            .unwrap();
-    assert!(applied.contains(&15), "migration not embedded: {applied:?}");
     assert!(
         plan.iter().any(|detail| detail.contains("SEARCH")
             && detail.contains("idx_tool_round_calls_model_call_id")),

@@ -18,7 +18,7 @@ const MIGRATION_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(2);
 const BASE_MIGRATION_STAGE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_MIGRATION_STAGE_TIMEOUT: Duration = Duration::from_secs(600);
 const MIGRATION_BYTES_PER_EXTRA_MINUTE: u64 = 256 * 1024 * 1024;
-const MIGRATION_CACHE_SIZE_KIB: i64 = -65_536; // 64 MiB page cache for index builds (e.g. 0015)
+const MIGRATION_CACHE_SIZE_KIB: i64 = -65_536; // 64 MiB page cache for index builds
 const DEFAULT_CACHE_SIZE_KIB: i64 = -2_000;
 const MIGRATION_BUSY_TIMEOUT_MS: i64 = 30_000;
 const DEFAULT_BUSY_TIMEOUT_MS: i64 = 15_000;
@@ -176,9 +176,9 @@ pub(super) async fn run(pool: &SqlitePool, database_path: &Path) -> Result<()> {
 
     let ran_migrations = !pending.is_empty();
     if ran_migrations {
-        // Build indexes (such as 0015) on a single dedicated connection with a
-        // 64 MiB in-memory cache and a longer busy timeout so large Windows
-        // databases finish quickly without disk-sort thrashing or lock races.
+        // Build indexes on a single dedicated connection with a 64 MiB
+        // in-memory cache and a longer busy timeout so large Windows databases
+        // finish quickly without disk-sort thrashing or lock races.
         let mut conn = pool.acquire().await?;
         apply_migration_pragmas(&mut conn).await?;
         let apply_result = async {
@@ -493,7 +493,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalized_checksums_match_the_published_lf_and_windows_crlf_migrations() {
+    fn normalized_checksums_match_the_baseline_lf_and_windows_crlf_migrations() {
         let lf = migrator_with_line_endings(MigrationLineEndings::Lf);
         let crlf = migrator_with_line_endings(MigrationLineEndings::Crlf);
         let lf_initial = lf.iter().find(|migration| migration.version == 1).unwrap();
@@ -504,32 +504,29 @@ mod tests {
 
         assert_eq!(
             hex::encode(lf_initial.checksum.as_ref()),
-            "ddf1bc573e460bfd93ea50b60d003e8fc6bb9a1b32de71139cb0fc0d898e88c401c08c8a8b57abbe68f55927e7f004d9"
+            "b3f95ace12f7e9938a65cbcd36575f13b29f1db9fb94cd95991d8347a63590fc4385f5d9a255f73a35cb73d7c73b6512"
         );
         assert_eq!(
             hex::encode(crlf_initial.checksum.as_ref()),
-            "7c5995693dbd5f9d50880fc874784cb67c499762abcee4a562b54c9afd8239bae125074696b78f90aca0fc136b802a2b"
+            "0d3ec376a78672879958c97dd09570bb87d132a6d8129ff8b3531991ff05ea5487540240602dca86ac3c7734d345a88f"
         );
     }
 
     #[tokio::test]
-    async fn lf_and_crlf_migration_histories_upgrade_without_rewriting_checksums() {
+    async fn lf_and_crlf_baseline_histories_reopen_without_rewriting_checksums() {
         for line_endings in [MigrationLineEndings::Lf, MigrationLineEndings::Crlf] {
             let pool = SqlitePoolOptions::new()
                 .max_connections(1)
                 .connect("sqlite::memory:")
                 .await
                 .unwrap();
-            let historical = migrator_with_line_endings(line_endings);
-            let first_four = Migrator {
-                migrations: Cow::Owned(historical.iter().take(4).cloned().collect()),
-                ..Migrator::DEFAULT
-            };
-            first_four.run(&pool).await.unwrap();
-            // A database written before model_prices still carries the global rate row.
+            migrator_with_line_endings(line_endings)
+                .run(&pool)
+                .await
+                .unwrap();
             sqlx::query(
                 "INSERT INTO service_settings(setting_key, value_json, updated_at_ms)
-                 VALUES ('token_pricing', '{\"input_per_million\":5}', 1)",
+                 VALUES ('kept-before-reopen', 'true', 1)",
             )
             .execute(&pool)
             .await
@@ -554,58 +551,32 @@ mod tests {
                     .fetch_all(&pool)
                     .await
                     .unwrap();
-            let checkpoint_table_exists: i64 = sqlx::query_scalar(
-                "SELECT EXISTS(
-                    SELECT 1 FROM sqlite_master
-                    WHERE type = 'table' AND name = 'conversation_checkpoints'
-                 )",
+            let kept_rows: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM service_settings WHERE setting_key = 'kept-before-reopen'",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
-
-            let argument_error_column_exists: i64 = sqlx::query_scalar(
-                "SELECT EXISTS(
-                    SELECT 1 FROM pragma_table_info('tool_round_calls')
-                    WHERE name = 'argument_error'
-                 )",
+            let table_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_sqlx_migrations'",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
-
-            let token_pricing_rows: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM service_settings WHERE setting_key = 'token_pricing'",
-            )
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            let model_prices_exists: i64 = sqlx::query_scalar(
-                "SELECT EXISTS(
-                     SELECT 1 FROM sqlite_master
-                     WHERE type = 'table' AND name = 'model_prices'
-                 )",
-            )
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            let history_pruned_column_exists: i64 = sqlx::query_scalar(
-                "SELECT EXISTS(
-                     SELECT 1 FROM pragma_table_info('conversations')
-                     WHERE name = 'history_pruned_at_ms'
-                 )",
+            let index_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'index' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
 
             assert_eq!(checksum_after, checksum_before);
-            assert_eq!(versions, (1..=18).collect::<Vec<_>>());
-            assert_eq!(token_pricing_rows, 0);
-            assert_eq!(model_prices_exists, 1);
-            assert_eq!(checkpoint_table_exists, 1);
-            assert_eq!(argument_error_column_exists, 1);
-            assert_eq!(history_pruned_column_exists, 1);
+            assert_eq!(versions, vec![1]);
+            assert_eq!(kept_rows, 1);
+            assert_eq!(table_count, 16);
+            assert_eq!(index_count, 16);
         }
     }
 
@@ -649,7 +620,7 @@ mod tests {
     #[tokio::test]
     async fn stalled_migration_stage_returns_a_timeout_error() {
         let result = run_stage_with_limits(
-            "0006 rename revisions to checkpoints",
+            "0001 baseline",
             Duration::from_millis(2),
             Duration::from_millis(10),
             std::future::pending(),
@@ -659,7 +630,7 @@ mod tests {
         assert!(matches!(
             result,
             Err(Error::MigrationTimeout { stage, .. })
-                if stage == "0006 rename revisions to checkpoints"
+                if stage == "0001 baseline"
         ));
     }
 
@@ -823,54 +794,6 @@ mod tests {
         .unwrap();
     }
 
-    #[tokio::test]
-    async fn version_16_database_adds_official_call_summaries_without_losing_rows() {
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        let prior: Vec<_> = ALL_MIGRATIONS
-            .iter()
-            .filter(|migration| migration.version <= 16)
-            .cloned()
-            .collect();
-        Migrator {
-            migrations: Cow::Owned(prior),
-            ..Migrator::DEFAULT
-        }
-        .run(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms)
-             VALUES ('kept-before-upgrade', 'true', 1)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        run(&pool, Path::new(":memory:")).await.unwrap();
-        let versions: Vec<i64> =
-            sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(versions, (1..=18).collect::<Vec<_>>());
-        let kept: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM service_settings WHERE setting_key = 'kept-before-upgrade'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(kept, 1);
-        let summary_columns: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('cursor_official_calls')")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(summary_columns, 13);
-    }
-
     async fn assert_detailed_storage_removed(pool: &SqlitePool) {
         for table in [
             "llm_call_requests",
@@ -917,168 +840,5 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(summary_rows, 0);
-    }
-
-    #[tokio::test]
-    async fn upgrading_removes_detailed_history_while_preserving_shared_and_retained_data() {
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        let historical = migrator_with_line_endings(MigrationLineEndings::Lf);
-        Migrator {
-            migrations: Cow::Owned(
-                historical
-                    .iter()
-                    .filter(|migration| migration.version <= 17)
-                    .cloned()
-                    .collect(),
-            ),
-            ..Migrator::DEFAULT
-        }
-        .run(&pool)
-        .await
-        .unwrap();
-        // Root-message wire blobs can have no edges but still back live conversations.
-        // Migration keeps every blob for the existing grace-period cache cleanup.
-        sqlx::raw_sql(
-            "INSERT INTO blobs(blob_id, data, created_at_ms) VALUES
-                (X'0100000000000000000000000000000000000000000000000000000000000000', X'AA', 1),
-                (X'0203000000000000000000000000000000000000000000000000000000000000', X'BB', 2),
-                (X'0405000000000000000000000000000000000000000000000000000000000000', X'CC', 3),
-                (X'0607000000000000000000000000000000000000000000000000000000000000', X'DD', 4);",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO blob_edges(parent_blob_id, child_blob_id, field_name)
-             VALUES (X'0203000000000000000000000000000000000000000000000000000000000000', X'0405000000000000000000000000000000000000000000000000000000000000', 'retained')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::raw_sql(
-            "INSERT INTO cursor_run_traces(request_id, route, status, received_at_ms)
-             VALUES ('retired-trace', 'local_byok', 'completed', 1);
-             INSERT INTO cursor_run_trace_artifacts(request_id, seq, artifact_type, source, blob_id, created_at_ms)
-             VALUES ('retired-trace', 0, 'request', 'byok_server', X'0100000000000000000000000000000000000000000000000000000000000000', 1),
-                    ('retired-trace', 1, 'response', 'byok_server', X'0203000000000000000000000000000000000000000000000000000000000000', 2);
-             INSERT INTO llm_calls(call_id, run_id, conversation_id, provider_call_index,
-                 provider_type, provider_url, request_type, request_url, model_id, display_name,
-                 status, created_at_ms, message_count, tool_count, detailed, error_message)
-             VALUES ('kept-call', 'retired-trace', 'conversation', 0, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'completed', 1, 0, 0, 1, 'fixture-old-custom-secret'),
-                ('kept-non-detailed', 'retired-trace', 'conversation', 1, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'failed', 2, 0, 0, 0, 'fixture-non-detailed-secret'),
-                ('kept-empty', 'retired-trace', 'conversation', 2, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'failed', 3, 0, 0, 0, ''),
-                ('kept-real-error', 'retired-trace', 'conversation', 3, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'error', 4, 0, 0, 0, 'provider error: HTTP 503: fixture-real-failure'),
-                ('retired-fault', 'retired-trace', 'conversation', 4, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'error', 5, 0, 0, 1, 'provider error: provider fault drill HTTP 503: fixture synthetic'),
-                ('retired-fault-internal', 'retired-trace', 'conversation', 5, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'error', 6, 0, 0, 0, 'protocol error: provider fault drill: fixture malformed stream'),
-                ('kept-whitespace', 'retired-trace', 'conversation', 7, 'openai_chat', '', 'openai_chat',
-                 '', 'model', 'Model', 'failed', 8, 0, 0, 0, char(9) || char(10) || char(13));
-             UPDATE llm_calls SET error_kind = 'provider'
-             WHERE call_id IN ('kept-real-error', 'retired-fault');
-             UPDATE llm_calls SET error_kind = 'internal'
-             WHERE call_id = 'retired-fault-internal';
-             INSERT INTO llm_call_requests(call_id, headers_json, body_json, byte_count)
-             VALUES ('kept-call', '{}', '{}', 2), ('retired-fault', '{}', '{}', 8);
-             INSERT INTO llm_call_response_chunks(call_id, seq, received_offset_ms, data, byte_count)
-             VALUES ('kept-call', 0, 1, X'00', 1);
-             INSERT INTO cursor_official_calls(request_id, attempt_id, status, received_at_ms)
-             VALUES ('kept-official', 1, 'completed', 1);
-             UPDATE cursor_official_calls SET error_message = 'fixture-official-secret'
-             WHERE request_id = 'kept-official';
-             INSERT INTO conversations(conversation_id, updated_at_ms) VALUES ('conversation', 1);
-             INSERT INTO conversation_checkpoints(conversation_id, state_digest, created_at_ms)
-             VALUES ('conversation', zeroblob(32), 1);
-             INSERT INTO runs(run_id, conversation_id, cursor_request_id, base_checkpoint_id,
-                 head_checkpoint_id, run_kind, status, failure_summary, created_at_ms, updated_at_ms)
-             VALUES ('retired-run', 'conversation', 'retired-trace', 1, 1, 'root', 'failed',
-                 'fixture-run-secret', 1, 2);
-             INSERT INTO service_settings(setting_key, value_json, updated_at_ms)
-             VALUES ('kept-setting', 'true', 1);
-             UPDATE service_settings SET value_json = 'true' WHERE setting_key = 'llm_detailed_logging';",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        run(&pool, Path::new(":memory:")).await.unwrap();
-        assert_detailed_storage_removed(&pool).await;
-        let versions: Vec<i64> =
-            sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(versions, (1..=18).collect::<Vec<_>>());
-        let kept_errors: Vec<(String, Option<String>)> =
-            sqlx::query_as("SELECT call_id, error_message FROM llm_calls ORDER BY call_id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(
-            kept_errors,
-            [
-                ("kept-call".to_owned(), Some("[redacted]".to_owned())),
-                ("kept-empty".to_owned(), Some("[redacted]".to_owned())),
-                (
-                    "kept-non-detailed".to_owned(),
-                    Some("[redacted]".to_owned())
-                ),
-                ("kept-real-error".to_owned(), Some("[redacted]".to_owned())),
-                ("kept-whitespace".to_owned(), Some("[redacted]".to_owned())),
-            ]
-        );
-        let retired_faults: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM llm_calls WHERE call_id IN ('retired-fault', 'retired-fault-internal')",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(retired_faults, 0);
-        let kept_run_summary: Option<String> =
-            sqlx::query_scalar("SELECT failure_summary FROM runs WHERE run_id = 'retired-run'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(kept_run_summary.as_deref(), Some("[redacted]"));
-        let kept_official_error: Option<String> = sqlx::query_scalar(
-            "SELECT error_message FROM cursor_official_calls WHERE request_id = 'kept-official'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(kept_official_error.as_deref(), Some("[redacted]"));
-        let retained_blobs: Vec<Vec<u8>> =
-            sqlx::query_scalar("SELECT blob_id FROM blobs ORDER BY blob_id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(retained_blobs.len(), 4);
-        let edges: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM blob_edges")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(edges, 1);
-        let kept_official: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM cursor_official_calls WHERE request_id = 'kept-official'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(kept_official, 1);
-        let kept_setting: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM service_settings WHERE setting_key = 'kept-setting'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(kept_setting, 1);
     }
 }

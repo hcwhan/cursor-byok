@@ -28,7 +28,10 @@ async fn latest_conversation_calls_seek_in_final_order() {
     .await
     .unwrap();
     let installed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND name='llm_calls_conversation_created'").fetch_one(store.pool()).await.unwrap();
-    assert_eq!(installed, 1, "fresh Store is missing the 0014 index");
+    assert_eq!(
+        installed, 1,
+        "fresh Store is missing the llm_calls_conversation_created index"
+    );
     // Seed realistic multi-conversation fan-out and ANALYZE so SQLite never
     // treats an empty table as cheaper to full-scan than to seek the index.
     sqlx::raw_sql(
