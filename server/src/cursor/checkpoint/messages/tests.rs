@@ -8,7 +8,7 @@ use crate::model::{
     ProjectedMessage, ProviderReplayState, Role, ToolCall, ToolResultContent, ToolRoundAssistant,
 };
 
-use super::{decode, decode_pending, encode::wire_message, staged_tool_round};
+use super::{decode, decode_pending, encode::wire_message, stable_messages, staged_tool_round};
 
 #[test]
 fn pending_tool_round_is_one_complete_assistant_message_and_round_trips() {
@@ -327,4 +327,92 @@ fn multiple_opaque_reasoning_signatures_round_trip_in_order() {
         panic!("expected assistant");
     };
     assert_eq!(replay_state, second);
+}
+
+#[test]
+fn system_instructions_are_encoded_as_a_string() {
+    let roots = stable_messages("system instructions", &[], "model").unwrap();
+    assert_eq!(roots.len(), 1);
+    let system: Value = serde_json::from_slice(&roots[0]).unwrap();
+    assert_eq!(system["role"], "system");
+    assert_eq!(system["content"], "system instructions");
+    assert!(system["content"].is_string());
+}
+
+#[test]
+fn every_system_message_wire_uses_string_content() {
+    let system = ProjectedMessage {
+        message_id: "system".into(),
+        role: Role::System,
+        content: ProjectedContent::Parts(vec![ContentPart::Text {
+            text: "conversation rules".into(),
+        }]),
+    };
+    let wire = wire_message(&system, "model", None).unwrap();
+    assert_eq!(wire["role"], "system");
+    assert_eq!(wire["content"], "conversation rules");
+    assert!(wire["content"].is_string());
+}
+
+#[test]
+fn system_message_wire_rejects_content_that_cannot_be_a_single_text() {
+    let image_system = ProjectedMessage {
+        message_id: "system".into(),
+        role: Role::System,
+        content: ProjectedContent::Parts(vec![ContentPart::Image {
+            mime_type: "image/png".into(),
+            data: vec![1, 2, 3],
+        }]),
+    };
+    let error = wire_message(&image_system, "model", None).unwrap_err();
+    assert!(matches!(error, crate::Error::Protocol(_)));
+
+    let multi_text_system = ProjectedMessage {
+        message_id: "system".into(),
+        role: Role::System,
+        content: ProjectedContent::Parts(vec![
+            ContentPart::Text {
+                text: "first".into(),
+            },
+            ContentPart::Text {
+                text: "second".into(),
+            },
+        ]),
+    };
+    let error = wire_message(&multi_text_system, "model", None).unwrap_err();
+    assert!(matches!(error, crate::Error::Protocol(_)));
+}
+
+#[test]
+fn system_content_string_and_parts_decode_and_reencode_as_a_string() {
+    for wire in [
+        json!({"role":"system", "content":"rules", "id":"system"}),
+        json!({
+            "role": "system",
+            "content": [{"type":"text", "text":"rules"}],
+            "id": "system",
+        }),
+    ] {
+        let message = decode(
+            serde_json::to_vec(&wire).unwrap().as_slice(),
+            "cursor-root:system".into(),
+        )
+        .unwrap();
+        assert_eq!(message.role, Role::System);
+        assert_eq!(message.origin, crate::model::Origin::Prompt);
+        let MessageContent::Parts { parts } = &message.content else {
+            panic!("expected system text parts");
+        };
+        assert_eq!(
+            parts,
+            &vec![ContentPart::Text {
+                text: "rules".into(),
+            }]
+        );
+
+        let projected = project_messages(std::slice::from_ref(&message)).unwrap();
+        let encoded = wire_message(&projected[0], "model", None).unwrap();
+        assert_eq!(encoded["content"], "rules");
+        assert!(encoded["content"].is_string());
+    }
 }
