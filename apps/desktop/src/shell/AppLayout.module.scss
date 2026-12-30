@@ -41,7 +41,7 @@
 .navigationGroup {
   display: flex;
   align-items: center;
-  color: color-mix(in srgb, var(--vscode-descriptionForeground) 65%, transparent);
+  color: var(--vscode-descriptionForeground);
   font-size: type.$font-size-xs;
   font-weight: normal;
   padding: 5px 9px 2px;

@@ -53,7 +53,8 @@ function presetRange(preset: Exclude<OverviewRangePreset, "custom">, now = new D
 }
 
 export function HomePage() {
-  const { overview, busy, models } = useAppStore();
+  const { overview, busy, models, theme } = useAppStore();
+  const dark = theme === "default-dark";
   const [preset, setPreset] = useState<OverviewRangePreset>("month");
   const [quick, setQuick] = useState<QuickPreset | null>(null);
   const [customRange, setCustomRange] = useState<TimeRange | null>(null);
@@ -143,6 +144,7 @@ export function HomePage() {
       content: <DailyTokenUsageChart
         data={dailyTokenUsage}
         granularity={filteredOverview.granularity}
+        dark={dark}
       />,
     },
     {

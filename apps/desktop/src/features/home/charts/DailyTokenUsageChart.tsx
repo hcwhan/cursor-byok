@@ -2,6 +2,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import { useMemo, useState } from "react";
 import type { OverviewGranularity } from "../../../shared/api";
 import { formatCompactInteger } from "../../../shared/utils/numberFormat";
+import { useChartTheme } from "../../../shared/theme/useChartTheme";
 import { EChart } from "./EChart";
 import styles from "./DailyTokenUsageChart.module.scss";
 
@@ -69,11 +70,14 @@ function totalTokens(day: DailyTokenUsage) {
 export function DailyTokenUsageChart({
   data,
   granularity,
+  dark,
 }: {
   data: DailyTokenUsage[];
   granularity: OverviewGranularity;
+  dark: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
+  const { muted, uiFont } = useChartTheme(dark);
   const maximumTotal = data.reduce((maximum, day) => Math.max(maximum, totalTokens(day)), 0);
   const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
   const emptyBarHeight = axisMaximum * EMPTY_BAR_RATIO;
@@ -85,19 +89,20 @@ export function DailyTokenUsageChart({
   const option = useMemo<EChartsCoreOption>(() => ({
     animationDuration: 450,
     animationEasing: "cubicOut",
+    textStyle: { fontFamily: uiFont },
     grid: { top: 30, right: 0, bottom: 0, left: 0 },
     // Four stacked series: the colors need names next to them, not only in the tooltip.
     legend: {
       top: 0, right: 0, itemWidth: 10, itemHeight: 10, itemGap: 16, icon: "roundRect",
       data: [t("输入（非缓存）"), t("缓存输入"), t("缓存写入"), t("模型输出")],
-      textStyle: { color: "#8c8c8c" },
+      textStyle: { color: muted },
     },
     tooltip: {
       trigger: "axis",
       confine: true,
       backgroundColor: "var(--vscode-editorHoverWidget-background)",
       borderColor: "var(--vscode-editorHoverWidget-border)",
-      textStyle: { color: "var(--vscode-foreground)", fontFamily: "var(--oa-metrics-font)" },
+      textStyle: { color: "var(--vscode-foreground)", fontFamily: "var(--oa-ui-font)" },
       extraCssText: "border-radius: 8px; box-shadow: 0 12px 32px rgb(0 0 0 / 30%); font-size: var(--daily-token-tooltip-font-size); line-height: 1.5;",
       axisPointer: {
         type: "shadow",
@@ -125,8 +130,7 @@ export function DailyTokenUsageChart({
         interval: "auto",
         hideOverlap: true,
         formatter: (_value: string, index: number) => formatAxisLabel(data[index].bucketStartMs, granularity),
-        color: "#8c8c8c",
-        fontFamily: "HFKos",
+        color: muted,
         margin: 14,
       },
     },
@@ -199,7 +203,7 @@ export function DailyTokenUsageChart({
         ...seriesFocus,
       },
     ],
-  }), [averageLevel, axisMaximum, data, emptyBarHeight, granularity, hovered]);
+  }), [averageLevel, axisMaximum, data, emptyBarHeight, granularity, hovered, muted, uiFont]);
 
   return <EChart
     option={option}

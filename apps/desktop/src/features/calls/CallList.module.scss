@@ -85,7 +85,7 @@
 }
 
 .muted { color: var(--vscode-descriptionForeground); white-space: nowrap; }
-.faint { color: var(--vscode-descriptionForeground); opacity: .7; font-size: type.$font-size-2xs; }
+.faint { color: var(--vscode-descriptionForeground); font-size: type.$font-size-2xs; }
 
 .model {
   display: flex;

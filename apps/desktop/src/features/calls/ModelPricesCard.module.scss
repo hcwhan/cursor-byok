@@ -88,7 +88,7 @@
   border-radius: 5px;
 
   &::placeholder {
-    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, transparent);
+    color: var(--vscode-descriptionForeground);
     text-align: left;
   }
 

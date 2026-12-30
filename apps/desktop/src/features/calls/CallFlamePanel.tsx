@@ -43,12 +43,12 @@ export function CallFlamePanel({ call, dark }: { call: LlmCall; dark: boolean })
 }
 function FlameView({ flame, dark }: { flame: CallFlame; dark: boolean }) {
   const rows = useMemo(() => waterfall(flame.phases, flame.first_event_ms), [flame]);
-  const { muted: ink, accent, grid: line } = useChartTheme(dark);
+  const { muted: ink, accent, grid: line, uiFont } = useChartTheme(dark);
   const common = {
     darkMode: dark,
     animation: false,
     aria: { enabled: true },
-    textStyle: { color: ink },
+    textStyle: { color: ink, fontFamily: uiFont },
     grid: { left: 6, right: 25, top: 16, bottom: 6, containLabel: true },
     tooltip: { trigger: "axis", renderMode: "richText", confine: true },
   };

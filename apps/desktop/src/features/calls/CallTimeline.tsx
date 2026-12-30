@@ -99,10 +99,11 @@ export function CallTimeline({ calls, summary, dark }: {
   ];
 
   const colors = tokenColors(dark);
-  const { muted, pointer, grid, line } = useChartTheme(dark);
+  const { muted, pointer, grid, line, uiFont } = useChartTheme(dark);
   const dense = samples.length > DENSE_BARS;
   const option = useMemo<EChartsCoreOption>(() => ({
     animation: false,
+    textStyle: { fontFamily: uiFont },
     grid: { top: 34, left: 8, right: 8, bottom: 4, containLabel: true },
     legend: {
       top: 0, right: 0, itemWidth: 10, itemHeight: 10, itemGap: 16, icon: "roundRect",
@@ -154,7 +155,7 @@ export function CallTimeline({ calls, summary, dark }: {
       emphasis: { focus: "series" },
       data: samples.map(sample => sample[part] ?? 0),
     })),
-  }), [colors, dense, grid, line, muted, pointer, samples]);
+  }), [colors, dense, grid, line, muted, pointer, samples, uiFont]);
 
   const chartTitle = pointsTruncated
     ? t("上下文走势（最近 {shown} / {total} 次）", { shown: samples.length, total: summary.points_total })
