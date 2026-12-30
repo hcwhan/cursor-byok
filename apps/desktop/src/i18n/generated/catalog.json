@@ -4449,23 +4449,6 @@
         }
       ]
     },
-    "a37778f17c5f3ee5": {
-      "source": "已取消",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/calls/callDiagnostics.ts",
-          "line": 14,
-          "column": 30
-        },
-        {
-          "file": "features/calls/callDiagnostics.ts",
-          "line": 34,
-          "column": 30
-        }
-      ]
-    },
     "a380125a40e0ad8c": {
       "source": "暂无调用记录",
       "kind": "text",
@@ -5980,6 +5963,23 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 100,
           "column": 70
+        }
+      ]
+    },
+    "d6e4b5805cf564c1": {
+      "source": "客户端已取消",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 14,
+          "column": 30
+        },
+        {
+          "file": "features/calls/callDiagnostics.ts",
+          "line": 34,
+          "column": 30
         }
       ]
     },

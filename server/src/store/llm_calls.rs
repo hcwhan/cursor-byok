@@ -81,7 +81,16 @@ pub struct LlmCallScopeSummary {
     pub agents: Vec<CallFilterAgent>,
 }
 
-const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
+// `end_stream_payload_error` formats the upstream END_STREAM payload as
+// `{code}: {message}`. The client-cancel frame is `canceled` / `client cancel_action`,
+// so a stored official error with exactly that text projects as a cancellation.
+const OFFICIAL_CALL_EFFECTIVE_STATUS_SQL: &str = "CASE
+    WHEN t.status = 'error' AND t.error_message = 'canceled: client cancel_action'
+    THEN 'cancelled' ELSE t.status END";
+
+fn call_candidates_cte() -> String {
+    format!(
+        "WITH candidates AS (
     SELECT l.call_id, 0 AS official, l.created_at_ms, l.status, l.model_hash, l.model_id,
         l.display_name, l.run_id, l.conversation_id, l.http_status, l.first_event_at_ms,
         l.error_kind, l.error_message, l.request_type, l.input_tokens, l.output_tokens,
@@ -97,7 +106,7 @@ const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
     LEFT JOIN runs r ON r.run_id = l.run_id
     WHERE l.created_at_ms BETWEEN ?1 AND ?2
     UNION ALL
-    SELECT 'cursor:' || t.request_id, 1, t.received_at_ms, t.status, NULL, COALESCE(t.model_id, 'Cursor'),
+    SELECT 'cursor:' || t.request_id, 1, t.received_at_ms, {OFFICIAL_CALL_EFFECTIVE_STATUS_SQL}, NULL, COALESCE(t.model_id, 'Cursor'),
         COALESCE(t.model_id, 'Cursor'), t.request_id, COALESCE(t.conversation_id, t.request_id), t.http_status,
         t.first_response_at_ms, 'cursor_official', t.error_message, 'cursor-run-sse',
         NULL, NULL, NULL, NULL, NULL, max(0, t.finished_at_ms - t.received_at_ms), NULL,
@@ -109,7 +118,9 @@ const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
         0
     FROM cursor_official_calls t
     WHERE t.received_at_ms BETWEEN ?1 AND ?2
-)";
+)"
+    )
+}
 
 const CALL_FILTER_WHERE: &str =
     "WHERE (?3 = 'all' OR status = ?3 OR (?3 = 'success' AND status = 'completed')
@@ -437,8 +448,10 @@ impl Store {
         (limit, offset): (i64, i64),
         filter: &LlmCallFilter<'_>,
     ) -> Result<Vec<LlmCallSummary>> {
+        let candidates = call_candidates_cte();
+        let official_fields = official_call_fields();
         let rows = sqlx::query(&format!(
-            "{CALL_CANDIDATES_CTE}, diagnosed AS (
+            "{candidates}, diagnosed AS (
                 SELECT call_id, official, created_at_ms, status, model_hash, model_id,
                     display_name, run_id, conversation_id, http_status, first_event_at_ms,
                     error_kind, error_message, run_kind, agent_key, {CALL_DIAGNOSIS} AS diagnosis
@@ -452,7 +465,7 @@ impl Store {
             {CALL_SUMMARY_FIELDS}, p.diagnosis {CALL_SUMMARY_FROM}
             INNER JOIN page p ON p.official = 0 AND p.call_id = c.call_id
             UNION ALL
-            {OFFICIAL_CALL_FIELDS}, p.diagnosis FROM page p
+            {official_fields}, p.diagnosis FROM page p
             INNER JOIN cursor_official_calls t ON p.official = 1 AND t.request_id = substr(p.call_id, 8)
             ORDER BY created_at_ms DESC, call_id DESC, provider_type DESC"
         ))
@@ -477,8 +490,9 @@ impl Store {
         filter: &LlmCallFilter<'_>,
     ) -> Result<LlmCallScopeSummary> {
         let mut tx = self.pool.begin().await?;
+        let candidates = call_candidates_cte();
         let rows = sqlx::query(&format!(
-            "{CALL_CANDIDATES_CTE}, diagnosed AS (
+            "{candidates}, diagnosed AS (
                 SELECT call_id, official, created_at_ms, status, model_hash, model_id,
                     display_name, run_id, conversation_id, http_status, first_event_at_ms,
                     error_kind, error_message, request_type, input_tokens, output_tokens,
@@ -608,7 +622,7 @@ impl Store {
 
         // Facets span the selected time window so switching model/conversation/agent keeps sibling options visible.
         let model_rows = sqlx::query(&format!(
-            "{CALL_CANDIDATES_CTE}
+            "{candidates}
             SELECT model_id, display_name, COUNT(*) AS calls
             FROM candidates
             GROUP BY model_id
@@ -631,7 +645,7 @@ impl Store {
             .collect::<Result<Vec<_>>>()?;
 
         let conv_rows = sqlx::query(&format!(
-            "{CALL_CANDIDATES_CTE}
+            "{candidates}
             SELECT conversation_id, COUNT(*) AS calls, MAX(created_at_ms) AS last_created_at_ms
             FROM candidates
             WHERE conversation_id != ''
@@ -655,7 +669,7 @@ impl Store {
             .collect::<Result<Vec<_>>>()?;
 
         let agent_rows = sqlx::query(&format!(
-            "{CALL_CANDIDATES_CTE}
+            "{candidates}
             SELECT agent_key, run_kind, subagent_kind, COUNT(*) AS calls
             FROM candidates
             GROUP BY agent_key
@@ -702,11 +716,12 @@ impl Store {
     }
 
     pub(crate) async fn diagnostic_call(&self, call_id: &str) -> Result<Option<LlmCallSummary>> {
+        let official_fields = official_call_fields();
         let (id, source) = if let Some(id) = call_id.strip_prefix("cursor:") {
             (
                 id,
                 format!(
-                    "{OFFICIAL_CALL_FIELDS} FROM cursor_official_calls t
+                    "{official_fields} FROM cursor_official_calls t
                 WHERE t.request_id = ?"
                 ),
             )
@@ -761,12 +776,13 @@ impl Store {
         tx: &mut SqliteConnection,
         conversation_id: &str,
     ) -> Result<Vec<PricedCall>> {
+        let official_fields = official_call_fields();
         let rows = sqlx::query(&format!(
             "{CALL_SUMMARY_FIELDS}, p.currency, {cost} AS estimated_cost {CALL_SUMMARY_FROM}
              LEFT JOIN model_prices p ON p.provider_url = c.provider_url AND p.model_id = c.model_id
              WHERE c.conversation_id = ?1
              UNION ALL
-             {OFFICIAL_CALL_FIELDS}, NULL, NULL FROM cursor_official_calls t
+             {official_fields}, NULL, NULL FROM cursor_official_calls t
              WHERE (t.conversation_id = ?1 OR (t.conversation_id IS NULL AND t.request_id = ?1))
              ORDER BY created_at_ms DESC, call_id DESC",
             cost = cost_sql(),
@@ -843,13 +859,15 @@ const CALL_SUMMARY_FIELDS: &str = "SELECT
     ) END AS launched_tool_count";
 const CALL_SUMMARY_FROM: &str = "FROM llm_calls c LEFT JOIN runs r ON r.run_id = c.run_id";
 
-const OFFICIAL_CALL_FIELDS: &str = "SELECT
+fn official_call_fields() -> String {
+    format!(
+        "SELECT
     'cursor:' || t.request_id AS call_id, t.request_id AS run_id,
     coalesce(t.conversation_id, t.request_id) AS conversation_id, 0 AS provider_call_index,
     NULL AS model_hash, 'cursor-official' AS provider_type, 'https://api2.cursor.sh' AS provider_url,
     'cursor-run-sse' AS request_type, 'https://api2.cursor.sh/agent.v1.AgentService/RunSSE' AS request_url,
     coalesce(t.model_id, 'Cursor') AS model_id, coalesce(t.model_id, 'Cursor') AS display_name,
-    NULL AS reasoning_effort, NULL AS fast, t.status, NULL AS finish_reason,
+    NULL AS reasoning_effort, NULL AS fast, ({OFFICIAL_CALL_EFFECTIVE_STATUS_SQL}) AS status, NULL AS finish_reason,
     t.received_at_ms AS created_at_ms, t.received_at_ms AS request_started_at_ms,
     t.first_response_at_ms AS response_headers_at_ms, t.first_response_at_ms AS first_event_at_ms,
     NULL AS first_text_at_ms, NULL AS first_valid_response_at_ms, t.finished_at_ms, NULL AS queue_ms,
@@ -858,9 +876,13 @@ const OFFICIAL_CALL_FIELDS: &str = "SELECT
     NULL AS input_tokens, NULL AS output_tokens, NULL AS total_tokens,
     NULL AS cache_read_tokens, NULL AS cache_write_tokens, NULL AS reasoning_tokens,
     NULL AS usage_json, 0 AS message_count, 0 AS tool_count, t.request_bytes, t.response_bytes,
-    t.response_event_count AS stream_event_count, t.http_status, 'cursor_official' AS error_kind,
+    t.response_event_count AS stream_event_count, t.http_status,
+    CASE WHEN ({OFFICIAL_CALL_EFFECTIVE_STATUS_SQL}) = 'cancelled'
+        THEN 'cancelled' ELSE 'cursor_official' END AS error_kind,
     t.error_message, t.run_kind, t.subagent_kind,
-    NULL AS launched_tool_count";
+    NULL AS launched_tool_count"
+    )
+}
 
 // Keep the filter and detail projection in agreement, including historical calls
 // written before there were specific categories for provider failures.
@@ -1361,6 +1383,166 @@ mod tests {
         assert_eq!(storage.call_count, 1);
         let cleared = store.clear_all_statistics_storage().await.unwrap();
         assert_eq!(cleared.call_count, 0);
+    }
+
+    fn client_cancel_filter<'a>(status: &'a str, error_kind: Option<&'a str>) -> LlmCallFilter<'a> {
+        LlmCallFilter {
+            time: 100..=120,
+            status,
+            model: None,
+            conversation_id: None,
+            agent: None,
+            error_kind,
+            search: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn official_client_cancel_projects_as_cancelled() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        for (request_id, message) in [
+            ("official-cancel", "canceled: client cancel_action"),
+            ("official-aborted", "canceled: [aborted] Error"),
+            (
+                "official-dropped",
+                "response stream dropped before completion",
+            ),
+        ] {
+            store
+                .start_official_call_at(OfficialCallStart {
+                    request_id,
+                    attempt: 1,
+                    conversation_id: Some("conv-cancel"),
+                    model_id: Some("model-official"),
+                    agent: OfficialCallAgent::new(Some("root"), None),
+                    request_bytes: 0,
+                    received_at_ms: 100,
+                })
+                .await
+                .unwrap();
+            store
+                .start_official_call_response_at(request_id, 1, 200, 110)
+                .await
+                .unwrap();
+            store
+                .finish_official_call_at(request_id, 1, Some(message), 0, 1, 120)
+                .await
+                .unwrap();
+        }
+
+        let detail = store
+            .diagnostic_call("cursor:official-cancel")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.status, "cancelled");
+        assert_eq!(detail.error_kind.as_deref(), Some("cancelled"));
+        assert_eq!(
+            detail.error_message.as_deref(),
+            Some("canceled: client cancel_action")
+        );
+        assert_eq!(detail.http_status, Some(200));
+
+        let aborted = store
+            .diagnostic_call("cursor:official-aborted")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(aborted.status, "error");
+        assert_eq!(aborted.error_kind.as_deref(), Some("cursor_official"));
+
+        let all = store
+            .llm_call_page((10, 0), &client_cancel_filter("all", None))
+            .await
+            .unwrap();
+        let page_cancel = all
+            .iter()
+            .find(|call| call.call_id == "cursor:official-cancel")
+            .unwrap();
+        assert_eq!(page_cancel.status, "cancelled");
+        assert_eq!(page_cancel.error_kind.as_deref(), Some("cancelled"));
+        assert_eq!(
+            page_cancel.error_message.as_deref(),
+            Some("canceled: client cancel_action")
+        );
+        assert_eq!(page_cancel.http_status, Some(200));
+
+        let ids = |rows: Vec<LlmCallSummary>| {
+            rows.into_iter()
+                .map(|call| call.call_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(store
+                .llm_call_page((10, 0), &client_cancel_filter("cancelled", None))
+                .await
+                .unwrap()),
+            ["cursor:official-cancel"]
+        );
+        assert_eq!(
+            ids(store
+                .llm_call_page((10, 0), &client_cancel_filter("error", None))
+                .await
+                .unwrap()),
+            ["cursor:official-dropped", "cursor:official-aborted"]
+        );
+        let failed = ids(store
+            .llm_call_page((10, 0), &client_cancel_filter("failed", None))
+            .await
+            .unwrap());
+        assert_eq!(failed.len(), 3);
+        assert!(failed.contains(&"cursor:official-cancel".to_owned()));
+        assert_eq!(
+            ids(store
+                .llm_call_page((10, 0), &client_cancel_filter("all", Some("cancelled")))
+                .await
+                .unwrap()),
+            ["cursor:official-cancel"]
+        );
+        assert_eq!(
+            ids(store
+                .llm_call_page(
+                    (10, 0),
+                    &client_cancel_filter("all", Some("cursor_official"))
+                )
+                .await
+                .unwrap()),
+            ["cursor:official-dropped", "cursor:official-aborted"]
+        );
+
+        let summary = store
+            .llm_call_summary(&client_cancel_filter("all", None))
+            .await
+            .unwrap();
+        assert_eq!((summary.total_calls, summary.failed_calls), (3, 3));
+
+        let mut tx = store.pool().begin().await.unwrap();
+        let priced = Store::conversation_priced_calls(&mut tx, "conv-cancel")
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let priced_cancel = priced
+            .iter()
+            .find(|item| item.call.call_id == "cursor:official-cancel")
+            .unwrap();
+        assert_eq!(priced_cancel.call.status, "cancelled");
+        assert_eq!(priced_cancel.call.error_kind.as_deref(), Some("cancelled"));
+        let priced_aborted = priced
+            .iter()
+            .find(|item| item.call.call_id == "cursor:official-aborted")
+            .unwrap();
+        assert_eq!(priced_aborted.call.status, "error");
+        assert_eq!(
+            priced_aborted.call.error_kind.as_deref(),
+            Some("cursor_official")
+        );
+
+        let stored = crate::store::testing::official_summary(&store, "official-cancel").await;
+        assert_eq!(stored.status, "error");
+        assert_eq!(
+            stored.error_message.as_deref(),
+            Some("canceled: client cancel_action")
+        );
     }
 
     #[tokio::test]

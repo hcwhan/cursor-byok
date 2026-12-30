@@ -11,7 +11,7 @@ export function callErrorLabel(kind: string | null) {
     case "rate_limit": return t("上游限流");
     case "context_overflow": return t("超出上下文窗口");
     case "stream_interrupted": return t("响应流中途断开");
-    case "cancelled": return t("已取消");
+    case "cancelled": return t("客户端已取消");
     case "interrupted": return t("已中断");
     case "timeout": return t("请求超时");
     case "protocol": return t("响应协议错误");
@@ -31,7 +31,7 @@ export function callStatusLabel(status: string) {
     case "success": return t("成功");
     case "error": return t("错误");
     case "interrupted": return t("已中断");
-    case "cancelled": return t("已取消");
+    case "cancelled": return t("客户端已取消");
     case "running": return t("运行中");
     default: return status;
   }

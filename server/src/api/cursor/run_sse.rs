@@ -273,6 +273,9 @@ impl Drop for OfficialCallSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cursor::protocol::connect::{
+        encode_error_end_stream, ConnectCode, ConnectStreamError,
+    };
     use crate::store::{
         testing::{official_summary, temp_store},
         OfficialCallAgent, Store,
@@ -429,5 +432,59 @@ mod tests {
         registry.flush_official_calls().await;
         let row = official_summary(&store, "secret-error").await;
         assert_eq!(row.error_message.as_deref(), Some("upstream [redacted]"));
+    }
+
+    #[test]
+    fn end_stream_payload_error_formats_client_cancel_text() {
+        assert_eq!(
+            end_stream_payload_error(
+                br#"{"error":{"code":"canceled","message":"client cancel_action"}}"#
+            )
+            .as_deref(),
+            Some("canceled: client cancel_action")
+        );
+    }
+
+    #[tokio::test]
+    async fn upstream_summary_records_client_cancel_frame_text() {
+        let (_directory, store, registry) = registry().await;
+        store
+            .start_official_call(
+                "client-cancel",
+                9,
+                None,
+                Some("model"),
+                OfficialCallAgent::new(Some("root"), None),
+                0,
+            )
+            .await
+            .unwrap();
+        let frame = encode_error_end_stream(&ConnectStreamError {
+            code: ConnectCode::Canceled,
+            message: "client cancel_action".into(),
+            details: Vec::new(),
+        })
+        .unwrap();
+        let response = upstream(
+            registry.clone(),
+            "client-cancel".into(),
+            9,
+            Response::builder()
+                .status(StatusCode::OK)
+                .body(Body::from(frame))
+                .unwrap(),
+        )
+        .await;
+        let _ = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        registry.flush_official_calls().await;
+        let row = official_summary(&store, "client-cancel").await;
+        assert_eq!(row.status, "error");
+        assert_eq!(row.http_status, Some(200));
+        assert_eq!(
+            row.error_message.as_deref(),
+            Some("canceled: client cancel_action")
+        );
     }
 }
