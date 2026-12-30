@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callPageQuery, callSummaryQuery, EMPTY_CALL_FILTERS, readCallPage } from "./callPagination.ts";
+import { callAgentFilterCounts, callPageQuery, callSummaryQuery, EMPTY_CALL_FILTERS, readCallPage } from "./callPagination.ts";
 
 test("filters apply before requesting a page and older pages retain the first page's cutoff", () => {
   const to = "2026-11-02T18:03";
@@ -49,4 +49,14 @@ test("the extra row indicates another page and never enters the displayed record
   const calls = Array.from({ length: 51 }, (_, call_id) => ({ call_id }));
   assert.deepEqual(readCallPage(calls), { calls: calls.slice(0, 50), hasMore: true });
   assert.deepEqual(readCallPage(calls.slice(0, 50)), { calls: calls.slice(0, 50), hasMore: false });
+});
+
+test("agent filter counts collapse every named subagent and every unknown row", () => {
+  assert.deepEqual(callAgentFilterCounts([
+    { value: "root", run_kind: "root", subagent_kind: null, calls: 3 },
+    { value: "subagent:reviewer", run_kind: "subagent", subagent_kind: "reviewer", calls: 2 },
+    { value: "subagent:generalPurpose", run_kind: "subagent", subagent_kind: "generalPurpose", calls: 1 },
+    { value: "unknown", run_kind: null, subagent_kind: null, calls: 4 },
+  ]), { root: 3, subagent: 3, unknown: 4 });
+  assert.deepEqual(callAgentFilterCounts([]), { root: 0, subagent: 0, unknown: 0 });
 });

@@ -7,6 +7,7 @@ import { CallList } from "./CallList";
 import { CallTimeline } from "./CallTimeline";
 import { ModelPricesCard } from "./ModelPricesCard";
 import {
+  callAgentFilterCounts,
   callPageQuery,
   callSummaryQuery,
   EMPTY_CALL_FILTERS,
@@ -19,7 +20,7 @@ import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { Select, type SelectOption } from "../../shared/ui/Select";
 import { PageContent } from "../../shell/layout/PageContent";
-import { api, type CallFilterAgent, type CallScopeSummary, type CallStatus, type LlmCall } from "../../shared/api";
+import { api, type CallScopeSummary, type CallStatus, type LlmCall } from "../../shared/api";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import styles from "./CallList.module.scss";
 
@@ -28,16 +29,6 @@ const STATUSES: CallStatus[] = ["all", "failed", "success", "error", "interrupte
 
 type View = { filters: CallFilters; page: number; cutoff?: number };
 type Page = { view: View; calls: LlmCall[]; summary: CallScopeSummary | null; hasMore: boolean; cutoff: number };
-
-function agentOptionLabel(agent: CallFilterAgent): string {
-  if (agent.run_kind === "subagent") {
-    return `${agent.subagent_kind || t("子代理")} (${agent.calls})`;
-  }
-  if (agent.run_kind === "root") {
-    return `${t("主代理")} (${agent.calls})`;
-  }
-  return `${t("未记录代理")} (${agent.calls})`;
-}
 
 export function CallsPage() {
   const { theme } = useAppStore();
@@ -162,16 +153,13 @@ export function CallsPage() {
     });
   }
 
+  const agentCounts = callAgentFilterCounts(summary?.agents ?? []);
   const agentOptions: SelectOption[] = [
     { value: "", label: t("全部代理") },
-    ...(summary?.agents ?? []).map(item => ({
-      value: item.value,
-      label: agentOptionLabel(item),
-    })),
+    { value: "root", label: `${t("主代理")} (${agentCounts.root})` },
+    { value: "subagent", label: `${t("子代理")} (${agentCounts.subagent})` },
+    { value: "unknown", label: `${t("未知")} (${agentCounts.unknown})` },
   ];
-  if (view.filters.agent && !agentOptions.some(option => option.value === view.filters.agent)) {
-    agentOptions.push({ value: view.filters.agent, label: view.filters.agent });
-  }
 
   return <>
     <PageActions>

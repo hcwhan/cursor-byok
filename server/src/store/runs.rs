@@ -190,15 +190,39 @@ impl Store {
         &self,
         cursor_request_id: &str,
     ) -> Result<Option<RunId>> {
-        let run_id: Option<String> = sqlx::query_scalar(
+        self.run_id_for_cursor_request(cursor_request_id, Some("running"))
+            .await
+    }
+
+    pub async fn latest_run_for_cursor_request(
+        &self,
+        cursor_request_id: &str,
+    ) -> Result<Option<RunId>> {
+        self.run_id_for_cursor_request(cursor_request_id, None)
+            .await
+    }
+
+    async fn run_id_for_cursor_request(
+        &self,
+        cursor_request_id: &str,
+        status: Option<&str>,
+    ) -> Result<Option<RunId>> {
+        let sql = if status.is_some() {
             "SELECT run_id FROM runs
-             WHERE cursor_request_id = ? AND status = 'running'
+             WHERE cursor_request_id = ? AND status = ?
              ORDER BY created_at_ms DESC
-             LIMIT 1",
-        )
-        .bind(cursor_request_id)
-        .fetch_optional(&self.pool)
-        .await?;
+             LIMIT 1"
+        } else {
+            "SELECT run_id FROM runs
+             WHERE cursor_request_id = ?
+             ORDER BY created_at_ms DESC
+             LIMIT 1"
+        };
+        let mut query = sqlx::query_scalar::<_, String>(sql).bind(cursor_request_id);
+        if let Some(status) = status {
+            query = query.bind(status);
+        }
+        let run_id = query.fetch_optional(&self.pool).await?;
         Ok(run_id.map(RunId))
     }
 
@@ -321,10 +345,10 @@ fn run_kind_columns(kind: &RunKind) -> (Option<&str>, Option<&str>, &'static str
             kind,
             ..
         } => (
-            Some(parent_run_id.as_str()),
-            Some(parent_tool_call_id.as_str()),
+            parent_run_id.as_ref().map(RunId::as_str),
+            parent_tool_call_id.as_deref(),
             "subagent",
-            Some(match kind {
+            kind.as_ref().map(|kind| match kind {
                 crate::model::SubagentKind::GeneralPurpose => "generalPurpose".into(),
                 crate::model::SubagentKind::Named(name) => name.clone(),
             }),

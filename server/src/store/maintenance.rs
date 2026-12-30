@@ -713,6 +713,128 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pruning_dead_lineage_keeps_call_agent_snapshot() {
+        use crate::model::{NewLlmCall, ProviderType, SubagentKind};
+        use crate::store::{LlmCallFilter, RunStatus};
+
+        let (_directory, store) = store().await;
+        let conversation = ConversationId::new("pruned-agent-snapshot");
+        let checkpoint = store.ensure_conversation(&conversation).await.unwrap();
+        let run_id = RunId::new("agent-snapshot-run");
+        store
+            .claim_run(&PreparedRun {
+                run_id: run_id.clone(),
+                cursor_request_id: None,
+                conversation_id: conversation.clone(),
+                kind: RunKind::Subagent {
+                    parent_run_id: Some(RunId::new("parent-run")),
+                    parent_tool_call_id: Some("parent-tool".into()),
+                    kind: Some(SubagentKind::Named("reviewer".into())),
+                    background: false,
+                },
+                model: ModelSpec::new("test-model"),
+                prompt: PromptSpec {
+                    instructions: String::new(),
+                    tools: Vec::new(),
+                },
+                initial_messages: Vec::new(),
+                action: RunAction::Start,
+                base_checkpoint_id: checkpoint,
+            })
+            .await
+            .unwrap();
+        store
+            .start_llm_call(&NewLlmCall {
+                call_id: "agent-snapshot-call".into(),
+                run_id: run_id.to_string(),
+                conversation_id: conversation.to_string(),
+                provider_call_index: 0,
+                model_hash: "test-model-hash".into(),
+                provider_type: ProviderType::OpenAiChat,
+                provider_url: "https://upstream.test/v1/chat/completions".into(),
+                request_type: ProviderType::OpenAiChat,
+                request_url: "https://upstream.test/v1/chat/completions".into(),
+                model_id: "test-model".into(),
+                display_name: "Test Model".into(),
+                reasoning_effort: None,
+                fast: false,
+                message_count: 0,
+                tool_count: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .finish_llm_call(
+                "agent-snapshot-call",
+                "completed",
+                Some("stop"),
+                5,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        store
+            .finish_run(&run_id, RunStatus::Completed, None, None)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE conversation_checkpoints SET created_at_ms = ? WHERE checkpoint_id = ?",
+        )
+        .bind(now_ms() - PRUNE_GRACE_MS - 1)
+        .bind(checkpoint.0)
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+        store.prune_dead_lineages().await.unwrap();
+
+        let runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM runs WHERE run_id = ?")
+            .bind(run_id.as_str())
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(runs, 0);
+        let call = store
+            .llm_call("agent-snapshot-call")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(call.run_kind.as_deref(), Some("subagent"));
+        assert_eq!(call.subagent_kind.as_deref(), Some("reviewer"));
+        let summary = store
+            .llm_call_summary(&LlmCallFilter {
+                time: i64::MIN..=i64::MAX,
+                status: "all",
+                model: None,
+                conversation_id: None,
+                agent: Some("subagent:reviewer"),
+                error_kind: None,
+                search: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary.total_calls, 1);
+        assert_eq!(summary.agents.len(), 1);
+        assert_eq!(summary.agents[0].value, "subagent:reviewer");
+        for (agent, total) in [("subagent", 1u64), ("root", 0), ("unknown", 0)] {
+            let summary = store
+                .llm_call_summary(&LlmCallFilter {
+                    time: i64::MIN..=i64::MAX,
+                    status: "all",
+                    model: None,
+                    conversation_id: None,
+                    agent: Some(agent),
+                    error_kind: None,
+                    search: None,
+                })
+                .await
+                .unwrap();
+            assert_eq!(summary.total_calls, total, "agent filter {agent}");
+        }
+    }
+
+    #[tokio::test]
     async fn prunes_dead_run_with_tool_round_on_live_checkpoint() {
         use crate::model::{
             CanonicalMessage, Origin, Role, ToolCall, ToolResult, ToolRoundAssistant, ToolRoundId,

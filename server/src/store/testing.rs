@@ -33,6 +33,8 @@ pub(crate) struct OfficialSummarySnapshot {
     pub status: String,
     pub conversation_id: Option<String>,
     pub model_id: Option<String>,
+    pub run_kind: Option<String>,
+    pub subagent_kind: Option<String>,
     pub request_bytes: i64,
     pub response_bytes: i64,
     pub response_event_count: i64,
@@ -57,7 +59,7 @@ pub(crate) async fn fetch_official_summary(
     request_id: &str,
 ) -> Option<OfficialSummarySnapshot> {
     sqlx::query_as(
-        "SELECT attempt_id, status, conversation_id, model_id,
+        "SELECT attempt_id, status, conversation_id, model_id, run_kind, subagent_kind,
                 request_bytes, response_bytes, response_event_count, http_status,
                 received_at_ms, first_response_at_ms, finished_at_ms, error_message
          FROM cursor_official_calls WHERE request_id = ?",

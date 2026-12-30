@@ -321,6 +321,7 @@ async fn bidi_handler(
             "first BidiAppend message must select a model".into(),
         ));
     };
+    let parent = parent_headers(&parts.headers)?;
     if !local {
         let marked_generation = if first_model.is_some() {
             Some(registry.mark_upstream(&decoded.request_id).await)
@@ -328,11 +329,14 @@ async fn bidi_handler(
             None
         };
         if let Some(generation) = marked_generation {
+            let (run_kind, subagent_kind) = official_agent_identity(&decoded, parent.as_ref());
             registry.enqueue_official_call(OfficialCallWrite::Start {
                 request_id: decoded.request_id.clone(),
                 attempt: generation as i64,
                 conversation_id: conversation_id.clone(),
                 model_id: first_model.clone(),
+                run_kind: run_kind.map(str::to_owned),
+                subagent_kind,
                 request_bytes: body.len() as i64,
                 at_ms: crate::store::now_ms(),
             });
@@ -373,7 +377,6 @@ async fn bidi_handler(
         }
         return response;
     }
-    let parent = parent_headers(&parts.headers)?;
     let reader = match decoded.message.message.as_ref() {
         Some(agent::agent_client_message::Message::RunRequest(run)) => {
             let max_mode = run
@@ -429,6 +432,20 @@ fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
     Ok(parent)
 }
 
+/// Official summaries only observe forwarded requests; absent subagent markers stay unknown.
+fn official_agent_identity(
+    decoded: &bidi::DecodedAppend,
+    parent: Option<&TransportParent>,
+) -> (Option<&'static str>, Option<String>) {
+    if let Some(name) = decoded.subagent_type_name() {
+        (Some("subagent"), Some(name.to_owned()))
+    } else if parent.is_some() {
+        (Some("subagent"), None)
+    } else {
+        (None, None)
+    }
+}
+
 fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>> {
     headers
         .get(name)
@@ -443,7 +460,7 @@ mod routing_tests {
     use crate::{
         model::ModelInvocation,
         provider::{Provider, ProviderStream},
-        store::testing::official_summary,
+        store::{testing::official_summary, OfficialCallAgent, OfficialCallStart},
     };
     use axum::body::to_bytes;
     use prost::Message;
@@ -1640,6 +1657,54 @@ mod routing_tests {
         assert_eq!(row.response_bytes, frame.len() as i64);
         assert_eq!(row.response_event_count, 1);
         assert_eq!(row.error_message, None);
+        assert_eq!(row.run_kind, None);
+        assert_eq!(row.subagent_kind, None);
+        upstream_task.abort();
+    }
+
+    #[tokio::test]
+    async fn official_requests_record_subagent_type_and_parent_link() {
+        let frame = connect::encode_end_stream();
+        let (app, registry, upstream_task, _temp) = bidi_routing_app(
+            upstream_summary_router(vec![frame.clone()]),
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+
+        let mut named = run_request_message("claude-4-sonnet");
+        if let Some(agent::agent_client_message::Message::RunRequest(request)) =
+            named.message.as_mut()
+        {
+            request.subagent_type_name = Some("reviewer".into());
+        }
+        let append = bidi_append("official-subagent-type", 0, named);
+        assert_eq!(post_bidi(&app, &append).await.status(), StatusCode::OK);
+
+        let append = bidi_append(
+            "official-parent-link",
+            0,
+            run_request_message("claude-4-sonnet"),
+        );
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .header("x-parent-request-id", "parent-request")
+                    .header("x-parent-agent-tool-call-id", "parent-tool")
+                    .body(Body::from(append.encode_to_vec()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        registry.flush_official_calls().await;
+        let named_row = official_summary(registry.store(), "official-subagent-type").await;
+        assert_eq!(named_row.run_kind.as_deref(), Some("subagent"));
+        assert_eq!(named_row.subagent_kind.as_deref(), Some("reviewer"));
+        let parent_row = official_summary(registry.store(), "official-parent-link").await;
+        assert_eq!(parent_row.run_kind.as_deref(), Some("subagent"));
+        assert_eq!(parent_row.subagent_kind, None);
         upstream_task.abort();
     }
 
@@ -1654,14 +1719,15 @@ mod routing_tests {
         let generation = registry.mark_upstream(request_id).await;
         registry
             .store()
-            .start_official_call_at(
+            .start_official_call_at(OfficialCallStart {
                 request_id,
-                generation as i64,
-                Some("conv-runsse-failure"),
-                Some("model-official"),
-                0,
-                crate::store::now_ms(),
-            )
+                attempt: generation as i64,
+                conversation_id: Some("conv-runsse-failure"),
+                model_id: Some("model-official"),
+                agent: OfficialCallAgent::new(Some("root"), None),
+                request_bytes: 0,
+                received_at_ms: crate::store::now_ms(),
+            })
             .await
             .unwrap();
         let sse = post_run_sse(&app, request_id).await;

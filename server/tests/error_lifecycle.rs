@@ -814,14 +814,18 @@ async fn subagent_run_without_message_id_starts_and_completes() {
 
     assert!(terminal.get("error").is_none(), "{terminal}");
     assert_eq!(provider.requests().len(), 1);
-    let row: (String, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT run_kind, parent_run_id, parent_tool_call_id FROM runs WHERE cursor_request_id = ?",
+    let row: (String, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT run_kind, parent_run_id, parent_tool_call_id, subagent_kind
+         FROM runs WHERE cursor_request_id = ?",
     )
     .bind("empty-message-id-subagent")
     .fetch_one(store.pool())
     .await
     .unwrap();
-    assert_eq!(row, ("root".into(), None, None));
+    assert_eq!(
+        row,
+        ("subagent".into(), None, None, Some("generalPurpose".into()))
+    );
 }
 
 /// A subagent Run carries no wire checkpoint, so the history to compare its
@@ -982,6 +986,15 @@ async fn assert_run_starts_without_parent_dependency(
     parent: Option<TransportParent>,
     subagent_type_name: Option<&str>,
 ) {
+    let expected_parent_tool_call_id = parent
+        .as_ref()
+        .and_then(|parent| parent.tool_call_id.clone());
+    let expected_kind = if parent.is_some() || subagent_type_name.is_some() {
+        "subagent"
+    } else {
+        "root"
+    };
+    let expected_subagent_kind = subagent_type_name.map(str::to_owned);
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     provider.push(vec![
@@ -1049,14 +1062,23 @@ async fn assert_run_starts_without_parent_dependency(
 
     assert!(terminal_json.get("error").is_none(), "{terminal_json}");
     assert_eq!(provider.requests().len(), 1);
-    let row: (String, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT run_kind, parent_run_id, parent_tool_call_id FROM runs WHERE cursor_request_id = ?",
+    let row: (String, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT run_kind, parent_run_id, parent_tool_call_id, subagent_kind
+         FROM runs WHERE cursor_request_id = ?",
     )
     .bind(request_id)
     .fetch_one(store.pool())
     .await
     .unwrap();
-    assert_eq!(row, ("root".into(), None, None));
+    assert_eq!(
+        row,
+        (
+            expected_kind.into(),
+            None,
+            expected_parent_tool_call_id,
+            expected_subagent_kind,
+        )
+    );
 }
 
 fn client_run() -> pb::AgentClientMessage {

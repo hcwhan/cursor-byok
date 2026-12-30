@@ -87,10 +87,10 @@ const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
         l.error_kind, l.error_message, l.request_type, l.input_tokens, l.output_tokens,
         l.cache_read_tokens, l.cache_write_tokens, l.ttft_ms, l.duration_ms,
         json_extract(l.usage_json, '$.context_input_tokens') AS context_input_tokens,
-        r.run_kind, r.subagent_kind,
+        l.run_kind, l.subagent_kind,
         CASE
-            WHEN r.run_kind = 'subagent' THEN 'subagent:' || COALESCE(r.subagent_kind, '')
-            ELSE COALESCE(r.run_kind, 'unknown')
+            WHEN l.run_kind = 'subagent' THEN 'subagent:' || COALESCE(l.subagent_kind, '')
+            ELSE COALESCE(l.run_kind, 'unknown')
         END AS agent_key,
         CASE WHEN r.run_id IS NOT NULL THEN 1 ELSE 0 END AS has_run
     FROM llm_calls l
@@ -101,7 +101,12 @@ const CALL_CANDIDATES_CTE: &str = "WITH candidates AS (
         COALESCE(t.model_id, 'Cursor'), t.request_id, COALESCE(t.conversation_id, t.request_id), t.http_status,
         t.first_response_at_ms, 'cursor_official', t.error_message, 'cursor-run-sse',
         NULL, NULL, NULL, NULL, NULL, max(0, t.finished_at_ms - t.received_at_ms), NULL,
-        NULL, NULL, 'unknown', 0
+        t.run_kind, t.subagent_kind,
+        CASE
+            WHEN t.run_kind = 'subagent' THEN 'subagent:' || COALESCE(t.subagent_kind, '')
+            ELSE COALESCE(t.run_kind, 'unknown')
+        END,
+        0
     FROM cursor_official_calls t
     WHERE t.received_at_ms BETWEEN ?1 AND ?2
 )";
@@ -206,8 +211,12 @@ impl Store {
                 call_id, run_id, conversation_id, provider_call_index, model_hash,
                 provider_type, provider_url, request_type, request_url, model_id, display_name,
                 reasoning_effort, fast, status,
+                run_kind, subagent_kind,
                 created_at_ms, request_started_at_ms, queue_ms, message_count, tool_count
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, 0, ?, ?)"#,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running',
+                (SELECT run_kind FROM runs WHERE run_id = ?),
+                (SELECT subagent_kind FROM runs WHERE run_id = ?),
+                ?, ?, 0, ?, ?)"#,
         )
         .bind(&call.call_id)
         .bind(&call.run_id)
@@ -222,6 +231,8 @@ impl Store {
         .bind(&call.display_name)
         .bind(&call.reasoning_effort)
         .bind(call.fast)
+        .bind(&call.run_id)
+        .bind(&call.run_id)
         .bind(now)
         .bind(now)
         .bind(call.message_count as i64)
@@ -825,7 +836,7 @@ const CALL_SUMMARY_FIELDS: &str = "SELECT
     c.finished_at_ms, c.queue_ms, c.ttfb_ms, c.ttft_ms, c.ttfr_ms, c.duration_ms, c.input_tokens,
     c.output_tokens, c.total_tokens, c.cache_read_tokens, c.cache_write_tokens, c.reasoning_tokens,
     c.usage_json, c.message_count, c.tool_count, c.request_bytes, c.response_bytes, c.stream_event_count,
-    c.http_status, c.error_kind, c.error_message, r.run_kind, r.subagent_kind,
+    c.http_status, c.error_kind, c.error_message, c.run_kind, c.subagent_kind,
     CASE WHEN r.run_id IS NOT NULL THEN (
         SELECT COUNT(*) FROM tool_round_calls tc CROSS JOIN tool_rounds tr USING (round_id)
         WHERE tc.model_call_id = c.call_id AND tr.run_id = c.run_id
@@ -848,7 +859,7 @@ const OFFICIAL_CALL_FIELDS: &str = "SELECT
     NULL AS cache_read_tokens, NULL AS cache_write_tokens, NULL AS reasoning_tokens,
     NULL AS usage_json, 0 AS message_count, 0 AS tool_count, t.request_bytes, t.response_bytes,
     t.response_event_count AS stream_event_count, t.http_status, 'cursor_official' AS error_kind,
-    t.error_message, NULL AS run_kind, NULL AS subagent_kind,
+    t.error_message, t.run_kind, t.subagent_kind,
     NULL AS launched_tool_count";
 
 // Keep the filter and detail projection in agreement, including historical calls
@@ -941,6 +952,7 @@ fn summary_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallSummary> {
 mod tests {
     use super::*;
     use crate::model::ProviderType;
+    use crate::store::{OfficialCallAgent, OfficialCallStart};
 
     #[tokio::test]
     async fn filtered_pages_include_older_calls_and_interleave_official_history() {
@@ -993,7 +1005,14 @@ mod tests {
             .unwrap();
         let official_attempt = 1;
         store
-            .start_official_call("official", official_attempt, None, Some("test-model"), 0)
+            .start_official_call(
+                "official",
+                official_attempt,
+                None,
+                Some("test-model"),
+                OfficialCallAgent::new(Some("root"), None),
+                0,
+            )
             .await
             .unwrap();
         store
@@ -1272,14 +1291,15 @@ mod tests {
     async fn official_summary_feeds_queries_cost_flame_counts_and_clear() {
         let store = Store::connect("sqlite::memory:").await.unwrap();
         store
-            .start_official_call_at(
-                "official-query",
-                7,
-                Some("conv-cost"),
-                Some("model-official"),
-                12,
-                1_000,
-            )
+            .start_official_call_at(OfficialCallStart {
+                request_id: "official-query",
+                attempt: 7,
+                conversation_id: Some("conv-cost"),
+                model_id: Some("model-official"),
+                agent: OfficialCallAgent::new(Some("subagent"), Some("reviewer")),
+                request_bytes: 12,
+                received_at_ms: 1_000,
+            })
             .await
             .unwrap();
         store
@@ -1306,6 +1326,9 @@ mod tests {
         assert_eq!(summary.total_calls, 1);
         assert_eq!(summary.failed_calls, 0);
         assert_eq!(summary.duration_p50_ms, Some(300.0));
+        assert_eq!(summary.agents.len(), 1);
+        assert_eq!(summary.agents[0].value, "subagent:reviewer");
+        assert_eq!(summary.agents[0].subagent_kind.as_deref(), Some("reviewer"));
 
         let mut tx = store.pool().begin().await.unwrap();
         let priced = Store::conversation_priced_calls(&mut tx, "conv-cost")
@@ -1326,6 +1349,8 @@ mod tests {
         assert_eq!(flame.call_id, "cursor:official-query");
         assert_eq!(flame.status, "completed");
         assert_eq!(flame.provider_type, "cursor-official");
+        assert_eq!(flame.run_kind.as_deref(), Some("subagent"));
+        assert_eq!(flame.subagent_kind.as_deref(), Some("reviewer"));
         assert_eq!(flame.http_status, Some(200));
         assert_eq!(flame.ttfb_ms, Some(50));
         assert_eq!(flame.duration_ms, Some(300));
@@ -1336,5 +1361,93 @@ mod tests {
         assert_eq!(storage.call_count, 1);
         let cleared = store.clear_all_statistics_storage().await.unwrap();
         assert_eq!(cleared.call_count, 0);
+    }
+
+    #[tokio::test]
+    async fn agent_bucket_filters_cover_root_subagent_and_unknown_history() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let new_call = |call_id: &str, run_id: &str| NewLlmCall {
+            call_id: call_id.into(),
+            run_id: run_id.into(),
+            conversation_id: "conv-agent".into(),
+            provider_call_index: 0,
+            model_hash: "model-hash".into(),
+            provider_type: ProviderType::OpenAiChat,
+            provider_url: "https://upstream.test/v1/chat/completions".into(),
+            request_type: ProviderType::OpenAiChat,
+            request_url: "https://upstream.test/v1/chat/completions".into(),
+            model_id: "test-model".into(),
+            display_name: "Test Model".into(),
+            reasoning_effort: None,
+            fast: false,
+            message_count: 0,
+            tool_count: 0,
+        };
+        for (call_id, run_id) in [
+            ("root-call", "root-run"),
+            ("subagent-call", "cleaned-subagent-run"),
+            ("legacy-call", "missing-run"),
+        ] {
+            store
+                .start_llm_call(&new_call(call_id, run_id))
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE llm_calls SET run_kind = 'root' WHERE call_id = 'root-call'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE llm_calls SET run_kind = 'subagent', subagent_kind = 'reviewer'
+             WHERE call_id = 'subagent-call'",
+        )
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        store
+            .start_official_call_at(OfficialCallStart {
+                request_id: "official-null",
+                attempt: 1,
+                conversation_id: Some("conv-agent"),
+                model_id: Some("official-model"),
+                agent: OfficialCallAgent::new(None, None),
+                request_bytes: 0,
+                received_at_ms: 1,
+            })
+            .await
+            .unwrap();
+
+        for (agent, expected) in [
+            (Some("root"), vec!["root-call"]),
+            (Some("subagent"), vec!["subagent-call"]),
+            (Some("unknown"), vec!["cursor:official-null", "legacy-call"]),
+        ] {
+            let filter = LlmCallFilter {
+                time: i64::MIN..=i64::MAX,
+                status: "all",
+                model: None,
+                conversation_id: None,
+                agent,
+                error_kind: None,
+                search: None,
+            };
+            let mut actual: Vec<String> = store
+                .llm_call_page((10, 0), &filter)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|call| call.call_id)
+                .collect();
+            actual.sort();
+            let mut expected: Vec<String> = expected.into_iter().map(str::to_owned).collect();
+            expected.sort();
+            assert_eq!(actual, expected, "agent page {agent:?}");
+            let summary = store.llm_call_summary(&filter).await.unwrap();
+            assert_eq!(
+                summary.total_calls,
+                expected.len() as u64,
+                "agent summary {agent:?}"
+            );
+        }
     }
 }

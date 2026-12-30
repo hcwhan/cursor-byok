@@ -30,6 +30,8 @@ pub(crate) use llm_calls::{
 };
 pub use messages::CHECKPOINT_MESSAGES_SQL;
 pub(crate) use official_calls::OfficialCallWrite;
+#[cfg(test)]
+pub(crate) use official_calls::{OfficialCallAgent, OfficialCallStart};
 pub use overview::overview_filter_predicate;
 pub use runs::*;
 pub use settings::*;

@@ -17,7 +17,7 @@ import { ConversationCostPanel } from "./ConversationCostPanel";
 import { TokenBar } from "./TokenBar";
 import { callErrorLabel } from "./callDiagnostics";
 import { callCost } from "./modelPrices";
-import { agentLabel, compactTokens, duration, isFailed, outputSpeed, tokenParts, tokenTotal } from "./tokenParts";
+import { agentBadgeLabel, agentBadgeTooltip, compactTokens, duration, isFailed, outputSpeed, tokenParts, tokenTotal } from "./tokenParts";
 import styles from "./CallList.module.scss";
 
 function when(ms: number) {
@@ -129,6 +129,8 @@ function CallRow({ call, price, scale, dark, open, onToggle, onCost }: {
     onToggle();
   };
   const bar = <TokenBar call={call} scale={scale} dark={dark} />;
+  const agentBadge = <StatusBadge tone={call.run_kind === "subagent" ? "accent" : "neutral"}>{agentBadgeLabel(call)}</StatusBadge>;
+  const subagentName = agentBadgeTooltip(call);
   return <div role="listitem" className={[styles.item, open && styles.open].filter(Boolean).join(" ")}>
     <div className={styles.summaryRow}>
       <div role="button" tabIndex={0} aria-expanded={open} className={[styles.grid, styles.row].join(" ")} onClick={onToggle} onKeyDown={onKeyDown}>
@@ -136,7 +138,11 @@ function CallRow({ call, price, scale, dark, open, onToggle, onCost }: {
           {running ? <span className={styles.pulse} /> : <Icon icon={chevronRightIcon} size="1em" className={styles.chevron} />}
         </span>
         <span className={styles.muted}>{when(call.created_at_ms)}</span>
-        <span><StatusBadge tone={call.run_kind === "subagent" ? "accent" : "neutral"}>{agentLabel(call)}</StatusBadge></span>
+        <span>
+          {subagentName
+            ? <TooltipTrigger label={subagentName}><span tabIndex={0}>{agentBadge}</span></TooltipTrigger>
+            : agentBadge}
+        </span>
         <span className={styles.model}>
           <span className={styles.modelLine} title={call.model_id}>
             <Icon className={styles.modelLogo} mask={modelLogo({ model_id: call.model_id, base_url: call.provider_url })} icon={providerIcon} size="1em" />

@@ -573,11 +573,110 @@ mod tests {
             .unwrap();
 
             assert_eq!(checksum_after, checksum_before);
-            assert_eq!(versions, vec![1]);
+            assert_eq!(versions, vec![1, 2, 3]);
             assert_eq!(kept_rows, 1);
             assert_eq!(table_count, 16);
             assert_eq!(index_count, 16);
         }
+    }
+
+    #[tokio::test]
+    async fn upgrade_backfills_call_agent_snapshot_and_preserves_rows() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        Migrator {
+            migrations: Cow::Owned(
+                ALL_MIGRATIONS
+                    .iter()
+                    .filter(|migration| migration.version == 1)
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        }
+        .run(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO conversations(conversation_id, updated_at_ms)
+             VALUES ('snapshot-conv', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let checkpoint: i64 = sqlx::query_scalar(
+            "INSERT INTO conversation_checkpoints(conversation_id, state_digest, created_at_ms)
+             VALUES ('snapshot-conv', zeroblob(32), 1) RETURNING checkpoint_id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO runs(run_id, conversation_id, base_checkpoint_id, head_checkpoint_id,
+                run_kind, subagent_kind, status, created_at_ms, updated_at_ms)
+             VALUES ('snapshot-run', 'snapshot-conv', ?, ?, 'subagent', 'reviewer',
+                'completed', 1, 1)",
+        )
+        .bind(checkpoint)
+        .bind(checkpoint)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (call_id, run_id) in [("with-run", "snapshot-run"), ("without-run", "missing-run")] {
+            sqlx::query(
+                "INSERT INTO llm_calls(
+                    call_id, run_id, conversation_id, provider_call_index, provider_type,
+                    provider_url, request_type, request_url, model_id, display_name,
+                    status, created_at_ms, message_count, tool_count
+                ) VALUES (?, ?, 'snapshot-conv', 0, 'openai_chat', 'https://upstream.test',
+                    'openai_chat', 'https://upstream.test', 'model', 'Model',
+                    'completed', 1, 0, 0)",
+            )
+            .bind(call_id)
+            .bind(run_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO cursor_official_calls(
+                request_id, attempt_id, conversation_id, model_id, status, received_at_ms
+             ) VALUES ('official-before-upgrade', 1, 'snapshot-conv', 'model', 'completed', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        run(&pool, Path::new("upgrade.db")).await.unwrap();
+
+        let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT call_id, run_kind, subagent_kind FROM llm_calls ORDER BY call_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "with-run".to_string(),
+                    Some("subagent".to_string()),
+                    Some("reviewer".to_string()),
+                ),
+                ("without-run".to_string(), None, None),
+            ]
+        );
+        let official: (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT run_kind, subagent_kind FROM cursor_official_calls
+             WHERE request_id = 'official-before-upgrade'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(official, (None, None));
     }
 
     #[tokio::test]
@@ -716,6 +815,8 @@ mod tests {
             ("first_response_at_ms", "INTEGER", 0, None, 0),
             ("finished_at_ms", "INTEGER", 0, None, 0),
             ("error_message", "TEXT", 0, None, 0),
+            ("run_kind", "TEXT", 0, None, 0),
+            ("subagent_kind", "TEXT", 0, None, 0),
         ];
         assert_eq!(columns.len(), expected.len());
         for (actual, expected) in columns.iter().zip(expected) {

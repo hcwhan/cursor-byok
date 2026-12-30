@@ -8,13 +8,14 @@ use crate::{
     cursor::{
         checkpoint::messages,
         checkpoint::CheckpointBuilder,
-        protocol::proto::agent::v1 as pb,
+        protocol::{proto::agent::v1 as pb, run_subagent_type_name},
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
         tools::{
             local_run,
             runtime::{ExecContext, McpRoutes, SubagentChoice, SubagentModel, WorkspaceLocation},
         },
+        transport::TransportParent,
     },
     model::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
@@ -59,7 +60,7 @@ pub(crate) struct PrepareDependencies<'a> {
     pub local_rules_dir: Option<&'a std::path::Path>,
     /// The transport-level parent link. Cursor can drop `subagent_type_name`
     /// on a resume, where this is the only subagent identity left.
-    pub subagent_identity: bool,
+    pub parent: Option<TransportParent>,
 }
 
 pub(crate) fn is_local_config_model_id(id: &str) -> bool {
@@ -78,7 +79,7 @@ pub(crate) async fn prepare(
         blob_sync,
         context_sync,
         local_rules_dir,
-        subagent_identity,
+        parent,
     } = dependencies;
     let mut model = model::requested_model(request)?;
     if let Some(configured_model) = store.configured_model(&model.model_id).await? {
@@ -123,7 +124,10 @@ pub(crate) async fn prepare(
         background_completion,
         finished_subagents,
     } = action(request, checkpoint)?;
-    let is_subagent = request.subagent_type_name.is_some() || subagent_identity;
+    let subagent_type_name = run_subagent_type_name(request);
+    // A parent link identifies a subagent run even when Cursor omits
+    // `subagent_type_name`; partial parent links remain valid signals.
+    let is_subagent = subagent_type_name.is_some() || parent.is_some();
     let mode = if is_subagent {
         Mode::Subagent
     } else {
@@ -350,12 +354,29 @@ pub(crate) async fn prepare(
         .await,
         mcp_routes,
     );
+    let kind = if is_subagent {
+        let parent_run_id = match parent
+            .as_ref()
+            .and_then(|parent| parent.request_id.as_deref())
+        {
+            Some(request_id) => store.latest_run_for_cursor_request(request_id).await?,
+            None => None,
+        };
+        RunKind::Subagent {
+            parent_run_id,
+            parent_tool_call_id: parent.and_then(|parent| parent.tool_call_id),
+            kind: subagent_type_name.map(model::subagent_kind),
+            background: false,
+        }
+    } else {
+        RunKind::Root
+    };
     Ok((
         PreparedRun {
             run_id,
             cursor_request_id: Some(request_id.into()),
             conversation_id,
-            kind: RunKind::Root,
+            kind,
             model,
             prompt,
             initial_messages,
@@ -850,6 +871,14 @@ mod pruned_history_tests {
     }
 
     async fn run_prepare(store: &Store, request: &pb::AgentRunRequest) -> Result<PreparedRun> {
+        run_prepare_with_parent(store, request, None).await
+    }
+
+    async fn run_prepare_with_parent(
+        store: &Store,
+        request: &pb::AgentRunRequest,
+        parent: Option<TransportParent>,
+    ) -> Result<PreparedRun> {
         let registry = TransportRegistry::new(store.clone(), Arc::new(PendingProvider), compiler());
         let handle = registry.get_or_create("request").await.unwrap();
         let blob_sync = BlobSynchronizer::new("request".into(), store.clone(), handle.clone());
@@ -857,7 +886,9 @@ mod pruned_history_tests {
         let checkpoint = CheckpointBuilder::new(
             store.clone(),
             blob_sync.clone(),
-            None,
+            parent
+                .as_ref()
+                .and_then(|parent| parent.tool_call_id.clone()),
             request.conversation_state.clone(),
         );
         let compiler = compiler();
@@ -871,7 +902,7 @@ mod pruned_history_tests {
                 blob_sync: &blob_sync,
                 context_sync: &context_sync,
                 local_rules_dir: None,
-                subagent_identity: false,
+                parent,
             },
         )
         .await
@@ -1207,5 +1238,88 @@ mod pruned_history_tests {
             .expect("subagent runs have no wire checkpoint");
         assert_eq!(prepared.conversation_id, conversation);
         assert!(store.history_pruned(&conversation).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn subagent_runs_record_kind_and_resolved_parent_run() {
+        use crate::model::{ModelSpec, RunAction, SubagentKind};
+
+        let (_directory, store) = temp_store().await;
+        let conversation = ConversationId::new("parent-conversation");
+        let checkpoint = store.ensure_conversation(&conversation).await.unwrap();
+        let parent_run_id = RunId::new("parent-execution-run");
+        store
+            .claim_run(&PreparedRun {
+                run_id: parent_run_id.clone(),
+                cursor_request_id: Some("parent-request".into()),
+                conversation_id: conversation.clone(),
+                kind: RunKind::Root,
+                model: ModelSpec::new("test-model"),
+                prompt: PromptSpec {
+                    instructions: String::new(),
+                    tools: Vec::new(),
+                },
+                initial_messages: Vec::new(),
+                action: RunAction::Start,
+                base_checkpoint_id: checkpoint,
+            })
+            .await
+            .unwrap();
+        store
+            .finish_run(
+                &parent_run_id,
+                crate::store::RunStatus::Completed,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        let mut resumed = user_request("resumed-subagent", None);
+        resumed.subagent_type_name = None;
+        let prepared = run_prepare_with_parent(
+            &store,
+            &resumed,
+            Some(TransportParent {
+                request_id: Some("parent-request".into()),
+                tool_call_id: Some("parent-tool".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            prepared.kind,
+            RunKind::Subagent {
+                parent_run_id: Some(parent_run_id),
+                parent_tool_call_id: Some("parent-tool".into()),
+                kind: None,
+                background: false,
+            }
+        );
+
+        let mut named = user_request("named-subagent", None);
+        named.subagent_type_name = Some("generalPurpose".into());
+        assert_eq!(
+            run_prepare(&store, &named).await.unwrap().kind,
+            RunKind::Subagent {
+                parent_run_id: None,
+                parent_tool_call_id: None,
+                kind: Some(SubagentKind::GeneralPurpose),
+                background: false,
+            }
+        );
+        assert_eq!(
+            run_prepare(&store, &user_request("root-request", None))
+                .await
+                .unwrap()
+                .kind,
+            RunKind::Root
+        );
+        let mut empty = user_request("empty-subagent-type", None);
+        empty.subagent_type_name = Some(String::new());
+        assert_eq!(
+            run_prepare(&store, &empty).await.unwrap().kind,
+            RunKind::Root
+        );
     }
 }

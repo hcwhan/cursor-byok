@@ -1,6 +1,7 @@
 //! Gives a mode to user messages that Cursor delivers without one.
-use crate::cursor::protocol::proto::agent::v1::{
-    self as pb, agent_client_message::Message, conversation_action::Action,
+use crate::cursor::protocol::{
+    proto::agent::v1::{self as pb, agent_client_message::Message, conversation_action::Action},
+    run_subagent_type_name,
 };
 
 /// Fills the mode of user messages delivered without one.
@@ -11,7 +12,7 @@ impl MessageModes {
     /// A message with no mode of its own continues in its conversation's mode.
     pub fn fill(&self, message: &mut pb::AgentClientMessage) {
         let (action, conversation) = match &mut message.message {
-            Some(Message::RunRequest(request)) if request.subagent_type_name.is_none() => {
+            Some(Message::RunRequest(request)) if run_subagent_type_name(request).is_none() => {
                 let mode = request
                     .conversation_state
                     .as_ref()
@@ -99,5 +100,17 @@ mod tests {
         let mut message = run("a", pb::AgentMode::Plan, None);
         modes.fill(&mut message);
         assert_eq!(mode(&message), pb::AgentMode::Plan);
+    }
+
+    #[test]
+    fn an_empty_subagent_type_name_still_fills_the_default_mode() {
+        let modes = MessageModes;
+        let mut message = run("a", pb::AgentMode::Unspecified, Some(pb::AgentMode::Ask));
+        let Some(Message::RunRequest(request)) = message.message.as_mut() else {
+            panic!("not a run request");
+        };
+        request.subagent_type_name = Some(String::new());
+        modes.fill(&mut message);
+        assert_eq!(mode(&message), pb::AgentMode::Ask);
     }
 }

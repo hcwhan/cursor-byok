@@ -275,7 +275,7 @@ mod tests {
     use super::*;
     use crate::store::{
         testing::{official_summary, temp_store},
-        Store,
+        OfficialCallAgent, Store,
     };
     use std::sync::Arc;
 
@@ -307,7 +307,14 @@ mod tests {
     async fn upstream_summary_records_chunk_counts_and_dropped_stream() {
         let (_directory, store, registry) = registry().await;
         store
-            .start_official_call("done", 5, None, Some("model"), 0)
+            .start_official_call(
+                "done",
+                5,
+                None,
+                Some("model"),
+                OfficialCallAgent::new(Some("root"), None),
+                0,
+            )
             .await
             .unwrap();
         let body = Body::from_stream(futures_util::stream::iter([
@@ -336,7 +343,14 @@ mod tests {
         assert_eq!(row.http_status, Some(200));
 
         store
-            .start_official_call("dropped", 6, None, Some("model"), 0)
+            .start_official_call(
+                "dropped",
+                6,
+                None,
+                Some("model"),
+                OfficialCallAgent::new(Some("root"), None),
+                0,
+            )
             .await
             .unwrap();
         let response = upstream(
@@ -363,7 +377,14 @@ mod tests {
     async fn upstream_summary_keeps_http_error_over_body_error() {
         let (_directory, store, registry) = registry().await;
         store
-            .start_official_call("failed", 7, None, Some("model"), 0)
+            .start_official_call(
+                "failed",
+                7,
+                None,
+                Some("model"),
+                OfficialCallAgent::new(Some("root"), None),
+                0,
+            )
             .await
             .unwrap();
         let body = Body::from_stream(futures_util::stream::iter(vec![
@@ -393,7 +414,14 @@ mod tests {
     async fn official_summary_redacts_credential_patterns_in_error_text() {
         let (_directory, store, registry) = registry().await;
         store
-            .start_official_call("secret-error", 8, None, Some("model"), 0)
+            .start_official_call(
+                "secret-error",
+                8,
+                None,
+                Some("model"),
+                OfficialCallAgent::new(Some("root"), None),
+                0,
+            )
             .await
             .unwrap();
         let summary = OfficialCallSummary::new(registry.clone(), "secret-error".into(), 8, None);

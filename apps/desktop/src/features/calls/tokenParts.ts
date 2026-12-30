@@ -83,5 +83,13 @@ export const isFailed = (call: LlmCall) => ["failed", "error", "interrupted", "c
 
 export function agentLabel(call: LlmCall) {
   if (call.run_kind === "subagent") return call.subagent_kind || t("子代理");
-  return call.run_kind === "root" ? t("主代理") : t("未记录代理");
+  return call.run_kind === "root" ? t("主代理") : t("未知");
+}
+
+export function agentBadgeLabel(call: LlmCall) {
+  return call.run_kind === "subagent" ? t("子代理") : agentLabel(call);
+}
+
+export function agentBadgeTooltip(call: LlmCall) {
+  return call.run_kind === "subagent" ? call.subagent_kind || null : null;
 }

@@ -98,19 +98,21 @@ impl ControlService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{OfficialCallAgent, OfficialCallStart};
 
     #[tokio::test]
     async fn official_summary_projects_into_cost_and_flame_views() {
         let (_directory, store) = crate::store::testing::temp_store().await;
         store
-            .start_official_call_at(
-                "official-view",
-                3,
-                Some("conv-view"),
-                Some("model-view"),
-                12,
-                1_000,
-            )
+            .start_official_call_at(OfficialCallStart {
+                request_id: "official-view",
+                attempt: 3,
+                conversation_id: Some("conv-view"),
+                model_id: Some("model-view"),
+                agent: OfficialCallAgent::new(Some("root"), None),
+                request_bytes: 12,
+                received_at_ms: 1_000,
+            })
             .await
             .unwrap();
         store
@@ -202,14 +204,15 @@ mod tests {
         assert_eq!(cost["by_model"][0]["output_tokens"], Value::Null);
 
         store
-            .start_official_call_at(
-                "official-mixed",
-                5,
-                Some("partial-conversation"),
-                Some("partial-model"),
-                12,
-                2_000,
-            )
+            .start_official_call_at(OfficialCallStart {
+                request_id: "official-mixed",
+                attempt: 5,
+                conversation_id: Some("partial-conversation"),
+                model_id: Some("partial-model"),
+                agent: OfficialCallAgent::new(Some("root"), None),
+                request_bytes: 12,
+                received_at_ms: 2_000,
+            })
             .await
             .unwrap();
         store

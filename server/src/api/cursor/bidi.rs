@@ -7,6 +7,7 @@ use crate::{
         protocol::{
             events,
             proto::{agent::v1 as agent, aiserver::v1 as ai},
+            run_subagent_type_name,
         },
         transport::{TransportParent, TransportRegistry},
     },
@@ -47,6 +48,15 @@ impl DecodedAppend {
             return None;
         };
         request.conversation_id.as_deref()
+    }
+
+    pub fn subagent_type_name(&self) -> Option<&str> {
+        let agent::agent_client_message::Message::RunRequest(request) =
+            self.message.message.as_ref()?
+        else {
+            return None;
+        };
+        run_subagent_type_name(request)
     }
 
     pub fn is_client_heartbeat(&self) -> bool {

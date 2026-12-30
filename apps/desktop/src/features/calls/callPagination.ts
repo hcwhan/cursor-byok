@@ -1,5 +1,5 @@
 //! Translates call filters and time-range presets into server page and summary queries.
-import type { CallFiltersQuery } from "../../shared/api";
+import type { CallFilterAgent, CallFiltersQuery } from "../../shared/api";
 
 export type CallRangePreset = "today" | "7d" | "30d" | "all" | "custom";
 
@@ -78,4 +78,18 @@ export function callPageQuery(filters: CallFilters, page: number, cutoff: number
 
 export function readCallPage<T>(rows: T[]) {
   return { calls: rows.slice(0, CALL_PAGE_SIZE), hasMore: rows.length > CALL_PAGE_SIZE };
+}
+
+export function callAgentFilterCounts(agents: CallFilterAgent[]) {
+  const counts = { root: 0, subagent: 0, unknown: 0 };
+  for (const agent of agents) {
+    if (agent.run_kind === "root") {
+      counts.root += agent.calls;
+    } else if (agent.run_kind === "subagent") {
+      counts.subagent += agent.calls;
+    } else {
+      counts.unknown += agent.calls;
+    }
+  }
+  return counts;
 }

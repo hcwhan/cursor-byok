@@ -7,6 +7,34 @@ use super::Store;
 #[cfg(test)]
 use super::now_ms;
 
+/// Agent identity snapshot persisted with an official call summary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OfficialCallAgent<'a> {
+    pub run_kind: Option<&'a str>,
+    pub subagent_kind: Option<&'a str>,
+}
+
+impl<'a> OfficialCallAgent<'a> {
+    pub(crate) const fn new(run_kind: Option<&'a str>, subagent_kind: Option<&'a str>) -> Self {
+        Self {
+            run_kind,
+            subagent_kind,
+        }
+    }
+}
+
+/// Start metadata for one official call summary row.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfficialCallStart<'a> {
+    pub request_id: &'a str,
+    pub attempt: i64,
+    pub conversation_id: Option<&'a str>,
+    pub model_id: Option<&'a str>,
+    pub agent: OfficialCallAgent<'a>,
+    pub request_bytes: i64,
+    pub received_at_ms: i64,
+}
+
 struct OfficialCallTerminal<'a> {
     http_status: Option<u16>,
     error_message: Option<&'a str>,
@@ -25,38 +53,44 @@ impl Store {
         attempt: i64,
         conversation_id: Option<&str>,
         model_id: Option<&str>,
+        agent: OfficialCallAgent<'_>,
         request_bytes: i64,
     ) -> Result<()> {
-        self.start_official_call_at(
+        self.start_official_call_at(OfficialCallStart {
             request_id,
             attempt,
             conversation_id,
             model_id,
+            agent,
             request_bytes,
-            now_ms(),
-        )
+            received_at_ms: now_ms(),
+        })
         .await
     }
 
-    pub(crate) async fn start_official_call_at(
-        &self,
-        request_id: &str,
-        attempt: i64,
-        conversation_id: Option<&str>,
-        model_id: Option<&str>,
-        request_bytes: i64,
-        received_at_ms: i64,
-    ) -> Result<()> {
+    pub(crate) async fn start_official_call_at(&self, call: OfficialCallStart<'_>) -> Result<()> {
+        let OfficialCallStart {
+            request_id,
+            attempt,
+            conversation_id,
+            model_id,
+            agent,
+            request_bytes,
+            received_at_ms,
+        } = call;
         let _write = self.writes.lock().await;
         sqlx::query(
             "INSERT INTO cursor_official_calls(
                 request_id, attempt_id, conversation_id, model_id,
+                run_kind, subagent_kind,
                 status, request_bytes, received_at_ms
-             ) VALUES (?, ?, ?, ?, 'running', ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)
              ON CONFLICT(request_id) DO UPDATE SET
                 attempt_id = excluded.attempt_id,
                 conversation_id = excluded.conversation_id,
                 model_id = excluded.model_id,
+                run_kind = excluded.run_kind,
+                subagent_kind = excluded.subagent_kind,
                 status = 'running',
                 request_bytes = excluded.request_bytes,
                 response_bytes = 0,
@@ -71,6 +105,8 @@ impl Store {
         .bind(attempt)
         .bind(conversation_id)
         .bind(model_id)
+        .bind(agent.run_kind)
+        .bind(agent.subagent_kind)
         .bind(request_bytes.max(0))
         .bind(received_at_ms)
         .execute(&self.pool)
@@ -240,6 +276,8 @@ pub(crate) enum OfficialCallWrite {
         attempt: i64,
         conversation_id: Option<String>,
         model_id: Option<String>,
+        run_kind: Option<String>,
+        subagent_kind: Option<String>,
         request_bytes: i64,
         at_ms: i64,
     },
@@ -285,18 +323,24 @@ impl OfficialCallWrite {
                 attempt,
                 conversation_id,
                 model_id,
+                run_kind,
+                subagent_kind,
                 request_bytes,
                 at_ms,
             } => {
                 store
-                    .start_official_call_at(
+                    .start_official_call_at(OfficialCallStart {
                         request_id,
-                        *attempt,
-                        conversation_id.as_deref(),
-                        model_id.as_deref(),
-                        *request_bytes,
-                        *at_ms,
-                    )
+                        attempt: *attempt,
+                        conversation_id: conversation_id.as_deref(),
+                        model_id: model_id.as_deref(),
+                        agent: OfficialCallAgent::new(
+                            run_kind.as_deref(),
+                            subagent_kind.as_deref(),
+                        ),
+                        request_bytes: *request_bytes,
+                        received_at_ms: *at_ms,
+                    })
                     .await
             }
             Self::Response {
@@ -352,11 +396,19 @@ impl OfficialCallWrite {
 
 #[cfg(test)]
 mod tests {
+    use super::OfficialCallAgent;
     #[tokio::test]
     async fn summary_records_response_and_terminal_counts_for_its_attempt() {
         let (_directory, store) = crate::store::testing::temp_store().await;
         store
-            .start_official_call("request", 7, Some("conversation"), Some("model"), 12)
+            .start_official_call(
+                "request",
+                7,
+                Some("conversation"),
+                Some("model"),
+                OfficialCallAgent::new(Some("root"), None),
+                12,
+            )
             .await
             .unwrap();
         store
@@ -372,6 +424,8 @@ mod tests {
         assert_eq!(row.status, "completed");
         assert_eq!(row.conversation_id.as_deref(), Some("conversation"));
         assert_eq!(row.model_id.as_deref(), Some("model"));
+        assert_eq!(row.run_kind.as_deref(), Some("root"));
+        assert_eq!(row.subagent_kind, None);
         assert_eq!(row.request_bytes, 12);
         assert_eq!(row.response_bytes, 34);
         assert_eq!(row.response_event_count, 2);
@@ -384,7 +438,14 @@ mod tests {
     async fn stale_attempt_terminal_does_not_overwrite_a_newer_attempt() {
         let (_directory, store) = crate::store::testing::temp_store().await;
         store
-            .start_official_call("reused", 1, Some("old"), Some("model-a"), 5)
+            .start_official_call(
+                "reused",
+                1,
+                Some("old"),
+                Some("model-a"),
+                OfficialCallAgent::new(Some("subagent"), Some("reviewer")),
+                5,
+            )
             .await
             .unwrap();
         store
@@ -392,7 +453,14 @@ mod tests {
             .await
             .unwrap();
         store
-            .start_official_call("reused", 2, Some("new"), Some("model-b"), 8)
+            .start_official_call(
+                "reused",
+                2,
+                Some("new"),
+                Some("model-b"),
+                OfficialCallAgent::new(Some("root"), None),
+                8,
+            )
             .await
             .unwrap();
         store
@@ -407,6 +475,8 @@ mod tests {
         assert_eq!(row.attempt_id, 2);
         assert_eq!(row.status, "running");
         assert_eq!(row.conversation_id.as_deref(), Some("new"));
+        assert_eq!(row.run_kind.as_deref(), Some("root"));
+        assert_eq!(row.subagent_kind, None);
         assert_eq!(row.request_bytes, 8);
         assert_eq!(row.response_bytes, 0);
         assert_eq!(row.response_event_count, 0);
@@ -417,7 +487,15 @@ mod tests {
     async fn failed_response_records_http_status_and_first_response_time() {
         let (_directory, store) = crate::store::testing::temp_store().await;
         store
-            .start_official_call_at("failed", 3, None, Some("model"), 9, 100)
+            .start_official_call_at(super::OfficialCallStart {
+                request_id: "failed",
+                attempt: 3,
+                conversation_id: None,
+                model_id: Some("model"),
+                agent: super::OfficialCallAgent::new(Some("root"), None),
+                request_bytes: 9,
+                received_at_ms: 100,
+            })
             .await
             .unwrap();
         store
@@ -440,7 +518,15 @@ mod tests {
     async fn failed_write_redacts_credentials_and_query_bearing_urls() {
         let (_directory, store) = crate::store::testing::temp_store().await;
         store
-            .start_official_call_at("failed-write", 4, None, Some("model"), 9, 100)
+            .start_official_call_at(super::OfficialCallStart {
+                request_id: "failed-write",
+                attempt: 4,
+                conversation_id: None,
+                model_id: Some("model"),
+                agent: super::OfficialCallAgent::new(Some("root"), None),
+                request_bytes: 9,
+                received_at_ms: 100,
+            })
             .await
             .unwrap();
         super::OfficialCallWrite::Fail {

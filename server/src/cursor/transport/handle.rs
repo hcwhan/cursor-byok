@@ -115,14 +115,9 @@ impl TransportHandle {
         Ok(())
     }
 
+    /// Returns the accumulated transport parent link for this request, if any.
     pub fn parent(&self) -> Option<TransportParent> {
         self.parent.lock().clone()
-    }
-
-    /// The parent link is what makes this request a subagent; with partial
-    /// headers it can be the only signal left.
-    pub fn is_subagent(&self) -> bool {
-        self.parent.lock().is_some()
     }
 
     pub async fn command(&self, command: TransportCommand) -> Result<()> {
